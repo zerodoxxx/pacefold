@@ -1,0 +1,37 @@
+.pf-journey{color:#171822;background:#fbfbfc;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;line-height:1.5}
+.pf-journey *{box-sizing:border-box}
+.pf-journey .journey-content{width:min(100%,1100px);margin:auto;padding:clamp(1rem,3vw,2.5rem)}
+.pf-journey h1,.pf-journey h2,.pf-journey p{margin:0}
+.pf-journey h1{font-size:clamp(2rem,5vw,3rem);letter-spacing:-.045em;line-height:1.12}
+.pf-journey h2{font-size:1.3rem;letter-spacing:-.025em}
+.pf-journey .journey-kicker{font-size:.7rem;font-weight:750;letter-spacing:.12em;color:#5146dd;margin-bottom:.5rem}
+.pf-journey .journey-intro,.pf-journey .journey-muted{color:#61616f}
+.pf-journey .journey-intro{margin-top:.45rem}
+.pf-journey .journey-heading{padding-bottom:1.2rem}
+.pf-journey .journey-muted{font-size:.86rem;overflow-wrap:anywhere}
+.pf-journey .journey-controls{border-block:1px solid #e2e2eb;padding:1.4rem 0;margin-top:1.3rem}
+.pf-journey .journey-controls>p{margin-top:.35rem}
+.pf-journey .journey-periods{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin-top:1rem}
+.pf-journey fieldset{margin:0;min-width:0;border:1px solid #dedee9;border-radius:8px;padding:1rem;background:#fff}
+.pf-journey legend{padding:0 .4rem;font-weight:750}
+.pf-journey .journey-dates{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.7rem;margin-bottom:.8rem}
+.pf-journey label{display:flex;flex-direction:column;gap:.35rem;min-width:0;color:#464653;font-size:.78rem;font-weight:700}
+.pf-journey select,.pf-journey input,.pf-journey button{font:inherit;color:inherit;min-width:0;min-height:2.7rem;border:1px solid #c9c9d5;border-radius:6px;background:#fff;padding:.5rem .7rem}
+.pf-journey select,.pf-journey input{width:100%;font-size:.9rem;font-weight:500}
+.pf-journey select:disabled{background:#f4f4f7;color:#62626f}
+.pf-journey button{cursor:pointer;font-size:.85rem;font-weight:700}.pf-journey button:hover{color:#5146dd;border-color:#5146dd}
+.pf-journey :focus-visible{outline:3px solid #7169ed;outline-offset:2px}
+.pf-journey .journey-actions{display:flex;align-items:end;gap:1rem;margin-top:1rem}.pf-journey .journey-actions label{flex:1;max-width:32rem}
+.pf-journey .journey-error{color:#a22e3c;font-weight:650;margin-top:.8rem}.pf-journey .journey-error:empty{display:none}
+.pf-journey .journey-section{padding:2rem 0;border-bottom:1px solid #e2e2eb}.pf-journey .journey-section>p{margin-top:.5rem;max-width:76ch}
+.pf-journey .journey-ranked{padding-left:1.5rem;margin:1.2rem 0}.pf-journey .journey-ranked li{padding:.8rem .5rem;border-top:1px solid #e2e2eb}.pf-journey .journey-ranked p{font-size:.86rem;color:#61616f;margin-top:.2rem}
+.pf-journey .journey-warning{color:#854f11}.pf-journey .journey-next{background:#efedfc;border-radius:6px;padding:1rem;font-weight:650}
+.pf-journey .journey-weight-periods{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem;margin-top:1rem}.pf-journey .journey-weight-periods p{padding:.8rem;background:#f3f3f8;border-radius:6px;font-size:.86rem}
+.pf-journey .journey-chart{overflow-x:auto;margin:1rem 0 .5rem}.pf-journey .journey-chart svg{display:block;width:100%;min-width:570px;height:auto}
+.pf-journey .journey-chart text{font-family:inherit;fill:#61616f;font-size:11px}.pf-journey .journey-axis{stroke:#a8a8b8;stroke-width:1}.pf-journey .journey-dot{fill:#4035bf}.pf-journey .journey-band-a{fill:#e6e2fb;opacity:.7}.pf-journey .journey-band-b{fill:#d5ecf4;opacity:.7}
+.pf-journey .journey-details,.pf-journey .journey-notes{margin-top:1rem;border-top:1px solid #e2e2eb}.pf-journey summary{cursor:pointer;font-size:.9rem;font-weight:700;padding:.9rem 0}.pf-journey .journey-notes p{margin:.6rem 0;color:#61616f;font-size:.86rem;max-width:76ch}
+.pf-journey .journey-table-wrap{max-height:24rem;overflow:auto}.pf-journey table{width:100%;border-collapse:collapse;text-align:left;font-size:.85rem;font-variant-numeric:tabular-nums}.pf-journey caption{text-align:left;font-weight:700;padding:.5rem 0}.pf-journey th,.pf-journey td{padding:.6rem .9rem .6rem 0;border-bottom:1px solid #e2e2eb;vertical-align:top}.pf-journey thead th{position:sticky;top:0;background:#fbfbfc;color:#61616f}.pf-journey tbody th{font-weight:650}
+.pf-journey .journey-empty{border-top:1px solid #e2e2eb;padding:2rem 0}.pf-journey .journey-empty p{margin-top:.5rem;color:#61616f;max-width:60ch}
+@media(max-width:700px){.pf-journey .journey-periods,.pf-journey .journey-weight-periods{grid-template-columns:1fr}.pf-journey .journey-actions{align-items:stretch;flex-direction:column}.pf-journey .journey-actions label{max-width:none}}
+@media(max-width:350px){.pf-journey .journey-dates{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.pf-journey *{scroll-behavior:auto;animation:none;transition:none}}

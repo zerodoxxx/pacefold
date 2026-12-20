@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="../../docs.css"><title>Journal backup | Pacefold</title></head>
+<body><header class="top"><a href="../index.html">Local product</a></header><main>
+<p class="kicker">Product specification</p><h1>Journal backup</h1>
+<p>Make a local copy of saved journal entries, check it, and restore it to a separate file. The journal and its copies contain plaintext. Protect the Mac and any storage used for copies.</p>
+<section><h2>Use</h2><p>Run commands from the project folder in Terminal. Choose existing source and parent directories and a new destination filename. The following names are fictional examples.</p>
+<pre><code>python3 product/journal_backup.py backup /example/journal.sqlite3 /example/copy.sqlite3
+python3 product/journal_backup.py verify /example/copy.sqlite3
+python3 product/journal_backup.py restore /example/copy.sqlite3 /example/restored.sqlite3</code></pre>
+<p>To use the separate restored file, start the app with <code>python3 product/serve.py --empty --state /example/restored.sqlite3</code>. The empty option omits imported history. Stop that service to return, then start the app with the journal you used before. Restore never merges entries or replaces an existing file.</p>
+<p>A copy represents one consistent point in time. Save edits before making it. Unsaved edits and imported history are excluded. A successful check confirms the file structure and records are valid, but cannot establish that every intended edit was saved.</p></section>
+<section><h2>Boundaries</h2><p>Each command is explicit and local. There are no automatic copies or default paths. The source must be an existing, owner-only regular file owned by the current user. User symlinks in paths or SQLite sidecars are refused. A destination requires an existing parent directory and a new filename, with no existing destination or sidecars. New files have owner-only permissions.</p>
+<p>Keep copies in a private local folder outside the app’s web files. Avoid names ending in <code>-wal</code>, <code>-shm</code> or <code>-journal</code>. SQLite reserves these for companion files. When reading a journal in write-ahead logging mode, SQLite can maintain these files even with the journal open read-only.</p>
+<p>Validation checks SQLite integrity and the expected modules schema. Records use version 1, a positive revision and a JSON object. The eight writable areas are today, training, nutrition, quit, insights, trends, coach and transfer. <a href="../journey/index.html">Journey</a> only reads existing entries. A saved <code>journey</code> record would prevent the Mac app from opening the journal, so all three commands reject the whole file.</p>
+<p>An initialized journal with no records is valid. Missing, corrupt, unsupported or unsafe inputs fail with an error and do not replace existing files. Errors must not print journal contents.</p></section>
+<section><h2>Acceptance scenarios</h2><ol>
+<li>After saving a fictional entry, back up an active synthetic journal. Verification succeeds and restoring to a new file preserves the committed entry and revision. Use the restored file with the existing app state option.</li>
+<li>Verify an initialized empty synthetic journal. The check succeeds.</li>
+<li>Choose an existing destination or a destination with an existing sidecar. The command fails and leaves the source and existing files unchanged.</li>
+<li>Choose a missing, corrupt, unsupported or malformed source, an unsafe permission, or a symlink in a path or sidecar. The command fails without a usable output or exposed record contents.</li>
+<li>Make and restore a copy. Each new file is owned by the current user and has owner-only permissions. No operation changes the source journal.</li>
+<li>Back up and restore a journal containing all eight writable areas. Open the restored file with the Mac app and confirm every saved entry and revision is present.</li>
+<li>Add a fictional <code>journey</code> record to an otherwise valid journal. Verify, backup and restore each fail. The source stays intact and no copy is created.</li>
+</ol><p>Before extending the flow, check a committed fictional edit in a synthetic journal and attempt a copy to an existing destination. The first detects missed saved entries. The second detects an overwrite.</p></section>
+<section><h2>Decision 0001. Explicit journal copies</h2><p class="meta"><span class="status">Accepted</span> 21 December 2026</p>
+<h3>Context</h3><p>Saved entries need a practical recovery copy while the journal may be open. The Mac journal uses versioned records and plaintext SQLite.</p>
+<h3>Choice and reason</h3><p>Use SQLite's built-in backup to create a consistent new local file on explicit request. Verify integrity and supported records before accepting a copy. Restore to a new separate file. This preserves the existing journal format and avoids replacing a person's entries.</p>
+<h3>Alternatives considered</h3><p>Copying a database file directly can miss changes while it is open. Automatic backups would create sensitive files without an explicit request. A new archive format would add another format to maintain.</p>
+<h3>Consequences</h3><p>People choose where copies live and must protect them. Copies cover saved journal state at one point in time, so later changes require another copy. Verification cannot recover missing edits or imported history.</p>
+<h3>Affected specifications</h3><p>This page and the <a href="../app.html">Mac app specification</a> describe the journal. The <a href="../0002-mac.html">Mac-first decision</a> describes its storage.</p></section>
+</main></body></html>

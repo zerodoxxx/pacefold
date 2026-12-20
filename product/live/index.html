@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Pacefold</title>
+  <link rel="stylesheet" href="/base.css">
+  <script type="module" src="/main.js"></script>
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <div class="layout">
+    <header class="sidebar">
+      <a class="brand" href="#today" aria-label="Pacefold home">
+        <svg class="brand-mark" width="31" height="31" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <path d="M5 7L14 3L27 8L18 12L5 7Z" fill="#5146DD"/>
+          <path d="M5 13L14 9L27 14L18 18L5 13Z" fill="#7E75F1"/>
+          <path d="M5 19L14 15L27 20L18 24L5 19Z" fill="#B2ABFF"/>
+          <path d="M5 25L14 21L27 26L18 30L5 25Z" fill="#5146DD"/>
+        </svg>
+        <span>Pacefold</span>
+      </a>
+      <nav aria-label="Main navigation" id="navigation"></nav>
+      <button class="history-toggle" id="history-toggle" type="button" aria-controls="history-panel" aria-expanded="false">Imported history <span aria-hidden="true">↗</span></button>
+      <p class="private-note">Your entries stay on this Mac.</p>
+    </header>
+    <main id="content" tabindex="-1">
+      <div class="content-header"><span id="section-name">Today</span></div>
+      <div id="notice" role="alert" hidden></div>
+      <section id="history-panel" aria-labelledby="history-heading" hidden></section>
+      <div id="feature"></div>
+    </main>
+  </div>
+</body>
+</html>

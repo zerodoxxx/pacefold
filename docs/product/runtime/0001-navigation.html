@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="../../docs.css"><title>Runtime navigation decision | Pacefold</title></head><body><header class="top"><a href="index.html">Local app runtime</a></header><main>
+<p class="kicker">Decision record</p><h1>0001. Runtime navigation and access</h1><p class="meta"><span class="status">Accepted</span> 21 December 2026</p>
+<section><h2>Context</h2><p>The Mac app adds Training and Journey to its existing areas. Navigation must remain usable with a keyboard and when an area cannot load. Journey has no approved journal writes.</p></section>
+<section><h2>Decision</h2><p>Order links as Today, Nutrition, Training, Quit, Journey, Insights, Trends, Coach and Phone import. Retain the order on narrow screens. Identify the current page and move focus to content after a change. Journey is read-only. Training uses its approved version 1 journal for waist and lift preferences. Explicitly allow each runtime asset and isolate module loading failures.</p></section>
+<section><h2>Alternatives considered</h2><p>Adding Journey to the writable areas would simplify one shared list but permit unintended journal writes. Loading every file in a feature directory would reduce allowlist maintenance but expose extra resources. Keeping an explicit list and separate write boundary protects the local journal.</p></section>
+<section><h2>Consequences</h2><p>The service must maintain the resource list as features gain helpers. A missing helper can make its area unavailable, while other areas remain usable. The journal format and existing writable areas remain in place.</p></section>
+<section><h2>Affected specification</h2><p>The <a href="index.html">local app runtime specification</a> records the navigation and acceptance scenarios.</p></section>
+</main></body></html>

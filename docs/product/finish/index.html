@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="../../docs.css"><title>Visual finish | Pacefold</title></head>
+<body><header class="top"><a href="../index.html">Local product</a></header><main>
+<h1>Visual finish</h1>
+<p>Give the Mac app a coherent, readable journal interface across its daily features. A person should be able to move between features without relearning the layout or controls.</p>
+<section><h2>Presentation</h2><p>Use a shared content width and gutters with left-aligned titles and groups. Use native sans-serif type, near-white surfaces, dark ink, violet accents and restrained dividers. Keep controls consistent and show keyboard focus. Respect reduced-motion preferences.</p><p>The shared stylesheet loads after feature styles. Keep selectors scoped so navigation and feature-specific states retain their meaning. Do not add content through CSS or hide functionality. Preserve empty, missing and invalid input messages and all existing actions.</p><p>The restrained journal follows the health journal decision. Consistent spacing and controls help the data and available actions remain legible without adding decorative boxes.</p></section>
+<section><h2>Early risk check</h2><p>A shared rule could override a feature state or squeeze a control on a phone. Before extending the finish, inspect an empty feature at 390 pixels and check its controls, focus and navigation. Repeat with fictional entries and the stylesheet loaded last.</p></section>
+<section><h2>Acceptance scenarios</h2><ol>
+<li>At 390 pixels and desktop width, each feature has readable text, aligned headings and usable controls without page-level horizontal overflow.</li>
+<li>With an empty journal and with fictional entries, missing and invalid information remains visible and no values are invented.</li>
+<li>Using only the keyboard, a person can navigate features and operate controls with a visible focus indicator. Feature navigation and selected states remain clear after styles load.</li>
+<li>After navigating away and returning or reloading, the feature remains usable and its existing data and state behavior is unchanged.</li>
+<li>With reduced motion enabled, interactions remain understandable without relying on animation.</li>
+</ol><p>Check the rendered app using an isolated empty journal and fictional data. Check this page offline at a narrow width and with a keyboard.</p></section>
+<p><a href="../index.html">Back to local product</a></p></main></body></html>

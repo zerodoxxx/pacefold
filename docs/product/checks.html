@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="../docs.css"><title>Local history checks | Pacefold</title></head><body><header class="top"><a href="index.html">Local product</a></header><main>
+<h1>Local history checks</h1><p>Recorded 21 December 2026. These checks support the numbered scenarios in the <a href="history.html">history specification</a>.</p>
+<section><h2>Results</h2><ol>
+<li>The local build completed with unchanged source digests. The output file had mode 0600. A fictional failed rebuild preserved the previous report.</li>
+<li>Fictional browser checks exercised date windows, daily rows, missing values, reset and reload. A day in both windows appeared once.</li>
+<li>Fictional measurement checks covered overlapping sleep intervals and the cutoff. Monthly calculations covered medians and recorded-day coverage.</li>
+<li>Fictional checks covered separate step sources, exact duplicates and conflicting overlaps, including across midnight.</li>
+<li>Fictional checks covered grouped sessions, repeated sets, exercise selection and comparable loads for matching repetitions.</li>
+<li>Fictional checks covered dated mass observations and their ordering. The browser check rendered the latest observations.</li>
+<li>Inventory and source counts reconciled during a local read-only check. Fictional checks covered invalid and empty inputs and inert source text.</li>
+<li>Fictional Chrome checks covered desktop and 390-pixel layouts, keyboard focus, controls, browser storage and network requests. An offline check of the private report matched the latest selected-source steps and a monthly session count and coverage to the embedded data. The End key scrolled the focused monthly table on desktop.</li>
+</ol></section>
+<section><h2>Repeat the checks</h2><p>Run these from the repository root. The test inputs are fictional.</p><pre><code>python3 -B -m unittest discover -s product -p 'test_*.py'
+node --test product/metrics.test.mjs
+node product/check.mjs</code></pre><p>The recorded runs passed seven Python tests, four calculation tests and the browser checks. They used Python 3.13, Node and Chrome on this Mac. Other environments have not been checked.</p></section>
+<section><h2>Limits</h2><p>Use trusted local exports. The generated report is a plaintext file containing sensitive information. File permissions limit access on this Mac but do not encrypt the report. The checks do not establish that missing records represent zero activity or that recorded associations have a cause.</p></section><p><a href="index.html">Back to local product</a></p></main></body></html>

@@ -1,0 +1,200 @@
+import {previewFile, resolvePreview} from './data.js';
+export {summarize} from './data.js';
+
+const element = (tag, text, className) => {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+};
+const button = text => {
+  const node = element('button', text);
+  node.type = 'button';
+  return node;
+};
+const dayLabel = n => `${n} recorded ${n === 1 ? 'day' : 'days'}`;
+const number = n => Number(n).toLocaleString();
+
+function readingRow(list, label, records, units = '') {
+  const valid = records.filter(record => typeof record.date === 'string' && Number.isFinite(record.value));
+  const dates = new Set(valid.map(record => record.date));
+  const newest = valid.reduce((latest, record) => !latest || record.date > latest.date ? record : latest, null);
+  const row = element('div', undefined, 'reading');
+  const title = element('dt', label);
+  const detail = element('dd', newest
+    ? `${number(newest.value)}${units} on ${newest.date} · ${dayLabel(dates.size)}`
+    : 'No recorded readings');
+  row.append(title, detail);
+  list.append(row);
+}
+
+function coverage(ctx) {
+  const section = element('section', undefined, 'coverage');
+  section.append(element('h2', 'Readings and coverage'), element('p', 'Sources are shown separately. Missing readings remain unknown.'));
+  const phone = element('dl');
+  const days = ctx.get('transfer')?.days || [];
+  readingRow(phone, 'Phone sleep', days.filter(day => day.sleepMinutes !== undefined).map(day => ({date: day.date, value: day.sleepMinutes})), ' min');
+  readingRow(phone, 'Phone steps', days.filter(day => day.steps !== undefined).map(day => ({date: day.date, value: day.steps})));
+  readingRow(phone, 'Phone workouts', days.filter(day => day.workouts !== undefined).map(day => ({date: day.date, value: day.workouts})));
+  const events = ctx.get('transfer')?.events || [];
+  const newestEvent = events.reduce((latest, event) => !latest || Date.parse(event.at) > Date.parse(latest) ? event.at : latest, null);
+  const eventRow = element('div', undefined, 'reading');
+  eventRow.append(element('dt', 'Quit events'), element('dd', events.length ? `${events.length} ${events.length === 1 ? 'event' : 'events'} · latest ${newestEvent}` : 'No recorded events'));
+  phone.append(eventRow);
+  section.append(element('h3', 'Phone transfer'), phone);
+  const history = ctx.history || {};
+  const historical = element('dl');
+  readingRow(historical, 'Apple sleep', (history.apple?.sleep || []).map(day => ({date: day.date, value: day.minutes})), ' min');
+  const steps = history.apple?.steps || [];
+  const sources = [...new Set(steps.map(day => day.source))].sort();
+  if (!sources.length) readingRow(historical, 'Apple steps', []);
+  for (const source of sources) readingRow(historical, `Apple steps · ${source}`, steps.filter(day => day.source === source).map(day => ({date: day.date, value: day.count})));
+  const sessions = history.strong?.sessions || [];
+  const byDay = new Map();
+  for (const session of sessions) {
+    const date = session.start?.slice(0, 10);
+    if (date) byDay.set(date, (byDay.get(date) || 0) + 1);
+  }
+  readingRow(historical, 'Strong workouts', [...byDay].map(([date, value]) => ({date, value})));
+  section.append(element('h3', 'Imported history'), historical);
+  return section;
+}
+
+export function mount(host, ctx) {
+  let alive = true, generation = 0, draft = null, saving = false;
+  const heading = element('h1', 'Phone import');
+  const intro = element('p', 'Choose a JSON export from your iPhone. Review the contents before adding them to this Mac.');
+  const label = element('label', 'Choose a JSON file', 'file-label');
+  const input = element('input');
+  input.type = 'file';
+  input.accept = '.json,application/json';
+  label.append(input);
+  const hint = element('p', 'The file stays on this Mac. Maximum size is 2 MiB.', 'hint');
+  const status = element('p', '', 'status');
+  status.setAttribute('role', 'status');
+  status.setAttribute('aria-live', 'polite');
+  status.tabIndex = -1;
+  const preview = element('section', undefined, 'preview');
+  const current = element('div');
+  const links = element('div', undefined, 'links');
+  const insights = button('View insights');
+  const quit = button('View quit log');
+  insights.addEventListener('click', () => ctx.go('insights'));
+  quit.addEventListener('click', () => ctx.go('quit'));
+  links.append(insights, quit);
+  host.replaceChildren(heading, intro, label, hint, status, preview, current, links);
+  const refresh = () => current.replaceChildren(coverage(ctx));
+  const clear = () => { draft = null; preview.replaceChildren(); input.value = ''; };
+  const message = text => {status.textContent = text;};
+  refresh();
+
+  input.addEventListener('change', async () => {
+    const selected = input.files?.[0];
+    input.value = '';
+    const token = ++generation;
+    draft = null;
+    preview.replaceChildren();
+    if (!selected) { message(''); return; }
+    message('Checking the selected file…');
+    try {
+      const result = await previewFile(selected, ctx.get('transfer'));
+      if (!alive || token !== generation) return;
+      draft = result;
+      const incoming = result.incoming;
+      const dates = incoming.days.map(day => day.date).sort();
+      const title = element('h2', 'Review this import');
+      title.tabIndex = -1;
+      const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+      const counts = element('p', `${plural(result.addedDays, 'new day')}, ${plural(result.updatedDays, 'day')} with added readings, ${plural(result.addedEvents, 'new event')}, ${plural(result.duplicates, 'unchanged record')}.`);
+      const range = element('p', dates.length ? `Phone day range ${dates[0]} to ${dates.at(-1)}.` : 'No daily readings in this file.');
+      const list = element('ul', undefined, 'samples');
+      for (const day of incoming.days.slice(0, 3)) {
+        const fields = [day.sleepMinutes === undefined ? null : `sleep ${number(day.sleepMinutes)} min`, day.steps === undefined ? null : `steps ${number(day.steps)}`, day.workouts === undefined ? null : `workouts ${number(day.workouts)}`].filter(Boolean);
+        list.append(element('li', `${day.date} · ${fields.join(', ') || 'no readings'}`));
+      }
+      for (const event of incoming.events.slice(0, 3)) {
+        const trigger = event.trigger === undefined ? '' : ` · trigger ${event.trigger.slice(0, 200)}${event.trigger.length > 200 ? '…' : ''}`;
+        const intensity = event.intensity === undefined ? '' : ` · intensity ${event.intensity}`;
+        const count = event.count === undefined ? '' : ` · count ${event.count}`;
+        list.append(element('li', `${event.at} · ${event.kind}${trigger}${intensity}${count}`));
+      }
+      const confirm = button('Import to this Mac');
+      confirm.className = 'primary';
+      const hasAdditions = !!(result.addedDays || result.updatedDays || result.addedEvents);
+      let choice;
+      confirm.disabled = !hasAdditions || result.changes.length > 0;
+      const cancel = button('Cancel');
+      const actions = element('div', undefined, 'actions');
+      actions.append(confirm, cancel);
+      preview.append(title, counts, range, list);
+      const noChange = element('p', 'Keeping the saved readings would make no changes.');
+      noChange.hidden = true;
+      if (result.changes.length) {
+        const changes = element('ul', undefined, 'samples');
+        const labels = {sleepMinutes: ['Sleep', ' min'], steps: ['Steps', ' steps'], workouts: ['Workouts', ' workouts']};
+        for (const change of result.changes) {
+          const [label, unit] = labels[change.field];
+          changes.append(element('li', `${change.date} · ${label} · saved ${number(change.saved)}${unit} · phone ${number(change.phone)}${unit}`));
+        }
+        const fieldset = element('fieldset', undefined, 'changes');
+        fieldset.append(element('legend', 'Choose which readings to keep'), changes,
+          element('p', 'Both choices include new events, new days and added readings.'));
+        for (const [value, text] of [['keep', 'Keep saved readings'], ['phone', 'Use phone updates']]) {
+          const label = element('label');
+          const radio = element('input');
+          radio.type = 'radio';
+          radio.name = 'transfer-reading-choice';
+          radio.value = value;
+          radio.addEventListener('change', () => {
+            choice = value;
+            confirm.disabled = value === 'keep' && !hasAdditions;
+            noChange.hidden = !confirm.disabled;
+          });
+          label.append(radio, document.createTextNode(` ${text}`));
+          fieldset.append(label);
+        }
+        preview.append(fieldset);
+      }
+      preview.append(actions, noChange);
+      if (incoming.days.length > 3 || incoming.events.length > 3) preview.insertBefore(element('p', 'Showing up to three days and three events from the file.'), list);
+      if (!hasAdditions && !result.changes.length) preview.append(element('p', 'Everything in this file is already imported.'));
+      message('Review the preview before importing.');
+      title.focus();
+      cancel.addEventListener('click', () => { ++generation; clear(); message('Import cancelled.'); input.focus(); });
+      confirm.addEventListener('click', async () => {
+        if (saving || !draft || !alive) return;
+        saving = true;
+        confirm.disabled = true;
+        cancel.disabled = true;
+        input.disabled = true;
+        const options = preview.querySelector('fieldset');
+        if (options) options.disabled = true;
+        message('Saving the import…');
+        try {
+          const toSave = resolvePreview(draft, choice);
+          await ctx.save('transfer', toSave);
+          if (!alive) return;
+          ++generation;
+          clear();
+          refresh();
+          message('Import saved on this Mac.');
+        } catch {
+          if (!alive) return;
+          ++generation;
+          clear();
+          message('Could not save the import. Reload the app, then choose the original file again to check it against the latest journal.');
+        } finally {
+          saving = false;
+          input.disabled = false;
+          if (alive) status.focus();
+        }
+      });
+    } catch (error) {
+      if (!alive || token !== generation) return;
+      clear();
+      message(error instanceof Error ? error.message : 'Could not read this file. Choose another JSON file.');
+      status.focus();
+    }
+  });
+  return () => { alive = false; ++generation; draft = null; };
+}

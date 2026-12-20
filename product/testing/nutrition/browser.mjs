@@ -1,0 +1,86 @@
+import { mkdtempSync, cpSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+// A real browser catches lost edits, repeat duplication and failed journal saves.
+const root = resolve(fileURLToPath(new URL('../../live/nutrition/', import.meta.url)));
+const temp = mkdtempSync(join(tmpdir(), 'pacefold-nutrition-test-'));
+try {
+  cpSync(root, join(temp, 'nutrition'), {recursive:true});
+  writeFileSync(join(temp, 'fixture.html'), `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="./nutrition/style.css"><div class="pf-nutrition" style="width:360px;max-width:100%;box-sizing:border-box"></div><pre id="result">RUNNING</pre><script type="module">
+import {mount} from './nutrition/index.js';
+const host = document.querySelector('.pf-nutrition');
+const result = document.querySelector('#result');
+let journal = {}, reject = false, hold = null, release = null;
+const ctx = {today:()=> '2026-12-21', history:{apple:{mass:[]}}, get:()=>structuredClone(journal), save:async(id,next)=>{ if(id!=='nutrition') throw Error('wrong module'); if(hold) await hold; if(reject) throw Error('fictional failure'); journal=structuredClone(next); }};
+const assert = (condition, message) => {if(!condition) throw Error(message)};
+const input = label => {const l=[...host.querySelectorAll('label')].find(x=>x.querySelector('span')?.textContent===label); assert(l,'missing input '+label); return l.querySelector('input')};
+const button = (label, container=host) => {const b=[...container.querySelectorAll('button')].find(x=>x.textContent===label); assert(b,'missing button '+label); return b};
+const set = (label,value) => {const x=input(label); x.value=value; x.dispatchEvent(new Event('input',{bubbles:true}));};
+const click = label => button(label).click();
+const tick = async()=>{for(let i=0;i<8;i++) await Promise.resolve()};
+const submit = async label => {click(label); await tick()};
+const day = async value => {const x=input('Date'); x.value=value; x.dispatchEvent(new Event('change',{bubbles:true})); await tick()};
+const food = async(name,quantity='1') => {set('Food name',name); set('Portion unit','cup'); set('Quantity',quantity); set('Calories per portion','100'); set('Protein per portion (g)','10'); await submit('Save food')};
+try {
+  let cleanup=mount(host,ctx);
+  assert(host.textContent.includes('Not enough reliable information'),'empty estimate');
+  await submit('Mark day complete'); assert(Object.keys(journal).length===0,'empty day completed');
+  await day('2026-12-22'); assert(input('Date').value==='2026-12-21','future date accepted');
+  await food('Quarter portion', '0.25');
+  assert(host.querySelector('.food-item').textContent.includes('0.25 cup'),'quarter portion was rounded in display');
+  button('Remove',[...host.querySelectorAll('.food-item')].at(-1)).click(); await tick();
+  await day('2026-12-20'); await food('<img src=x>', '1.5');
+  assert(journal.days['2026-12-20'].foods[0].quantity===1.5,'fraction save');
+  assert(!host.querySelector('img'),'food name injected HTML');
+  click('Save favourite'); await tick();
+  await day('2026-12-21'); await food('Oats');
+  await submit('Add favourite'); assert(journal.days['2026-12-21'].foods.length===2,'favourite not added');
+  button('Remove',[...host.querySelectorAll('.food-item')].at(-1)).click(); await tick();
+  await submit('Repeat yesterday'); await submit('Repeat yesterday');
+  assert(journal.days['2026-12-21'].foods.length===2,'repeat duplicated or removed existing');
+  let item=[...host.querySelectorAll('.food-item')].find(x=>x.textContent.includes('<img src=x>'));
+  button('Edit',item).click(); set('Quantity','2'); await submit('Save food');
+  assert(journal.days['2026-12-21'].foods[1].quantity===2,'repeated quantity edit');
+  assert(host.textContent.includes('Add food'), 'saved edit did not return to add food');
+  cleanup(); cleanup=mount(host,ctx);
+  await submit('Undo repeated foods');
+  assert(journal.days['2026-12-21'].foods.length===1 && journal.days['2026-12-21'].foods[0].name==='Oats','undo preserved other food');
+  await submit('Mark day complete'); assert(journal.days['2026-12-21'].complete,'complete persisted');
+  set('Weight (kg)','70'); await submit('Save weight');
+  set('Energy goal (kcal)','2200'); set('Protein goal (g)','110'); await submit('Save goals');
+  cleanup(); cleanup=mount(host,ctx);
+  assert(input('Weight (kg)').value==='70' && input('Protein goal (g)').value==='110','goals and weight reload');
+  reject=true; await food('Failed'); assert(journal.days['2026-12-21'].foods.length===1,'failed save changed journal');
+  assert(host.textContent.includes('Could not save'),'failed save missing message');
+  assert(input('Food name').value==='Failed','failed save lost draft');
+  reject=false; hold=new Promise(r=>release=r); click('Save food');
+  assert([...host.querySelectorAll('button')].every(x=>x.disabled),'pending controls not disabled');
+  release(); await tick(); assert(journal.days['2026-12-21'].foods.length===2,'pending save did not finish');
+  journal={version:1,days:{},goals:{},favourites:[]}; ctx.history.apple.mass=[];
+  for(let n=1;n<=28;n++) {const d=new Date(Date.UTC(2026,11,21-n)).toISOString().slice(0,10); journal.days[d]={foods:[{name:'Fictional',unit:'portion',quantity:1,kcal:2000,proteinG:100}],complete:true}; if(n%7<=2) ctx.history.apple.mass.push({date:d,value:70,unit:'kg'});}
+  cleanup(); cleanup=mount(host,ctx);
+  assert(host.textContent.includes('2000 kcal / day') && host.textContent.includes('Illustrative range'),'adequate history estimate missing');
+  journal={version:1,days:{},goals:{},favourites:[]}; ctx.history.apple.mass=[];
+  for(let w=0;w<4;w++) for(let d=0;d<7;d++) {
+    const date=new Date(Date.UTC(2026,11,21-28+w*7+d)).toISOString().slice(0,10);
+    journal.days[date]={foods:[{name:'Fictional',unit:'portion',quantity:1,kcal:2100-w*50,proteinG:100}],complete:true};
+    if(d<3) ctx.history.apple.mass.push({date,value:72-w*0.3,unit:'kg'});
+  }
+  cleanup(); cleanup=mount(host,ctx);
+  assert(host.textContent.includes('-0.30 kg/week') && host.textContent.includes('-150 kcal/day'),'changing-weight observations missing');
+  assert(!host.textContent.includes('Illustrative range'),'changing weight should withhold maintenance estimate');
+  assert(host.scrollWidth<=host.clientWidth,'changing-weight view overflows 360px');
+  result.textContent='PASS browser food, repeat, undo, reload, goals, weight, failure and pending';
+} catch (error) {result.textContent='FAIL '+error.stack}
+</script>`);
+  const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+  const run = spawnSync(chrome, ['--headless=new','--disable-gpu','--no-first-run',...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []),`--user-data-dir=${join(temp,'profile')}`,'--allow-file-access-from-files','--virtual-time-budget=5000','--dump-dom',pathToFileURL(join(temp,'fixture.html')).href], {encoding:'utf8',timeout:20000,maxBuffer:4*1024*1024});
+  const result = run.stdout?.match(/<pre id="result">([^<]*)<\/pre>/)?.[1];
+  if (run.error || run.status !== 0 || !result?.startsWith('PASS')) {
+    console.error(result || run.error?.message || `Chrome exit ${run.status}`);
+    process.exitCode=1;
+  } else console.log(result);
+} finally { rmSync(temp, {recursive:true, force:true}); }

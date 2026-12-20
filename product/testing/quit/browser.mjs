@@ -1,0 +1,155 @@
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {cp, mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join, resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+
+// Exercise a real module and DOM with fictional journal entries in an isolated profile.
+const root = await mkdtemp(join(tmpdir(), 'pacefold-quit-'));
+let chrome, socket;
+try {
+  for (const name of ['index.js', 'model.js', 'style.css']) await cp(resolve('product/live/quit', name), join(root, name));
+  await writeFile(join(root, 'index.html'), `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="style.css"></head><body><main class="pf-quit"></main><script type="module">
+    import {mount, summarize} from './index.js';
+    const host = document.querySelector('.pf-quit');
+    const duplicate = {id:'shared', at:'2020-01-01T10:00:00Z', kind:'smoked', count:2};
+    let state = {quit:{events:[duplicate], retained:'kept'}, transfer:{events:[{...duplicate, count:9}, {id:'phone', at:'2020-01-02T10:00:00Z', kind:'craving', intensity:10, trigger:'<img src=x onerror=alert(1)>'}]}};
+    window.failSave = false;
+    const ctx = {today:()=>{const d=new Date(); return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}, get:id=>structuredClone(state[id] || {}), save:async(id,value)=>{if(window.failSave) throw Error('fictional failure'); state[id]=structuredClone(value);}};
+    let cleanup = mount(host,ctx);
+    window.fixture = {insert:event=>{state.quit.events.push(event);}, read:()=>structuredClone(state), summary:()=>summarize(ctx), remount:()=>{cleanup?.(); cleanup=mount(host,ctx);}};
+    window.ready = true;
+  </script></body></html>`);
+  chrome = spawn(process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
+    ...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []),
+    '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--allow-file-access-from-files',
+    '--remote-debugging-port=0', `--user-data-dir=${join(root, 'profile')}`, 'about:blank'
+  ], {stdio:['ignore','ignore','pipe']});
+  const endpoint = await new Promise((ok, fail) => {
+    let output = '';
+    const timeout = setTimeout(() => fail(Error('Chrome did not announce DevTools')), 15000);
+    chrome.on('error', fail); chrome.on('exit', code => fail(Error(`Chrome exited: ${code}`)));
+    chrome.stderr.on('data', data => {output += data; const match = output.match(/DevTools listening on (ws:\/\/\S+)/); if (match) {clearTimeout(timeout); ok(match[1]);}});
+  });
+  socket = new WebSocket(endpoint);
+  await new Promise((ok, fail) => {socket.onopen = ok; socket.onerror = fail;});
+  let id = 0;
+  const pending = new Map(), listeners = new Map(), requests = [];
+  socket.onmessage = ({data}) => {
+    const message = JSON.parse(data);
+    if (message.id) {const entry = pending.get(message.id); pending.delete(message.id); message.error ? entry.reject(Error(message.error.message)) : entry.resolve(message.result);}
+    else {if (message.method === 'Network.requestWillBeSent') requests.push(message.params.request.url); for (const listener of listeners.get(message.method) || []) listener(message.params);}
+  };
+  const command = (method, params = {}, sessionId) => new Promise((ok, fail) => {const n = ++id; pending.set(n, {resolve:ok, reject:fail}); socket.send(JSON.stringify({id:n, method, params, ...(sessionId ? {sessionId} : {})}));});
+  const once = method => new Promise(ok => {const listener = params => {listeners.set(method, (listeners.get(method) || []).filter(item => item !== listener)); ok(params);}; listeners.set(method, [...(listeners.get(method) || []), listener]);});
+  const target = await command('Target.createTarget', {url:'about:blank'});
+  const {sessionId} = await command('Target.attachToTarget', {targetId:target.targetId, flatten:true});
+  const send = (method, params) => command(method, params, sessionId);
+  await send('Page.enable'); await send('Runtime.enable'); await send('Network.enable');
+  await send('Emulation.setDeviceMetricsOverride', {width:390, height:844, deviceScaleFactor:1, mobile:true});
+  const loaded = once('Page.loadEventFired');
+  await send('Page.navigate', {url:pathToFileURL(join(root, 'index.html')).href}); await loaded;
+  const check = async (name, fn) => {
+    const result = await send('Runtime.evaluate', {expression:`(${fn.toString()})()`, returnByValue:true, awaitPromise:true});
+    if (result.exceptionDetails) throw Error(`${name}: ${result.exceptionDetails.exception?.description || result.exceptionDetails.text}`);
+    assert.equal(result.result.value, true, `${name}: ${JSON.stringify(result.result.value)}`);
+    console.log(`PASS ${name}`);
+  };
+  await check('Phone entries, deduplication and text safety', () => {
+    const rows = [...document.querySelectorAll('.history-item')];
+    const phone = rows.find(row => row.textContent.includes('From phone'));
+    return window.ready && rows.length === 2 && phone?.textContent.includes('Intensity 10/10') && !phone.querySelector('button') && !document.querySelector('img') && document.body.textContent.includes('<img src=x onerror=alert(1)>') && fixture.summary().loggedDays === 2;
+  });
+  await check('Log, edit and remount preserve fields', async () => {
+    const click = text => [...document.querySelectorAll('button')].find(button => button.textContent.trim() === text)?.click();
+    click('Craving'); await Promise.resolve(); await Promise.resolve();
+    const row = [...document.querySelectorAll('.history-item')].find(item => item.textContent.includes('Craving') && item.textContent.includes('On this Mac'));
+    if (!row) return false;
+    row.querySelector('button').click();
+    const form = document.querySelector('.edit-form');
+    if (!form) return false;
+    form.querySelector('input[type="datetime-local"]').value = '2020-01-03T10:00';
+    form.querySelector('input[type="number"]').value = '3';
+    form.querySelector('input[type="text"]').value = 'Unsure';
+    form.querySelector('select').value = '10';
+    form.requestSubmit(); await Promise.resolve(); await Promise.resolve();
+    fixture.remount();
+    const entry = fixture.read().quit.events.find(item => item.kind === 'craving');
+    return entry?.count === 3 && entry.trigger === 'Unsure' && entry.intensity === 10 && entry.at.startsWith('2020-01-03') && fixture.read().quit.retained === 'kept' && document.body.textContent.includes('Intensity 10/10');
+  });
+  await check('Failed save leaves entry and edit draft intact, then undo survives remount', async () => {
+    const row = [...document.querySelectorAll('.history-item')].find(item => item.textContent.includes('Craving') && item.textContent.includes('On this Mac'));
+    row.querySelector('button').click();
+    const form = document.querySelector('.edit-form');
+    form.querySelector('input[type="number"]').value = '4';
+    window.failSave = true; form.requestSubmit(); await Promise.resolve(); await Promise.resolve();
+    const unchanged = fixture.read().quit.events.find(item => item.kind === 'craving')?.count === 3 && document.querySelector('[role="status"]').textContent.includes('Could not save');
+    const draft = document.querySelector('.edit-form input[type="number"]')?.value === '4';
+    window.failSave = false;
+    [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Cancel').click();
+    const updatedRow = [...document.querySelectorAll('.history-item')].find(item => item.textContent.includes('Craving') && item.textContent.includes('On this Mac'));
+    [...updatedRow.querySelectorAll('button')].find(button => button.textContent.trim() === 'Undo').click();
+    await Promise.resolve(); await Promise.resolve(); fixture.remount();
+    return unchanged && draft && !fixture.read().quit.events.some(item => item.kind === 'craving');
+  });
+  await check('Timer follows the captured craving and a failed follow-up can be retried and cleared', async () => {
+    const click = text => [...document.querySelectorAll('button')].find(button => button.textContent.trim() === text)?.click();
+    const OriginalDate = Date, originalInterval = window.setInterval, originalClear = window.clearInterval;
+    let now = new OriginalDate().setHours(12, 0, 0, 0), tick;
+    window.Date = class extends OriginalDate { constructor(...args) { super(...(args.length ? args : [now])); } static now() { return now; } };
+    window.setInterval = fn => { tick = fn; return 123; };
+    window.clearInterval = () => {};
+    try {
+      click('Craving'); await Promise.resolve(); await Promise.resolve();
+      const target = fixture.read().quit.events.find(item => item.kind === 'craving');
+      click('Drink water'); click('Start timer');
+      now += 1000; click('Craving'); await Promise.resolve(); await Promise.resolve();
+      click('Resisted'); await Promise.resolve(); await Promise.resolve();
+      now += 120000; tick();
+      document.querySelector(`[data-event-id="${target.id}"] button`).click();
+      let ordinary = document.querySelector('.edit-form');
+      if (ordinary.querySelector('[name=intervention]').value !== '') return false;
+      [...ordinary.querySelectorAll('button')].find(button => button.textContent === 'Cancel').click();
+      click('Add follow-up');
+      let form = document.querySelector('.edit-form');
+      if (!form || form.querySelector('[name=intervention]').value !== 'water') return false;
+      form.querySelector('[name=outcome]').value = 'helped';
+      window.failSave = true; form.requestSubmit(); await Promise.resolve(); await Promise.resolve();
+      if (fixture.read().quit.events.find(item => item.id === target.id).outcome || form.querySelector('[name=outcome]').value !== 'helped') return false;
+      window.failSave = false; form.requestSubmit(); await Promise.resolve(); await Promise.resolve();
+      let state = fixture.read().quit.events;
+      if (state.length !== 4 || state.find(item => item.id === target.id).outcome !== 'helped' || state.find(item => item.kind === 'resisted').outcome || fixture.summary().helpedOutcomes !== 1) return false;
+      const row = document.querySelector(`[data-event-id="${target.id}"]`);
+      row.querySelector('button').click(); form = document.querySelector('.edit-form');
+      form.querySelector('[name=intervention]').value = ''; form.querySelector('[name=outcome]').value = '';
+      form.requestSubmit(); await Promise.resolve(); await Promise.resolve(); fixture.remount();
+      state = fixture.read().quit.events;
+      const cleared = state.find(item => item.id === target.id);
+      if (state.length !== 4 || 'intervention' in cleared || 'outcome' in cleared || fixture.summary().interventionAttempts !== undefined) return false;
+      fixture.insert({id:'malformed', at:new Date().toISOString(), kind:'craving', intervention:{toString:null}, outcome:[]});
+      fixture.remount();
+      const malformed = document.querySelector('[data-event-id="malformed"]');
+      if (!malformed?.textContent.includes('Unsupported action answer') || !malformed.textContent.includes('Unsupported outcome answer')) return false;
+      malformed.querySelector('button').click(); form = document.querySelector('.edit-form');
+      if (form.querySelector('[name=intervention]').value !== '__unchanged' || form.querySelector('[name=outcome]').value !== '__unchanged') return false;
+      form.requestSubmit(); await Promise.resolve(); await Promise.resolve();
+      const saved = fixture.read().quit.events.find(item => item.id === 'malformed');
+      return saved.intervention.toString === null && Array.isArray(saved.outcome);
+    } finally { window.Date = OriginalDate; window.setInterval = originalInterval; window.clearInterval = originalClear; window.failSave = false; }
+  });
+  await check('Narrow page fits and a control receives keyboard focus', () => {
+    const control = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Craving'); control.focus();
+    return document.documentElement.scrollWidth <= innerWidth && document.activeElement === control;
+  });
+  assert(requests.every(url => url.startsWith('file:') || url.startsWith('data:')), `Unexpected request: ${JSON.stringify(requests)}`);
+  console.log('PASS no network requests');
+} finally {
+  socket?.close();
+  if (chrome && chrome.exitCode === null && chrome.signalCode === null) {
+    const stopped = new Promise(ok => chrome.once('exit', ok));
+    chrome.kill();
+    await stopped;
+  }
+  await rm(root, {recursive:true, force:true, maxRetries:3, retryDelay:100});
+}

@@ -1,0 +1,32 @@
+.pf-training { max-width: 1040px; color: #202231; padding-bottom: 3rem; }
+.pf-training h1, .pf-training h2, .pf-training h3, .pf-training p { margin-top: 0; }
+.pf-training h1 { font-size: clamp(2rem, 4vw, 2.8rem); letter-spacing: -.04em; line-height: 1.12; margin-bottom: .7rem; }
+.pf-training h2 { font-size: 1.25rem; letter-spacing: -.02em; }
+.pf-training h3 { font-size: 1rem; margin-bottom: .45rem; }
+.pf-training-head { margin-bottom: 1.5rem; max-width: 43rem; }
+.pf-training-head > p:last-child, .pf-training-muted { color: #5f6270; }
+.pf-training-kicker { color: #584db7; font-size: .72rem; font-weight: 750; letter-spacing: .1em; }
+.pf-training-status { min-height: 1.5em; color: #47418d; }
+.pf-training-panel, .pf-training-next { background: #fff; border: 1px solid #e4e4ee; border-radius: 14px; padding: clamp(1rem, 3vw, 1.5rem); margin-bottom: 1rem; }
+.pf-training-next { background: #f1effe; border-color: #e2ddfb; }
+.pf-training-panel > :last-child, .pf-training-next > :last-child { margin-bottom: 0; }
+.pf-training-dates, .pf-training-periods { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: .8rem; margin-bottom: 1rem; }
+.pf-training-periods { grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
+.pf-training-period { background: #f8f8fb; border-radius: 10px; padding: 1rem; }
+.pf-training-period p { margin-bottom: .5rem; }
+.pf-training-field { display: grid; gap: .35rem; font-size: .9rem; font-weight: 600; margin-bottom: .8rem; max-width: 30rem; }
+.pf-training-field input, .pf-training-field select { width: 100%; min-width: 0; color: inherit; background: #fff; border: 1px solid #c9cad6; border-radius: 7px; padding: .55rem; }
+.pf-training-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin: .8rem 0; }
+.pf-training button { color: #37314f; background: #fff; border: 1px solid #c7c6d4; border-radius: 8px; padding: .55rem .8rem; font-weight: 600; }
+.pf-training button:hover { background: #f3f2fa; }
+.pf-training button.pf-training-primary { background: #5448b4; border-color: #5448b4; color: #fff; }
+.pf-training button.pf-training-primary:hover { background: #463b9c; }
+.pf-training button:disabled { opacity: .55; cursor: wait; }
+.pf-training-favourites { display: flex; flex-wrap: wrap; gap: .5rem 1rem; border: 0; padding: 0; margin: 1rem 0 .6rem; }
+.pf-training-favourites legend { font-weight: 700; margin-bottom: .5rem; }
+.pf-training details { border-top: 1px solid #e8e8ef; margin-top: .8rem; padding-top: .8rem; }
+.pf-training summary { cursor: pointer; font-weight: 650; margin-bottom: .7rem; }
+.pf-training-timeline { padding-left: 1.2rem; }
+.pf-training li { margin-bottom: .45rem; overflow-wrap: anywhere; }
+@media (max-width: 480px) { .pf-training-actions button { flex: 1 1 100%; } }
+@media (prefers-reduced-motion: reduce) { .pf-training *, .pf-training *::before, .pf-training *::after { animation: none; transition: none; } }

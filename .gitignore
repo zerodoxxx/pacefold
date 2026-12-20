@@ -1,0 +1,26 @@
+# Keep health exports and local reports outside every proposed commit.
+/apple_health_export/
+/private/
+*.csv
+*.zip
+*.xml
+*.gpx
+*.fit
+*.tcx
+*.sqlite*
+*.db*
+*.json
+!apple/Tests/fictional.json
+!product/testing/transfer/phone.json
+*.pem
+*.key
+*.p12
+*.mobileprovision
+*.xcuserstate
+xcuserdata/
+DerivedData/
+.build/
+*.log
+__pycache__/
+.env*
+.DS_Store

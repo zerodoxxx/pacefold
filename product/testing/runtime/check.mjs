@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {cp, mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join, resolve} from 'node:path';
+
+const dir = await mkdtemp(join(tmpdir(), 'pacefold-shell-'));
+let server, chrome, socket;
+try {
+  await mkdir(join(dir, 'product/live/today'), {recursive:true});
+  for (const file of ['serve.py', 'apple.py', 'strong.py']) await cp(resolve('product', file), join(dir, 'product', file));
+  for (const file of ['index.html', 'main.js', 'base.css']) await cp(resolve('product/live', file), join(dir, 'product/live', file));
+  await writeFile(join(dir, 'product/live/today/index.js'), `
+export function mount(host, ctx) {
+ const input = document.createElement('input'); input.value = ctx.get('today').value || '';
+ const button = document.createElement('button'); button.textContent = 'Save fictional entry';
+ button.onclick = async () => { try { await ctx.save('today', {value:input.value}); host.dataset.result='saved'; } catch { host.dataset.result='failed'; } };
+ const invalid = document.createElement('button'); invalid.textContent = 'Send invalid entry';
+ invalid.onclick = async () => { try { await ctx.save('today', {version:99}); host.dataset.result='saved'; } catch { host.dataset.result='failed'; } };
+ const nonfinite = document.createElement('button'); nonfinite.textContent = 'Send nonfinite entry';
+ nonfinite.onclick = async () => { try { await ctx.save('today', {value:NaN}); host.dataset.result='saved'; } catch { host.dataset.result='failed'; } };
+ host.append(input, button, invalid, nonfinite);
+}`);
+  server = spawn('python3', ['-B', join(dir, 'product/serve.py'), '--empty', '--state', join(dir, 'journal.sqlite3'), '--port', '0'], {env:{...process.env, OPENAI_API_KEY:''}, stdio:['ignore','pipe','pipe']});
+  const url = await new Promise((ok, fail) => {
+    let text = '';
+    const timer = setTimeout(() => fail(Error('Server did not start')), 10000);
+    server.on('exit', code => fail(Error('Server exited ' + code)));
+    server.stdout.on('data', data => {text += data; const match = text.match(/http:\/\/127\.0\.0\.1:\d+\//); if (match) {clearTimeout(timer); ok(match[0]);}});
+  });
+  chrome = spawn(process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []), '--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--remote-debugging-port=0',`--user-data-dir=${join(dir,'profile')}`, 'about:blank'], {stdio:['ignore','ignore','pipe']});
+  const endpoint = await new Promise((ok, fail) => {
+    let text = ''; const timer = setTimeout(() => fail(Error('Chrome did not start')), 15000);
+    chrome.on('error',fail); chrome.on('exit',code => fail(Error('Chrome exited ' + code)));
+    chrome.stderr.on('data',data => {text += data; const match = text.match(/DevTools listening on (ws:\/\/\S+)/); if (match) {clearTimeout(timer); ok(match[1]);}});
+  });
+  socket = new WebSocket(endpoint);
+  await new Promise((ok,fail) => {socket.onopen=ok; socket.onerror=fail;});
+  let serial = 0; const pending = new Map(), requests = [];
+  socket.onmessage = ({data}) => {const msg=JSON.parse(data); if (msg.id) {const p=pending.get(msg.id); pending.delete(msg.id); msg.error ? p.reject(Error(msg.error.message)) : p.resolve(msg.result);} else if(msg.method==='Network.requestWillBeSent') requests.push(msg.params.request.url);};
+  const command = (method,params={},sessionId) => new Promise((resolveCommand,reject) => {const id=++serial; pending.set(id,{resolve:resolveCommand,reject}); socket.send(JSON.stringify({id,method,params,...(sessionId?{sessionId}:{})}));});
+  async function tab() {
+    const {targetId}=await command('Target.createTarget',{url:'about:blank'}); const {sessionId}=await command('Target.attachToTarget',{targetId,flatten:true});
+    const send=(method,params={}) => command(method,params,sessionId);
+    await send('Runtime.enable'); await send('Network.enable');
+    await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+    await send('Page.navigate',{url});
+    const evaluate=async expression => {const r=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true}); if(r.exceptionDetails) throw Error(r.exceptionDetails.text); return r.result.value;};
+    await evaluate(`new Promise((ok,fail)=>{const host=document.querySelector('#feature');if(host.querySelector('input')) return ok();new MutationObserver((_,observer)=>{if(host.querySelector('input')){observer.disconnect();ok()}}).observe(host,{childList:true,subtree:true})})`);
+    return {send,evaluate};
+  }
+  const first=await tab(), second=await tab();
+  const save=async (t,value) => t.evaluate(`(async()=>{const e=document.querySelector('#feature input');e.value=${JSON.stringify(value)};const host=document.querySelector('#feature'); delete host.dataset.result;host.querySelector('button').click();await new Promise((ok,fail)=>{if(host.dataset.result)return ok();new MutationObserver((_,observer)=>{if(host.dataset.result){observer.disconnect();ok()}}).observe(host,{attributes:true})});return e.value})()`);
+  await save(first,'newer');
+  await save(second,'unsaved');
+  assert.equal(await second.evaluate(`document.querySelector('#feature input').value`),'unsaved');
+  assert.match(await second.evaluate(`document.querySelector('#notice').innerText`),/Another tab/);
+  const third=await tab();
+  assert.equal(await third.evaluate(`document.querySelector('#feature input').value`),'newer');
+  assert.equal(await third.evaluate(`document.documentElement.scrollWidth <= innerWidth`),true);
+  assert.equal(await third.evaluate(`(async()=>{const host=document.querySelector('#feature');delete host.dataset.result;host.querySelectorAll('button')[1].click();await new Promise((ok,fail)=>{if(host.dataset.result)return ok();new MutationObserver((_,observer)=>{if(host.dataset.result){observer.disconnect();ok()}}).observe(host,{attributes:true})});return host.dataset.result})()`),'failed');
+  await third.evaluate(`document.querySelector('#feature input').value='draft'; document.querySelector('.skip').click()`);
+  assert.equal(await third.evaluate(`document.querySelector('#feature input')?.value`),'draft','skip preserves draft');
+  assert.equal(await third.evaluate(`document.activeElement.id`),'content','skip focuses main');
+  assert.equal(await third.evaluate(`(async()=>{const host=document.querySelector('#feature');delete host.dataset.result;host.querySelectorAll('button')[2].click();await new Promise(ok=>{if(host.dataset.result)return ok();new MutationObserver((_,observer)=>{if(host.dataset.result){observer.disconnect();ok()}}).observe(host,{attributes:true})});return host.dataset.result})()`),'failed');
+  const fourth=await tab();
+  assert.equal(await fourth.evaluate(`document.querySelector('#feature input').value`),'newer');
+  assert.equal(await third.evaluate(`document.querySelector('#history-toggle').focus();document.activeElement.id==='history-toggle'`),true);
+  await third.evaluate(`document.querySelector('#history-toggle').click()`);
+  assert.match(await third.evaluate(`document.querySelector('#history-panel').innerText`),/Not loaded/);
+  await third.evaluate(`location.hash='quit'`);
+  assert.match(await third.evaluate(`new Promise(ok=>{const host=document.querySelector('#feature');if(host.innerText.includes('unavailable'))return ok(host.innerText);new MutationObserver((_,o)=>{if(host.innerText.includes('unavailable')){o.disconnect();ok(host.innerText)}}).observe(host,{childList:true,subtree:true})})`),/unavailable/i);
+  assert(requests.every(request => request.startsWith(url) || request === 'about:blank'), 'Unexpected external request');
+  console.log('PASS fictional browser save, conflict, reload, invalid input, missing section, keyboard, narrow layout and local requests');
+} finally {
+  socket?.close(); chrome?.kill(); server?.kill(); await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+}

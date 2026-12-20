@@ -1,0 +1,36 @@
+.pf-trends{color:#171822;background:#fbfbfc;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;line-height:1.5}
+.pf-trends *{box-sizing:border-box}
+.pf-trends .trends-content{width:min(100%,1100px);margin:auto;padding:clamp(1rem,3vw,2.5rem)}
+.pf-trends h1,.pf-trends h2,.pf-trends h3,.pf-trends p{margin:0}
+.pf-trends h1{font-size:clamp(2rem,5vw,3rem);letter-spacing:-.045em;line-height:1.12}
+.pf-trends h2{font-size:1.3rem;letter-spacing:-.025em}.pf-trends h3{font-size:1rem}
+.pf-trends .trends-kicker{font-size:.7rem;font-weight:750;letter-spacing:.12em;color:#5146dd;margin-bottom:.5rem}
+.pf-trends .trends-intro{color:#61616f;margin-top:.45rem}.pf-trends .trends-heading{padding-bottom:1.8rem}
+.pf-trends .trends-controls{border-block:1px solid #e2e2eb;padding:1.25rem 0}
+.pf-trends .trends-fields{display:grid;grid-template-columns:1.2fr 1.2fr .8fr 1fr;gap:1rem}
+.pf-trends label{display:flex;min-width:0;flex-direction:column;gap:.4rem;color:#464653;font-size:.78rem;font-weight:700}
+.pf-trends select,.pf-trends input,.pf-trends button{font:inherit;color:inherit;min-width:0;min-height:2.7rem;border:1px solid #c9c9d5;border-radius:6px;background:#fff;padding:.5rem .7rem}
+.pf-trends select,.pf-trends input{width:100%;font-size:.9rem;font-weight:500}
+.pf-trends button{cursor:pointer;font-size:.85rem;font-weight:650}.pf-trends button:hover{border-color:#5146dd;color:#5146dd}
+.pf-trends :focus-visible{outline:3px solid #7169ed;outline-offset:2px}
+.pf-trends .trends-actions{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:1rem}.pf-trends .trends-actions button:last-child{margin-left:auto}
+.pf-trends .trends-error{color:#a22e3c;font-weight:650;margin-top:.7rem}.pf-trends .trends-error:empty{display:none}
+.pf-trends .trends-comparison{display:grid;grid-template-columns:1fr 1fr;gap:0;margin-top:1.8rem;background:#f3f3f8;border-radius:8px;overflow:hidden}
+.pf-trends .trends-comparison:empty{display:none}.pf-trends .trends-period{padding:1.2rem 1.4rem;min-width:0}.pf-trends .trends-current{border-left:1px solid #dad9ea;background:#eeedfc}
+.pf-trends .trends-period-label{font-size:.75rem;font-weight:750;letter-spacing:.04em;text-transform:uppercase;color:#5e5e6e}
+.pf-trends .trends-current .trends-period-label{color:#5146dd}.pf-trends .trends-date{font-size:.8rem;color:#61616f;margin-top:.35rem;font-variant-numeric:tabular-nums}
+.pf-trends .trends-reading{font-size:clamp(1.3rem,2.8vw,2.05rem);font-weight:720;letter-spacing:-.035em;margin-top:.6rem;overflow-wrap:anywhere}
+.pf-trends .trends-coverage{font-size:.8rem;color:#61616f;margin-top:.2rem}.pf-trends .trends-change{grid-column:1/-1;border-top:1px solid #dad9ea;padding:.8rem 1.4rem;font-size:.9rem;font-weight:600}
+.pf-trends .trends-section{padding:2.4rem 0;border-bottom:1px solid #e2e2eb}
+.pf-trends .trends-section-head{display:flex;justify-content:space-between;align-items:end;gap:1rem}.pf-trends .trends-section-head p,.pf-trends .trends-muted{font-size:.86rem;color:#61616f}
+.pf-trends .trends-section>p{margin-top:.45rem;max-width:72ch}
+.pf-trends .trends-chart{overflow-x:auto;margin-top:1.4rem}.pf-trends .trends-chart svg{display:block;width:100%;min-width:570px;height:auto}.pf-trends .trends-chart text{font-family:inherit;fill:#61616f;font-size:11px}
+.pf-trends .trends-details{margin-top:1rem;border-top:1px solid #e2e2eb}.pf-trends summary{cursor:pointer;font-size:.9rem;font-weight:700;padding:.9rem 0}
+.pf-trends .trends-table-wrap{max-height:22rem;overflow:auto}.pf-trends table{width:100%;border-collapse:collapse;text-align:left;font-size:.85rem;font-variant-numeric:tabular-nums}.pf-trends caption{text-align:left;font-weight:700;padding:.5rem 0}.pf-trends th,.pf-trends td{padding:.6rem .8rem .6rem 0;border-bottom:1px solid #e2e2eb}.pf-trends thead th{position:sticky;top:0;background:#fbfbfc;color:#61616f}.pf-trends tbody th{font-weight:600}
+.pf-trends .trends-relations{display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-top:1.2rem}.pf-trends .trends-relations article{border:1px solid #e2e2eb;border-radius:7px;padding:1.15rem;min-width:0}.pf-trends .trends-relations article p{margin-top:.55rem}.pf-trends .trends-sparse{font-size:.86rem;color:#464653}
+.pf-trends .trends-groups{display:grid;grid-template-columns:1fr 1fr;gap:.8rem;margin:1rem 0 0}.pf-trends .trends-groups dt{font-size:.78rem;color:#61616f}.pf-trends .trends-groups dd{font-size:1.1rem;font-weight:700;margin:.25rem 0 0;overflow-wrap:anywhere}
+.pf-trends .trends-footnote{color:#61616f;font-size:.8rem;max-width:72ch;padding:1.3rem 0}.pf-trends .trends-empty{border-top:1px solid #e2e2eb;padding:2rem 0}.pf-trends .trends-empty p{margin-top:.5rem;color:#61616f;max-width:60ch}
+@media(max-width:700px){.pf-trends .trends-fields{grid-template-columns:1fr 1fr}.pf-trends .trends-relations{grid-template-columns:1fr}.pf-trends .trends-section-head{display:block}.pf-trends .trends-section-head p{margin-top:.35rem}}
+@media(max-width:400px){.pf-trends .trends-fields{gap:.75rem}.pf-trends .trends-period{padding:1rem .8rem}.pf-trends .trends-date{font-size:.74rem}.pf-trends .trends-change{padding:.8rem}.pf-trends .trends-actions button:last-child{margin-left:0}}
+.pf-trends .trends-change{display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap}
+.pf-trends .trends-expand{min-height:2.2rem;color:#5146dd;background:#fff;border-color:#bcb8ee}

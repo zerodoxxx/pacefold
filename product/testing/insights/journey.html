@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Insights journey</title>
+<link rel="stylesheet" href="../../live/insights/style.css"></head>
+<body><p id="result">RUNNING</p><div class="pf-insights"></div>
+<script type="module">
+import {mount} from '../../live/insights/index.js';
+const host = document.querySelector('.pf-insights');
+const result = document.querySelector('#result');
+const check = (condition, message) => { if (!condition) throw new Error(message); };
+const field = name => [...host.querySelectorAll('label')].find(x => x.querySelector('span').textContent === name).querySelector('input, select');
+const set = (name, value) => { const input = field(name); input.value = value; input.dispatchEvent(new Event('change', {bubbles:true})); };
+const click = name => [...host.querySelectorAll('button')].find(x => x.textContent === name).click();
+const day = n => `2026-01-${String(n).padStart(2,'0')}`;
+const evil = '<img src=x onerror=alert(1)>';
+let stored = {}, fail = false;
+const ctx = {
+  today: () => '2026-02-01',
+  history: {apple:{steps:[...Array.from({length:15}, (_, i) => ({source:'Watch', date:day(i+1), count:1000+i})), {source:evil, date:day(1), count:500}]},
+    strong:{sessions:[{start:day(1)+' 10:00:00', sets:[{exercise:'Press',reps:5,load:20},{exercise:'Press',reps:8,load:10}]}]}},
+  get: () => structuredClone(stored),
+  save: async (_id, value) => { if (fail) throw new Error('rejected'); stored = structuredClone(value); }
+};
+try {
+  let cleanup = mount(host, {...ctx, history:{}});
+  check(host.textContent.includes('No recorded history'), 'empty state missing');
+  cleanup();
+  cleanup = mount(host, ctx);
+  check(!host.querySelector('img'), 'source name executed as markup');
+  set('Step source', evil);
+  set('Repetitions', '8');
+  click('Reset view');
+  check(field('Step source').value === 'Watch', 'reset did not restore source');
+  check(field('Repetitions').value === '5', 'reset did not restore repetitions');
+  set('From', day(15)); set('To', day(1));
+  check(host.textContent.includes('Choose valid dates'), 'invalid range missing message');
+  check(!host.textContent.includes('calendar days have steps'), 'invalid range shows stale results');
+  click('Reset view');
+  set('Experiment start', day(8)); set('Experiment end', day(12));
+  click('Save experiment'); await Promise.resolve(); await Promise.resolve();
+  check(stored.experiment.from === day(8), 'experiment did not save');
+  fail = true;
+  set('Experiment start', day(9));
+  click('Save experiment'); await Promise.resolve(); await Promise.resolve();
+  check(field('Experiment start').value === day(9), 'failed save lost draft');
+  check(host.textContent.includes('Could not save'), 'failed save missing message');
+  check(host.textContent.includes(day(8)+' to '+day(12)), 'failed save replaced prior plan');
+  cleanup(); mount(host, ctx);
+  check(field('Experiment start').value === day(8), 'saved plan did not survive remount');
+  check(field('Step source').value === 'Watch' && field('Repetitions').value === '5', 'remount did not restore defaults');
+  cleanup();
+  const phoneCtx = {
+    today: () => '2026-02-01',
+    history: {apple:{steps:[{source:'XML watch',date:day(1),count:7000}],sleep:[{date:day(1),minutes:420}]},strong:{sessions:[]}},
+    get: id => id === 'transfer' ? {days:[{date:day(1),steps:3200,sleepMinutes:90,workouts:2}]} : {},
+    save: async () => {}
+  };
+  cleanup = mount(host, phoneCtx);
+  const initialStep = field('Step source').value;
+  check(field('Sleep source').value === 'Apple XML', 'sleep default must prefer XML');
+  set('Step source', 'XML watch');
+  check(host.textContent.includes('7,000') && host.textContent.includes('420 minutes'), 'XML observations missing');
+  const phoneOption = [...field('Step source').options].find(x => x.textContent.includes('iPhone transfer'));
+  check(phoneOption, 'phone step option missing');
+  set('Step source', phoneOption.value);
+  check(host.textContent.includes('3,200') && !host.textContent.includes('7,000') && host.textContent.includes('420 minutes'), 'phone steps mixed with XML steps or changed sleep source');
+  set('Sleep source', 'iPhone transfer');
+  check(host.textContent.includes('3,200') && host.textContent.includes('90 minutes'), 'phone sources did not show their values');
+  check(host.textContent.includes('0 days have logged training'), 'phone workouts counted as Strong training');
+  set('Step source', 'XML watch');
+  check(host.textContent.includes('7,000') && host.textContent.includes('90 minutes'), 'changing steps also changed sleep');
+  click('Reset view');
+  check(field('Step source').value === initialStep && field('Sleep source').value === 'Apple XML', 'reset did not restore both source defaults');
+  cleanup();
+  cleanup = mount(host, {...phoneCtx, history:{}});
+  check(host.textContent.includes('3,200') && host.textContent.includes('90 minutes'), 'phone-only observations missing');
+  check(host.textContent.includes('1 of 1 calendar days have steps') && host.textContent.includes('0 days have logged training'), 'phone-only coverage or training incorrect');
+  cleanup();
+  const days = Object.fromEntries(Array.from({length:13}, (_, i) => [day(i+1), {
+    energy: i % 2 ? 'High' : 'Low',
+    ...(i < 12 ? {habits:{eveningWalk:i % 2 === 0}} : {})
+  }]));
+  let navigated = '';
+  const discoveryCtx = {today:() => '2026-02-01', history:{},
+    get:id => id === 'today' ? {days} : {}, save:async () => {}, go:id => { navigated = id; }};
+  cleanup = mount(host, discoveryCtx);
+  set('Comparison', 'eveningWalk|energy');
+  check(host.textContent.includes('100% High · Low 0, Steady 0, High 6') && host.textContent.includes('0% High · Low 6, Steady 0, High 0'), 'following-day energy comparison missing');
+  check(host.textContent.includes('6 paired days'), 'explicit habit answers were not paired');
+  click('Open Today');
+  check(navigated === 'today', 'Today navigation missing');
+  set('From', day(13)); set('To', day(1));
+  check(!host.textContent.includes('100% High'), 'invalid dates retain a stale comparison');
+  click('Reset view');
+  check(field('Comparison').value === 'eveningWalk|energy' && host.textContent.includes('100% High · Low 0, Steady 0, High 6'), 'reset did not restore comparison');
+  cleanup();
+  result.textContent = 'PASS';
+} catch (error) { result.textContent = 'FAIL: '+error.message; }
+</script></body></html>

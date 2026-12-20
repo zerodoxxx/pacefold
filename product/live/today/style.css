@@ -1,0 +1,72 @@
+.pf-today {
+  --today-ink: #171822;
+  --today-muted: #595969;
+  --today-accent: #5146dd;
+  --today-line: #dedee8;
+  color: var(--today-ink);
+  background: #fbfbfc;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 0 0 32px;
+  line-height: 1.5;
+}
+.pf-today *, .pf-today *::before, .pf-today *::after { box-sizing: border-box; }
+.pf-today h1, .pf-today h2, .pf-today h3, .pf-today p { margin: 0; }
+.pf-today h1 { font-size: clamp(1.8rem, 4vw, 2.55rem); line-height: 1.15; letter-spacing: -.035em; overflow-wrap: anywhere; min-width: 0; }
+.pf-today h2 { font-size: 1.2rem; letter-spacing: -.015em; }
+.pf-today h3 { font-size: 1rem; }
+.pf-today p, .pf-today small { overflow-wrap: anywhere; }
+.pf-today .today-header { display: grid; gap: 8px; padding-bottom: 18px; }
+.pf-today .heading-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.pf-today .heading-row button { flex-shrink: 0; }
+.pf-today .today-date { color: var(--today-muted); font-size: .9rem; font-weight: 600; }
+.pf-today .briefing { color: var(--today-ink); max-width: 65ch; font-size: .95rem; }
+.pf-today section, .pf-today details { border-top: 1px solid var(--today-line); padding: 24px 0; }
+.pf-today section > * + *, .pf-today details > * + * { margin-top: 12px; }
+.pf-today .daily-plan { border-top: 3px solid var(--today-accent); }
+.pf-today label { display: grid; gap: 6px; min-width: 0; font-weight: 600; font-size: .94rem; }
+.pf-today input, .pf-today select, .pf-today textarea, .pf-today button { font: inherit; }
+.pf-today input, .pf-today select, .pf-today textarea {
+  width: 100%; min-width: 0; max-width: 100%; min-height: 44px; padding: 9px 11px; border: 1px solid #aaaab9;
+  border-radius: 6px; color: var(--today-ink); background: #fff;
+}
+.pf-today button {
+  min-height: 44px; padding: 9px 15px; border: 1px solid #aaaab9; border-radius: 6px;
+  background: #fff; color: var(--today-ink); cursor: pointer;
+}
+.pf-today button.primary { background: var(--today-accent); border-color: var(--today-accent); color: #fff; font-weight: 650; }
+.pf-today button:disabled { cursor: wait; opacity: .65; }
+.pf-today :is(button, input, select, textarea, summary):focus-visible { outline: 3px solid #8b82ff; outline-offset: 3px; }
+.pf-today .actions, .pf-today .links { display: flex; gap: 8px; flex-wrap: wrap; }
+.pf-today .hint, .pf-today .status, .pf-today .checkin > p, .pf-today .profile > p, .pf-today small { color: var(--today-muted); font-size: .9rem; }
+.pf-today .error { color: #9e2b32; }
+.pf-today .status:empty { display: none; }
+.pf-today .choice-grid, .pf-today .profile form { display: grid; gap: 14px; }
+.pf-today .profile form .actions { margin-top: 4px; }
+.pf-today .text-button { color: var(--today-accent); font-weight: 600; }
+.pf-today summary { font-weight: 700; font-size: 1.1rem; cursor: pointer; }
+.pf-today .reading { border-top: 1px solid var(--today-line); padding: 14px 0; }
+.pf-today .reading > * + * { margin-top: 4px; }
+.pf-today .reading strong { font-size: 1.15rem; }
+.pf-today ul { padding-left: 1.3rem; }
+.pf-today .history li { padding: 8px 0; }
+.pf-today .history li p { margin: 2px 0; }
+@media (min-width: 620px) {
+  .pf-today .choice-grid, .pf-today .profile form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pf-today .profile form .actions { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: reduce) { .pf-today *, .pf-today *::before, .pf-today *::after { scroll-behavior: auto; animation: none; transition: none; } }
+.pf-today .setup { background: #f2f1ff; border: 0; border-radius: 8px; padding: 18px; margin-bottom: 20px; }
+.pf-today .proposals { display: grid; gap: 10px; }
+.pf-today .proposal { padding: 14px; border: 1px solid var(--today-line); border-radius: 8px; background: #fff; }
+.pf-today .proposal > * + * { margin-top: 8px; }
+.pf-today .proposal p, .pf-today .week-review p { color: var(--today-muted); font-size: .94rem; }
+.pf-today .profile, .pf-today .setup, .pf-today .proposal { overflow-wrap: anywhere; }
+.pf-today .personal-details, .pf-today .more-ideas { padding: 14px 0; }
+.pf-today .personal-fields { display: grid; gap: 14px; }
+.pf-today .saved-action { font-weight: 650; }
+@media (min-width: 620px) {
+  .pf-today .personal-details { grid-column: 1 / -1; }
+  .pf-today .personal-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
