@@ -2,6 +2,8 @@
 import copy
 import json
 import unittest
+import tempfile
+from pathlib import Path
 from unittest.mock import patch
 
 from product import coach_gateway
@@ -43,6 +45,65 @@ class Connection:
 
 
 class GatewayTests(unittest.TestCase):
+    def test_diagnostics_capture_status_and_safe_failure(self):
+        from product import coach_diagnostics
+        with tempfile.TemporaryDirectory() as directory:
+            log = coach_diagnostics.CoachLog(Path(directory) / 'journal.sqlite3')
+            for status in (200, 401, 429, 500):
+                response = Response()
+                response.status = status
+                with log.request('openai') as trace:
+                    with patch.object(Connection, 'getresponse', return_value=response):
+                        if status == 200:
+                            coach_gateway.ask(PAYLOAD)
+                        else:
+                            with self.assertRaises(RuntimeError):
+                                coach_gateway.ask(PAYLOAD)
+                    trace.finish(200 if status == 200 else 503)
+            entries = [json.loads(line) for line in (Path(directory) / 'logs' / 'coach.jsonl').read_text().splitlines()]
+            stages = [entry for entry in entries if entry['stage'] == 'openai']
+            self.assertEqual([entry['http_status'] for entry in stages], [200, 401, 429, 500])
+            self.assertEqual([entry['outcome'] for entry in stages], ['ok', 'failed', 'failed', 'failed'])
+            for entry in stages:
+                self.assertEqual(entry['metrics'], ['sleep', 'workouts'])
+                self.assertEqual(entry['periods'], [{'from': '2024-01-01', 'to': '2024-01-07'}])
+                self.assertEqual(entry['group_by'], 'period')
+                self.assertEqual(entry['coverage'], [{'metric': 'sleep', 'period': 1, 'recorded_days': 3}, {'metric': 'workouts', 'period': 1, 'recorded_days': 2}])
+                self.assertNotIn('medianSleepMinutes', entry)
+            self.assertNotIn('fake-secret', json.dumps(entries))
+
+    def test_diagnostics_classify_timeout_and_invalid_response(self):
+        from product import coach_diagnostics
+        with tempfile.TemporaryDirectory() as directory:
+            log = coach_diagnostics.CoachLog(Path(directory) / 'journal.sqlite3')
+            with log.request('openai') as trace:
+                with patch('http.client.HTTPSConnection', side_effect=TimeoutError('private-body')):
+                    with self.assertRaises(RuntimeError):
+                        coach_gateway.ask(PAYLOAD)
+                trace.finish(503)
+            with log.request('openai') as trace:
+                with patch('http.client.HTTPSConnection', side_effect=OSError('private-body')):
+                    with self.assertRaises(RuntimeError):
+                        coach_gateway.ask(PAYLOAD)
+                trace.finish(503)
+            with log.request('openai') as trace:
+                with self.assertRaises(ValueError):
+                    coach_gateway.ask({**PAYLOAD, 'confirmed': False})
+                trace.finish(400)
+            response = Response()
+            response.read = lambda limit: b'private-body'
+            with log.request('openai') as trace:
+                with patch.object(Connection, 'getresponse', return_value=response):
+                    with self.assertRaises(RuntimeError):
+                        coach_gateway.ask(PAYLOAD)
+                trace.finish(503)
+            entries = [json.loads(line) for line in (Path(directory) / 'logs' / 'coach.jsonl').read_text().splitlines()]
+            stages = [entry for entry in entries if entry['stage'] == 'openai']
+            self.assertEqual([entry['error'] for entry in stages], ['timeout', 'network', 'invalid_input', 'invalid_response'])
+            self.assertNotIn('metrics', stages[2])
+            self.assertNotIn('coverage', stages[2])
+            self.assertNotIn('private-body', json.dumps(entries))
+
     def setUp(self):
         Connection.calls.clear()
         self.env = patch.dict('os.environ', {'OPENAI_API_KEY': 'fake-secret'}, clear=True)

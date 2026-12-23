@@ -16,9 +16,9 @@ try {
     const duplicate = {id:'shared', at:'2020-01-01T10:00:00Z', kind:'smoked', count:2};
     let state = {quit:{events:[duplicate], retained:'kept'}, transfer:{events:[{...duplicate, count:9}, {id:'phone', at:'2020-01-02T10:00:00Z', kind:'craving', intensity:10, trigger:'<img src=x onerror=alert(1)>'}]}};
     window.failSave = false;
-    const ctx = {today:()=>{const d=new Date(); return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}, get:id=>structuredClone(state[id] || {}), save:async(id,value)=>{if(window.failSave) throw Error('fictional failure'); state[id]=structuredClone(value);}};
+    const ctx = {today:()=>{const d=new Date(); return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}, get:id=>structuredClone(state[id] || {}), save:async(id,value)=>{if(window.holdSave) await new Promise(resolve=>window.releaseSave=resolve); if(window.failSave) throw Error('fictional failure'); state[id]=structuredClone(value);}};
     let cleanup = mount(host,ctx);
-    window.fixture = {insert:event=>{state.quit.events.push(event);}, read:()=>structuredClone(state), summary:()=>summarize(ctx), remount:()=>{cleanup?.(); cleanup=mount(host,ctx);}};
+    window.fixture = {setCheckIns:days=>{state.quit.smokeFreeDates=days;}, insert:event=>{state.quit.events.push(event);}, remove:id=>{state.quit.events=state.quit.events.filter(event=>event.id!==id);}, read:()=>structuredClone(state), summary:()=>summarize(ctx), remount:()=>{cleanup?.(); cleanup=mount(host,ctx);}};
     window.ready = true;
   </script></body></html>`);
   chrome = spawn(process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
@@ -60,6 +60,45 @@ try {
     const rows = [...document.querySelectorAll('.history-item')];
     const phone = rows.find(row => row.textContent.includes('From phone'));
     return window.ready && rows.length === 2 && phone?.textContent.includes('Intensity 10/10') && !phone.querySelector('button') && !document.querySelector('img') && document.body.textContent.includes('<img src=x onerror=alert(1)>') && fixture.summary().loggedDays === 2;
+  });
+  await check('Recent week shows recorded coverage without inventing outcomes', () => {
+    const empty = document.querySelector('[data-week-summary]')?.textContent;
+    fixture.insert({id:'week-example', at:new Date().toISOString(), kind:'craving', count:1});
+    fixture.remount();
+    const partial = document.querySelector('[data-week-summary]')?.textContent;
+    fixture.remove('week-example'); fixture.remount();
+    return empty?.includes('No moments or check-ins recorded in the last 7 days') && partial?.includes('1 of 7 days') && partial?.includes('1 craving') && !partial?.includes('0 smoked');
+  });
+  await check('A smoking entry takes precedence over a same-day check-in', () => {
+    const d = new Date();
+    const today = [d.getFullYear(), String(d.getMonth()+1).padStart(2,'0'), String(d.getDate()).padStart(2,'0')].join('-');
+    fixture.setCheckIns([today]);
+    fixture.insert({id:'week-smoke', at:d.toISOString(), kind:'smoked', count:1});
+    fixture.remount();
+    const text = document.querySelector('[data-week-summary]').textContent;
+    fixture.setCheckIns([]); fixture.remove('week-smoke'); fixture.remount();
+    return text.includes('1 of 7 days') && text.includes('1 smoked') && !text.includes('smoke-free check-in');
+  });
+  await check('Failed quick save restores every action', async () => {
+    const before = fixture.read().quit.events.length;
+    window.failSave = true;
+    document.querySelector('.quick-buttons button').click();
+    await Promise.resolve(); await Promise.resolve();
+    window.failSave = false;
+    return [...document.querySelectorAll('.quick-buttons button')].every(button => !button.disabled) && document.querySelector('[role=status]').textContent.includes('Could not save') && fixture.read().quit.events.length === before;
+  });
+  await check('Quick actions show a pending save', async () => {
+    const before = fixture.read().quit.events.length;
+    window.holdSave = true;
+    document.querySelector('.quick-buttons button').click();
+    const disabled = [...document.querySelectorAll('.quick-buttons button')].every(button => button.disabled);
+    const saving = document.querySelector('[role=status]').textContent.includes('Saving');
+    window.holdSave = false; window.releaseSave(); await Promise.resolve(); await Promise.resolve();
+    const restored = [...document.querySelectorAll('.quick-buttons button')].every(button => !button.disabled);
+    const added = [...document.querySelectorAll('.history-item')].find(row => row.textContent.includes('Craving') && row.textContent.includes('On this Mac'));
+    [...added.querySelectorAll('button')].find(button => button.textContent.trim() === 'Undo').click();
+    await Promise.resolve(); await Promise.resolve();
+    return disabled && saving && restored && fixture.read().quit.events.length === before;
   });
   await check('Log, edit and remount preserve fields', async () => {
     const click = text => [...document.querySelectorAll('button')].find(button => button.textContent.trim() === text)?.click();

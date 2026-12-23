@@ -25,6 +25,7 @@ try {
   check(host.textContent.includes('No recorded history'), 'empty state missing');
   cleanup();
   cleanup = mount(host, ctx);
+  check([...host.querySelectorAll('button')].some(x => x.textContent === '28 days'), 'recent range shortcut missing');
   check(!host.querySelector('img'), 'source name executed as markup');
   set('Step source', evil);
   set('Repetitions', '8');
@@ -58,22 +59,41 @@ try {
   const initialStep = field('Step source').value;
   check(field('Sleep source').value === 'Apple XML', 'sleep default must prefer XML');
   set('Step source', 'XML watch');
-  check(host.textContent.includes('7,000') && host.textContent.includes('420 minutes'), 'XML observations missing');
+  check(host.textContent.includes('7,000') && host.textContent.includes('7h 0m'), 'XML observations missing');
   const phoneOption = [...field('Step source').options].find(x => x.textContent.includes('iPhone transfer'));
   check(phoneOption, 'phone step option missing');
   set('Step source', phoneOption.value);
-  check(host.textContent.includes('3,200') && !host.textContent.includes('7,000') && host.textContent.includes('420 minutes'), 'phone steps mixed with XML steps or changed sleep source');
+  check(host.textContent.includes('3,200') && !host.textContent.includes('7,000') && host.textContent.includes('7h 0m'), 'phone steps mixed with XML steps or changed sleep source');
   set('Sleep source', 'iPhone transfer');
-  check(host.textContent.includes('3,200') && host.textContent.includes('90 minutes'), 'phone sources did not show their values');
-  check(host.textContent.includes('0 days have logged training'), 'phone workouts counted as Strong training');
+  check(host.textContent.includes('3,200') && host.textContent.includes('1h 30m'), 'phone sources did not show their values');
+  check(host.textContent.includes('0 recorded workouts on 0 days'), 'phone workouts counted as Strong training');
   set('Step source', 'XML watch');
-  check(host.textContent.includes('7,000') && host.textContent.includes('90 minutes'), 'changing steps also changed sleep');
+  check(host.textContent.includes('7,000') && host.textContent.includes('1h 30m'), 'changing steps also changed sleep');
   click('Reset view');
   check(field('Step source').value === initialStep && field('Sleep source').value === 'Apple XML', 'reset did not restore both source defaults');
   cleanup();
   cleanup = mount(host, {...phoneCtx, history:{}});
-  check(host.textContent.includes('3,200') && host.textContent.includes('90 minutes'), 'phone-only observations missing');
-  check(host.textContent.includes('1 of 1 calendar days have steps') && host.textContent.includes('0 days have logged training'), 'phone-only coverage or training incorrect');
+  check(host.textContent.includes('3,200') && host.textContent.includes('1h 30m'), 'phone-only observations missing');
+  check(host.textContent.includes('1 of 1 days have steps') && host.textContent.includes('0 recorded workouts on 0 days'), 'phone-only coverage or training incorrect');
+  cleanup();
+  const recentCtx = {
+    today: () => '2026-02-01',
+    history: {apple:{steps:[{source:'Watch',date:day(1),count:7000}],sleep:[{date:day(1),minutes:420}]},strong:{sessions:[]}},
+    get: id => id === 'transfer' ? {days:[{date:day(30),steps:3200,sleepMinutes:90}]} : {},
+    save: async () => {}, go: () => {}
+  };
+  cleanup = mount(host, recentCtx);
+  click('28 days');
+  check([...host.querySelectorAll('button')].find(x => x.textContent === '28 days').getAttribute('aria-pressed') === 'true', 'selected period not announced');
+  check([...host.querySelectorAll('button')].find(x => x.textContent === 'All history').getAttribute('aria-pressed') === 'false', 'other period appears selected');
+  check(field('Step source').value.includes('iPhone transfer') && field('Sleep source').value === 'iPhone transfer', 'recent range did not select available sources');
+  check(host.textContent.includes('3,200') && host.textContent.includes('1h 30m'), 'recent range summary missing');
+  set('Step source', 'Watch');
+  click('All history');
+  check([...host.querySelectorAll('button')].find(x => x.textContent === 'All history').getAttribute('aria-pressed') === 'true', 'all history selection not announced');
+  check(field('Step source').value === 'Watch', 'manual source override did not persist');
+  click('Reset view');
+  check(field('Sleep source').value === 'Apple XML', 'reset did not restore XML preference');
   cleanup();
   const days = Object.fromEntries(Array.from({length:13}, (_, i) => [day(i+1), {
     energy: i % 2 ? 'High' : 'Low',
@@ -84,14 +104,14 @@ try {
     get:id => id === 'today' ? {days} : {}, save:async () => {}, go:id => { navigated = id; }};
   cleanup = mount(host, discoveryCtx);
   set('Comparison', 'eveningWalk|energy');
-  check(host.textContent.includes('100% High · Low 0, Steady 0, High 6') && host.textContent.includes('0% High · Low 6, Steady 0, High 0'), 'following-day energy comparison missing');
+  check(host.textContent.includes('Low 0, Steady 0, High 6') && host.textContent.includes('Low 6, Steady 0, High 0'), 'following-day energy comparison missing');
   check(host.textContent.includes('6 paired days'), 'explicit habit answers were not paired');
   click('Open Today');
   check(navigated === 'today', 'Today navigation missing');
   set('From', day(13)); set('To', day(1));
   check(!host.textContent.includes('100% High'), 'invalid dates retain a stale comparison');
   click('Reset view');
-  check(field('Comparison').value === 'eveningWalk|energy' && host.textContent.includes('100% High · Low 0, Steady 0, High 6'), 'reset did not restore comparison');
+  check(field('Comparison').value === 'eveningWalk|energy' && host.textContent.includes('Low 0, Steady 0, High 6'), 'reset did not restore comparison');
   cleanup();
   result.textContent = 'PASS';
 } catch (error) { result.textContent = 'FAIL: '+error.message; }

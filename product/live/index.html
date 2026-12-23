@@ -21,15 +21,26 @@
         </svg>
         <span>Pacefold</span>
       </a>
-      <nav aria-label="Main navigation" id="navigation"></nav>
-      <button class="history-toggle" id="history-toggle" type="button" aria-controls="history-panel" aria-expanded="false">Imported history <span aria-hidden="true">↗</span></button>
-      <p class="private-note">Your entries stay on this Mac.</p>
+      <span class="mobile-current" id="mobile-section-name" aria-hidden="true">Today</span>
+      <button class="menu-toggle" id="menu-toggle" type="button" aria-controls="sidebar-menu" aria-expanded="false"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M3 5h12M3 9h12M3 13h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg> Menu</button>
+      <div class="sidebar-menu" id="sidebar-menu">
+        <nav aria-label="Main navigation" id="navigation"></nav>
+        <div class="sidebar-utilities">
+          <button class="utility-button profile-toggle" id="profile-toggle" type="button"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><circle cx="9" cy="6" r="3" stroke="currentColor" stroke-width="1.3"/><path d="M3.5 15c.7-2.6 2.8-4 5.5-4s4.8 1.4 5.5 4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg><span>Profile</span></button>
+          <div class="utility-item">
+            <button class="utility-button history-toggle" id="history-toggle" type="button" aria-controls="history-panel" aria-expanded="false" aria-describedby="history-toggle-desc"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M3 5.5h5l1.5 1.8H15V14H3V5.5z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg><span>Imported history</span></button>
+            <span class="nav-desc utility-desc" id="history-toggle-desc">Apple Health &amp; Strong via launcher</span>
+          </div>
+          <p class="private-note">Records stay on this Mac. Online Coach shares your question, summaries and follow-up context.</p>
+        </div>
+      </div>
     </header>
     <main id="content" tabindex="-1">
       <div class="content-header"><span id="section-name">Today</span></div>
       <div id="notice" role="alert" hidden></div>
       <section id="history-panel" aria-labelledby="history-heading" hidden></section>
       <div id="feature"></div>
+      <div class="history-empty" id="history-empty" hidden></div>
     </main>
   </div>
 </body>

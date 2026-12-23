@@ -8,9 +8,14 @@ const nav = document.querySelector('#navigation');
 const feature = document.querySelector('#feature');
 const notice = document.querySelector('#notice');
 const historyPanel = document.querySelector('#history-panel');
+const historyEmpty = document.querySelector('#history-empty');
 const historyToggle = document.querySelector('#history-toggle');
+const profileToggle = document.querySelector('#profile-toggle');
+const menuToggle = document.querySelector('#menu-toggle');
+const sidebarMenu = document.querySelector('#sidebar-menu');
 const heading = document.querySelector('#section-name');
-let state, currentCleanup, generation = 0;
+const mobileHeading = document.querySelector('#mobile-section-name');
+let state, currentCleanup, generation = 0, routing = false, pendingProfileOpen = false;
 const loaded = new Map();
 const activeSummaries = new Set();
 const clone = value => structuredClone(value);
@@ -25,12 +30,129 @@ function showNotice(message) {
   notice.textContent = message;
   notice.hidden = false;
 }
-for (const [id, name] of sections) {
-  const link = document.createElement('a');
-  link.href = '#' + id;
-  link.textContent = name;
-  nav.append(link);
+const icons = {
+  today: 'M3 4h12v11H3z M3 7h12 M6 2v4 M12 2v4',
+  nutrition: 'M5 2v5 M3 2v3c0 2 4 2 4 0V2 M5 7v9 M12 2c-2 2-2 5 1 5v9 M13 2v5',
+  training: 'M2 7v4 M4 5v8 M14 5v8 M16 7v4 M4 9h10',
+  quit: 'M3 9c2-4 4-4 6 0s4 4 6 0 M3 13c2-4 4-4 6 0',
+  insights: 'M3 14l4-4 3 2 5-7 M11 5h4v4',
+  journey: 'M3 14V4 M3 14h12 M5 11l3-4 3 2 4-5',
+  trends: 'M2 10h3l2-5 3 8 2-4h4',
+  coach: 'M3 3h12v9H8l-4 3v-3H3z',
+  transfer: 'M6 2h6v14H6z M8 13h2'
+};
+const groups = [
+  ['', ['today']], ['Track', ['nutrition', 'training', 'quit']],
+  ['Understand', ['journey', 'insights', 'trends', 'coach']], ['Data', ['transfer']]
+];
+const navDescriptions = {
+  journey: 'Compare two periods',
+  insights: 'Find patterns to try',
+  trends: 'Chart daily readings',
+  transfer: 'Load phone JSON in app'
+};
+for (const [group, ids] of groups) {
+  if (group) { const label = document.createElement('p'); label.className = 'nav-group'; label.textContent = group; nav.append(label); }
+  for (const id of ids) {
+    const link = document.createElement('a');
+    link.href = '#' + id;
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    icon.setAttribute('viewBox', '0 0 18 18'); icon.setAttribute('aria-hidden', 'true');
+    icon.setAttribute('fill', 'none'); icon.setAttribute('stroke', 'currentColor');
+    icon.setAttribute('stroke-width', '1.3'); icon.setAttribute('stroke-linecap', 'round'); icon.setAttribute('stroke-linejoin', 'round');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); path.setAttribute('d', icons[id]); icon.append(path);
+    link.append(icon, document.createTextNode(names[id]));
+    const desc = navDescriptions[id];
+    if (desc) {
+      const descId = 'nav-desc-' + id;
+      link.setAttribute('aria-describedby', descId);
+      const hint = document.createElement('span');
+      hint.className = 'nav-desc';
+      hint.id = descId;
+      hint.textContent = desc;
+      const item = document.createElement('div');
+      item.className = 'nav-item';
+      item.append(link, hint);
+      nav.append(item);
+    } else {
+      nav.append(link);
+    }
+  }
 }
+function selectedRoute() {
+  const id = location.hash.slice(1);
+  return known(id) ? id : 'today';
+}
+function closeMenu(restoreFocus = false) {
+  sidebarMenu.classList.remove('is-open');
+  menuToggle.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) menuToggle.focus();
+}
+function closeHistory(restoreFocus = false) {
+  if (historyPanel.hidden && historyToggle.getAttribute('aria-expanded') === 'false') return;
+  historyPanel.hidden = true;
+  historyToggle.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) {
+    const fallback = menuToggle.getClientRects().length ? menuToggle : historyToggle;
+    (historyOpener?.isConnected && historyOpener.getClientRects().length ? historyOpener : fallback).focus();
+  }
+}
+function openProfileInToday() {
+  const openDetails = feature.querySelector('details.profile[open]');
+  if (openDetails) {
+    (openDetails.querySelector('summary') || openDetails).focus();
+    openDetails.scrollIntoView?.({ block: 'nearest' });
+    return true;
+  }
+  const trigger = feature.querySelector('[data-open-profile]');
+  if (!trigger) return false;
+  if (trigger.getAttribute('aria-expanded') === 'true') {
+    trigger.focus();
+    return true;
+  }
+  trigger.click();
+  return true;
+}
+menuToggle.addEventListener('click', () => {
+  const open = sidebarMenu.classList.toggle('is-open');
+  menuToggle.setAttribute('aria-expanded', String(open));
+  if (open) nav.querySelector('[aria-current="page"]')?.focus();
+});
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  if (sidebarMenu.classList.contains('is-open')) {
+    event.preventDefault();
+    closeMenu(true);
+  } else if (!historyPanel.hidden) {
+    event.preventDefault();
+    closeHistory(true);
+  }
+});
+document.addEventListener('click', event => {
+  if (!sidebarMenu.classList.contains('is-open')) return;
+  const path = event.composedPath();
+  if (path.includes(sidebarMenu) || path.includes(menuToggle)) return;
+  closeMenu(false);
+}, true);
+nav.addEventListener('click', event => {
+  const link = event.target.closest('a');
+  if (!link) return;
+  closeMenu();
+  closeHistory();
+  if (link.hash === location.hash || (link.hash === '#today' && !location.hash)) document.querySelector('#content').focus();
+});
+profileToggle?.addEventListener('click', () => {
+  closeMenu();
+  closeHistory();
+  const onToday = selectedRoute() === 'today';
+  if (onToday && !routing) {
+    if (!openProfileInToday()) document.querySelector('#content').focus();
+  } else {
+    pendingProfileOpen = true;
+    if (!onToday) location.hash = 'today';
+  }
+});
+document.querySelector('.brand').addEventListener('click', () => { closeMenu(); closeHistory(); });
 function localToday() {
   const d = new Date();
   return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
@@ -53,6 +175,26 @@ function validSummary(value, depth = 0) {
   if (Array.isArray(value)) return value.length <= 100 && value.every(v => validSummary(v, depth + 1));
   return value && typeof value === 'object' && Object.keys(value).length <= 100 &&
     Object.entries(value).every(([key, item]) => /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(key) && validSummary(item, depth + 1));
+}
+async function askCliCoach(owner, available, route, payload, signal) {
+  const fail = (code, requestId) => { const error = Error('Coach request failed.'); error.code = code; error.requestId = requestId; throw error; };
+  if (owner !== 'coach' || !available) return fail('unavailable');
+  if (payload?.confirmed !== true) return fail('invalid_input');
+  let response;
+  try {
+    response = await fetch(route, {method:'POST', headers:{'Content-Type':'application/json','X-Pacefold-CSRF':state.csrf}, body:JSON.stringify(payload), signal});
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error;
+    return fail('unavailable');
+  }
+  const id = response.headers.get('X-Pacefold-Request-Id');
+  const requestId = /^[0-9a-f]{16}$/.test(id || '') ? id : undefined;
+  if (!response.ok) {
+    let code;
+    try { code = (await response.json())?.error; } catch { /* Use a safe generic error. */ }
+    return fail(['missing','login','timeout','busy','unavailable','invalid_response','invalid_input'].includes(code) ? code : 'unavailable', requestId);
+  }
+  return {...await response.json(), requestId};
 }
 function context(owner) {
   return Object.freeze({
@@ -94,12 +236,18 @@ function context(owner) {
         return result != null && validSummary(result) ? clone(result) : null;
       } catch { return null; } finally { activeSummaries.delete(id); }
     },
+    codexAvailable: state.codexAvailable === true,
+    askCodex(payload, signal) { return askCliCoach(owner, state.codexAvailable, '/api/coach/codex', payload, signal); },
+    claudeAvailable: state.claudeAvailable === true,
+    askClaude(payload, signal) { return askCliCoach(owner, state.claudeAvailable, '/api/coach/claude', payload, signal); },
     aiAvailable: state.aiAvailable === true,
     async ask(payload) {
       if (owner !== 'coach' || !state.aiAvailable || payload?.confirmed !== true) throw Error('Online coach unavailable or not confirmed.');
       const response = await fetch('/api/coach', {method:'POST', headers:{'Content-Type':'application/json','X-Pacefold-CSRF':state.csrf}, body: JSON.stringify(payload)});
-      if (!response.ok) throw Error('Online coach request failed.');
-      return response.json();
+      const id = response.headers.get('X-Pacefold-Request-Id');
+      const requestId = /^[0-9a-f]{16}$/.test(id || '') ? id : undefined;
+      if (!response.ok) { const error = Error('Online coach request failed.'); error.requestId = requestId; throw error; }
+      return {...await response.json(), requestId};
     }
   });
 }
@@ -110,6 +258,16 @@ function describeSource(id, label, records) {
   return {label, description: dates.length ? `Recorded dates from ${dates[0]} to ${dates.at(-1)}.` : 'Source loaded. No dated observations found.'};
 }
 let historyOpener = historyToggle;
+function hasHistoryTrigger() {
+  for (const btn of feature.querySelectorAll('button[data-open-history]')) {
+    if (!btn.closest('[hidden]')) return true;
+  }
+  return false;
+}
+function syncHistoryEmpty() {
+  const anyReady = state?.sources?.apple === 'ready' || state?.sources?.strong === 'ready';
+  historyEmpty.hidden = anyReady || hasHistoryTrigger();
+}
 function renderHistory() {
   historyPanel.replaceChildren();
   const title = document.createElement('h2'); title.id = 'history-heading'; title.textContent = 'Imported history';
@@ -125,50 +283,92 @@ function renderHistory() {
   if (state.sources?.apple !== 'ready' || state.sources?.strong !== 'ready') {
     const guidance = document.createElement('div');
     guidance.className = 'history-guidance';
-    const heading = document.createElement('h3'); heading.textContent = 'Add your history';
-    const instructions = document.createElement('p');
-    instructions.textContent = 'On iPhone, open Health, tap your picture and choose Export All Health Data. Unzip the export and select export.xml. In Strong, open Settings and choose Export Strong Data to get a CSV.';
+    const guidanceHeading = document.createElement('h3'); guidanceHeading.textContent = 'Add your history';
     const launch = document.createElement('p');
-    launch.textContent = 'Open Choose Pacefold Exports.command in Finder to choose either file for this launch, or restart with --apple and --strong. You can keep using the journal without exports. Files can stay where they are.';
-    guidance.append(heading, instructions, launch);
+    launch.textContent = 'Apple Health (export.xml) and Strong (CSV) are chosen when launching Pacefold: open Choose Pacefold Exports.command in Finder, or restart with --apple and --strong. Files can stay where they are.';
+    const instructions = document.createElement('p');
+    instructions.textContent = 'On iPhone, open Health, tap your picture and choose Export All Health Data. Unzip the export to get export.xml. In Strong, open Settings and choose Export Strong Data for a CSV.';
+    const phoneNote = document.createElement('p');
+    phoneNote.textContent = 'For a phone JSON export, use Phone import in the Data section to preview and add it inside this app. You can keep using the journal without exports.';
+    guidance.append(guidanceHeading, launch, instructions, phoneNote);
     historyPanel.append(title, intro, dl, guidance);
-  } else historyPanel.append(title, intro, dl);
+  } else {
+    const phoneNote = document.createElement('p');
+    phoneNote.textContent = 'For a phone JSON export, use Phone import in the Data section.';
+    historyPanel.append(title, intro, dl, phoneNote);
+  }
+  const actions = document.createElement('div');
+  actions.className = 'history-actions';
   const button = document.createElement('button'); button.type = 'button'; button.textContent = 'Explore trends';
-  button.addEventListener('click', () => { historyPanel.hidden = true; historyToggle.setAttribute('aria-expanded', 'false'); location.hash = 'trends'; });
+  button.addEventListener('click', () => {
+    closeHistory();
+    if (location.hash === '#trends') {
+      window.scrollTo(0, 0);
+      document.querySelector('#content').focus();
+    } else location.hash = 'trends';
+  });
+  const phoneButton = document.createElement('button'); phoneButton.type = 'button'; phoneButton.textContent = 'Open Phone import';
+  phoneButton.className = 'history-secondary';
+  phoneButton.addEventListener('click', () => {
+    closeHistory();
+    if (location.hash === '#transfer') {
+      window.scrollTo(0, 0);
+      document.querySelector('#content').focus();
+    } else location.hash = 'transfer';
+  });
   const close = document.createElement('button'); close.type = 'button'; close.textContent = 'Close';
   close.className = 'history-close';
-  close.addEventListener('click', () => {
-    historyPanel.hidden = true;
-    historyToggle.setAttribute('aria-expanded', 'false');
-    (historyOpener?.isConnected && historyOpener.getClientRects().length ? historyOpener : historyToggle).focus();
-  });
-  historyPanel.append(button, close);
-  if (state.sources?.apple !== 'ready' && state.sources?.strong !== 'ready') {
-    const prompt = document.createElement('div'); prompt.className = 'history-empty';
-    const text = document.createElement('p'); text.textContent = 'Your journal is ready. Add health history whenever you like.';
+  close.addEventListener('click', () => closeHistory(true));
+  actions.append(button, phoneButton, close);
+  historyPanel.append(actions);
+  historyEmpty.replaceChildren();
+  const anyReady = state.sources?.apple === 'ready' || state.sources?.strong === 'ready';
+  if (!anyReady) {
+    const message = document.createElement('p'); message.textContent = 'Add health history whenever you like.';
     const open = document.createElement('button'); open.type = 'button'; open.textContent = 'Add your history';
-    open.addEventListener('click', () => { historyOpener = open; historyPanel.hidden = false; historyToggle.setAttribute('aria-expanded', 'true'); close.focus(); });
-    prompt.append(text, open);
-    historyPanel.before(prompt);
+    open.setAttribute('aria-controls', 'history-panel');
+    open.addEventListener('click', () => openHistory(open));
+    historyEmpty.append(message, open);
   }
+  syncHistoryEmpty();
 }
+function openHistory(opener) {
+  historyOpener = opener;
+  historyPanel.hidden = false;
+  historyToggle.setAttribute('aria-expanded', 'true');
+  closeMenu();
+  const title = historyPanel.querySelector('h2');
+  title.setAttribute('tabindex', '-1');
+  title.focus();
+}
+feature.addEventListener('click', event => {
+  const opener = event.target.closest('button[data-open-history]');
+  if (!opener || !feature.contains(opener)) return;
+  openHistory(opener);
+});
+new MutationObserver(() => {
+  if (state) syncHistoryEmpty();
+}).observe(feature, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'data-open-history'] });
 document.querySelector('.skip').addEventListener('click', event => {
   event.preventDefault();
+  closeMenu();
   document.querySelector('#content').focus();
 });
 historyToggle.addEventListener('click', () => {
-  historyPanel.hidden = !historyPanel.hidden;
-  if (!historyPanel.hidden) historyOpener = historyToggle;
-  historyToggle.setAttribute('aria-expanded', String(!historyPanel.hidden));
+  if (historyPanel.hidden) openHistory(window.matchMedia('(max-width: 720px)').matches ? menuToggle : historyToggle);
+  else closeHistory();
 });
 async function route(moveFocus = false) {
-  const id = location.hash.slice(1);
-  const selected = known(id) ? id : 'today';
+  const selected = selectedRoute();
+  if (selected !== 'today') pendingProfileOpen = false;
+  if (moveFocus) closeHistory();
   const turn = ++generation;
+  routing = true;
   try { currentCleanup?.(); } catch { /* A broken section must not block navigation. */ }
   currentCleanup = undefined;
   feature.replaceChildren(); feature.className = 'pf-' + selected;
   heading.textContent = names[selected];
+  if (mobileHeading) mobileHeading.textContent = names[selected];
   if (moveFocus) { window.scrollTo(0, 0); document.querySelector('#content').focus(); }
   for (const link of nav.querySelectorAll('a')) {
     if (link.hash === '#' + selected) link.setAttribute('aria-current', 'page');
@@ -176,6 +376,7 @@ async function route(moveFocus = false) {
   }
   const mod = loaded.get(selected);
   if (!mod || typeof mod.mount !== 'function') {
+    if (turn === generation) { routing = false; if (selected === 'today') pendingProfileOpen = false; syncHistoryEmpty(); }
     const wrap = document.createElement('div'); wrap.className = 'unavailable';
     const title = document.createElement('h1'); title.textContent = names[selected];
     const p = document.createElement('p'); p.textContent = 'This section is currently unavailable. You can continue using the other sections.';
@@ -185,12 +386,21 @@ async function route(moveFocus = false) {
     const cleanup = await mod.mount(feature, context(selected));
     if (turn !== generation) { if (typeof cleanup === 'function') cleanup(); return; }
     if (typeof cleanup === 'function') currentCleanup = cleanup;
+    routing = false;
+    syncHistoryEmpty();
+    if (selected === 'today' && pendingProfileOpen) {
+      pendingProfileOpen = false;
+      openProfileInToday();
+    }
   } catch {
     if (turn !== generation) return;
+    routing = false;
+    if (selected === 'today') pendingProfileOpen = false;
     feature.replaceChildren();
     const title = document.createElement('h1'); title.textContent = names[selected];
     const p = document.createElement('p'); p.textContent = 'This section could not be opened. Your saved entries are unchanged. Try another section.';
-    feature.append(title,p);
+    feature.append(title, p);
+    syncHistoryEmpty();
   }
 }
 async function start() {

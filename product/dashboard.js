@@ -31,9 +31,14 @@
   const allSets = data.strong.sessions.flatMap(s => s.sets);
   function setRepOptions(selected) {
     const exercise = byId('exercise').value;
-    const usable = allSets.filter(s => s.exercise === exercise && Number.isInteger(s.reps) && s.reps > 0 && Number.isFinite(s.load) && s.load > 0).map(s => s.reps);
+    const usable = allSets.filter(s => s.exercise === exercise && Number.isInteger(s.reps) && s.reps > 0).map(s => s.reps);
     const reps = sortedUnique(usable);
-    options('reps', reps, selected, 'No comparable reps');
+    const select = byId('reps');
+    select.replaceChildren();
+    const all = el('option', 'All repetitions'); all.value = ''; select.append(all);
+    for (const value of reps) { const option = el('option', value); option.value = String(value); select.append(option); }
+    select.value = selected != null && reps.includes(selected) ? String(selected) : '';
+    select.disabled = !reps.length;
   }
   function table(caption, headings, rows) {
     const wrap = el('div', null, 'scroll');
@@ -75,8 +80,8 @@
     const rows = [
       ['Sleep, median per recorded day', 'sleepMinutes', duration, x => `${x.sleepDays} of ${x.days} days recorded`],
       ['Steps, median per recorded day', 'steps', num, x => `${x.stepDays} of ${x.days} days recorded`],
-      ['Training sessions', 'sessions', num, x => `${x.trainingDays} of ${x.days} days recorded`],
-      ['Highest load at selected reps', 'best', v => v == null ? 'No data' : `${num(v)} · unit unknown`, x => `${x.sets.length} selected exercise sets`]
+      ['Workouts per week', 'sessionsPerWeek', num, x => `${num(x.sessions)} workouts · ${x.trainingDays} of ${x.days} days recorded`],
+      ['Recorded sets', 'recordedSets', num, x => `${x.trainingDays} of ${x.days} training days recorded`]
     ].map(([label, key, format, cover]) => {
       const max = Math.max(a[key] ?? 0, b[key] ?? 0);
       return [label, metricCell(a[key], format(a[key]), cover(a), max), metricCell(b[key], format(b[key]), cover(b), max)];
@@ -96,12 +101,12 @@
     replace('brief', ...items.map(([title, value, description]) => { const article = el('article'); article.append(el('small', title), el('strong', value), el('p', description)); return article; }));
   }
   function monthly(months) {
-    const rows = months.map(m => [m.from.slice(0, 7), `${duration(m.sleepMinutes)} · ${m.sleepDays}/${m.days} days`, `${num(m.steps)} · ${m.stepDays}/${m.days} days`, `${num(m.sessions)} · ${m.trainingDays}/${m.days} days`, m.best == null ? 'No data' : `${num(m.best)} · unit unknown`]);
-    replace('monthly', table('Monthly history and coverage', ['Month', 'Sleep median', 'Steps median', 'Sessions', 'Highest matching load'], rows));
+    const rows = months.map(m => [m.from.slice(0, 7), `${duration(m.sleepMinutes)} · ${m.sleepDays}/${m.days} days`, `${num(m.steps)} · ${m.stepDays}/${m.days} days`, `${num(m.sessions)} · ${m.trainingDays}/${m.days} days`, num(m.recordedSets)]);
+    replace('monthly', table('Monthly history and coverage', ['Month', 'Sleep median', 'Steps median', 'Sessions', 'Recorded sets'], rows));
   }
   function trend(months) {
     const key = byId('metric').value;
-    const names = {sleepMinutes: 'Sleep median in hours', steps: 'Steps median', sessions: 'Training sessions', best: 'Highest matching load, unit unknown'};
+    const names = {sleepMinutes: 'Sleep median in hours', steps: 'Steps median', sessions: 'Training sessions', recordedSets: 'Recorded sets'};
     const shown = months.slice(0, 12).reverse();
     if (!shown.length) { replace('trend', el('p', 'No observations to chart.')); return; }
     const values = shown.map(m => m[key] == null ? null : key === 'sleepMinutes' ? m[key] / 60 : m[key]);
@@ -162,9 +167,14 @@
     ]);
     replace('daily', table('Observed days in the selected periods', ['Date', 'Period', 'Sleep', 'Steps', 'Sessions'], rows));
   }
-  let monthKey = null, cachedMonths = [];
+  let monthKey = null, cachedMonths = [], automaticSource = true;
   function render() {
+    if (automaticSource) {
+      const name = metrics.bestSource(data, ['a','b'].map(id => ({from:byId(id+'-from').value, to:byId(id+'-to').value})));
+      byId('source').value = name || '';
+    }
     const s = selection(), a = metrics.summary(data, {...s, from: byId('a-from').value, to: byId('a-to').value}), b = metrics.summary(data, {...s, from: byId('b-from').value, to: byId('b-to').value});
+    byId('source-note').textContent = s.source ? `Steps use ${s.source}.` : 'No step source is available in these periods.';
     brief();
     const key = JSON.stringify([s.source, s.exercise, s.reps]);
     if (key !== monthKey) {
@@ -181,23 +191,25 @@
     }
     replace('error'); comparison(a, b);
     daily(a, b, s.source);
-    const setRows = [a, b].flatMap((period, i) => period.sets.map(set => [i ? 'B' : 'A', set.start, num(set.reps), set.load == null ? 'No data' : `${num(set.load)} · unit unknown`]));
+    const setRows = [a, b].flatMap((period, i) => period.sets.filter(set => s.reps === null || set.reps === s.reps).map(set => [i ? 'B' : 'A', set.start, num(set.reps), set.load == null ? 'No data' : `${num(set.load)} · unit unknown`]));
     replace('sets', table('Selected exercise sets in each period', ['Period', 'Date', 'Repetitions', 'Load'], setRows));
     const massRows = [a, b].flatMap((period, i) => period.mass.map(x => [i ? 'B' : 'A', x.date, `${num(x.value)} ${x.unit}`]));
     replace('mass', table('Recorded body mass in each period', ['Period', 'Date', 'Measurement'], massRows));
   }
   function reset() {
     const d = metrics.defaults(data);
+    automaticSource = true;
     byId('a-from').value = d.a.from || ''; byId('a-to').value = d.a.to || '';
     byId('b-from').value = d.b.from || ''; byId('b-to').value = d.b.to || '';
     options('source', sortedUnique(data.apple.steps.map(x => x.source)), d.source, 'No source available');
     options('exercise', sortedUnique(allSets.map(x => x.exercise)), d.exercise, 'No exercise available');
-    setRepOptions(d.reps); byId('metric').value = 'sleepMinutes'; render();
+    setRepOptions(null); byId('metric').value = 'sleepMinutes'; render();
   }
   const bounds = metrics.bounds(data);
   replace('extent', document.createTextNode(bounds.first ? `${bounds.first} to ${bounds.last}` : 'No dated observations'));
   quality(); reset();
-  for (const id of ['a-from', 'a-to', 'b-from', 'b-to', 'source', 'reps', 'metric']) byId(id).addEventListener('change', render);
+  for (const id of ['a-from', 'a-to', 'b-from', 'b-to', 'reps', 'metric']) byId(id).addEventListener('change', render);
+  byId('source').addEventListener('change', () => { automaticSource = false; render(); });
   byId('exercise').addEventListener('change', () => { setRepOptions(null); render(); });
   byId('reset').addEventListener('click', reset);
 })();

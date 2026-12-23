@@ -111,3 +111,57 @@ test('date milestones never attach a single weight to a day', () => {
   assert.equal(p.milestones.length, 1);
   assert.equal(Object.hasOwn(p.milestones[0], 'kg'), false);
 });
+
+// The shortcuts must keep the weight anchor even when another source is newer.
+test('Journey shortcuts compare recorded endpoints without using a later step as weight', async () => {
+  const {mount} = await import('../../live/journey/index.js');
+  class Element {
+    constructor(tag) { this.tagName = tag; this.children = []; this.listeners = {}; this.value = ''; this.attrs = {}; this.textContent = ''; }
+    append(...nodes) { this.children.push(...nodes); }
+    replaceChildren(...nodes) { this.children = nodes; }
+    setAttribute(key, value) { this.attrs[key] = value; }
+    addEventListener(key, fn) { this.listeners[key] = fn; }
+    trigger(key) { this.listeners[key]?.({target:this}); }
+  }
+  const document = globalThis.document;
+  globalThis.document = {createElement: tag => new Element(tag), createElementNS: (_,tag) => new Element(tag), createTextNode: text => { const n = new Element('#text'); n.textContent = text; return n; }};
+  const all = node => [node, ...node.children.flatMap(all)];
+  try {
+    const host = new Element('main');
+    mount(host, {today: () => '2026-12-31', go:()=>{}, history:{apple:{
+      mass:[{date:'2026-01-01',value:80,unit:'kg'}, {date:'2026-01-01',value:81,unit:'kg'}, {date:'2026-10-01',value:75,unit:'kg'}],
+      steps:[{date:'2026-12-01',count:1234,source:'Watch'}]
+    }, strong:{}}});
+    const find = text => all(host).find(node => node.textContent === text);
+    const inputs = () => all(host).filter(node => node.tagName === 'input');
+    find('Beginning vs latest').trigger('click');
+    assert.deepEqual(inputs().map(node => node.value), ['2026-01-01','2026-01-28','2026-11-04','2026-12-01']);
+    const pick = all(host).find(node => node.attrs['aria-label'] === 'Earlier weight milestone');
+    pick.value = '0'; pick.trigger('change');
+    find('Compare with latest weight').trigger('click');
+    assert.deepEqual(inputs().map(node => node.value), ['2025-12-05','2026-01-01','2026-09-04','2026-10-01']);
+    // Two points on one day must stay independently inspectable.
+    const active = () => all(host).find(node => node.className === 'journey-active-weight').textContent;
+    assert.equal(active(), '75.0 kg');
+    find('Previous reading').trigger('click');
+    assert.equal(active(), '81.0 kg');
+    assert.ok(find('Same day as the previous reading'));
+    find('Previous reading').trigger('click');
+    assert.equal(active(), '80.0 kg');
+    assert.ok(find('First reading'));
+    find('Next reading').trigger('click');
+    assert.equal(active(), '81.0 kg');
+    assert.deepEqual(inputs().map(node => node.value), ['2025-12-05','2026-01-01','2026-09-04','2026-10-01']);
+    find('Reset periods').trigger('click');
+    assert.equal(active(), '75.0 kg');
+    const short = new Element('main');
+    mount(short, {today: () => '2026-01-31', go:()=>{}, history:{apple:{mass:[
+      {date:'2026-01-01',value:80,unit:'kg'}, {date:'2026-01-20',value:79,unit:'kg'}
+    ]}, strong:{}}});
+    const shortFind = text => all(short).find(node => node.textContent === text);
+    assert.equal(shortFind('Beginning vs latest').disabled, true);
+    assert.ok(shortFind('Beginning vs latest needs at least 56 days of history.'));
+    shortFind('Compare with latest weight').trigger('click');
+    assert.ok(shortFind('These periods overlap, so ranked differences are unavailable.'));
+  } finally { globalThis.document = document; }
+});

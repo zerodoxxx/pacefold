@@ -16,8 +16,8 @@ PRODUCT = ROOT / 'product'
 
 def main():
     parser = argparse.ArgumentParser(description='Build the private offline history report.')
-    parser.add_argument('--apple', type=Path, default=ROOT / 'apple_health_export/export.xml')
-    parser.add_argument('--strong', type=Path, default=ROOT / 'strong_workouts.csv')
+    parser.add_argument('--apple', type=Path, default=ROOT / 'private/apple_health_export/export.xml')
+    parser.add_argument('--strong', type=Path, default=ROOT / 'private/strong_workouts.csv')
     args = parser.parse_args()
     try:
         private = ROOT / 'private'

@@ -1,3 +1,4 @@
+import {analyze as analyzeTraining} from '../training/analysis.js';
 import {predict} from './model.js';
 import {journalEvidence, discover} from './discovery.js';
 
@@ -76,6 +77,7 @@ export function prepare(history, today, phoneDays = []) {
 export function prepareContext(ctx) {
   const transfer = ctx?.get?.('transfer') || {};
   const data = prepare(ctx?.history, ctx?.today?.(), transfer.days);
+  data.training = ctx?.get?.('training') || {};
   data.journal = journalEvidence(ctx?.get?.('today'), ctx?.get?.('quit'), transfer, data.yesterday, shift);
   const dates = [...data.journal.days.keys(), ...data.journal.smoking.keys(), data.from, data.to].filter(Boolean).sort();
   data.from = dates[0] ?? null;
@@ -109,23 +111,31 @@ export function analyze(data, filters = {}) {
   const days = (end - start) / DAY + 1, length = Math.floor(days / 2);
   const half = (halfFrom, halfTo) => {
     const selected = length ? sessions.filter(s => dateOfSession(s) >= halfFrom && dateOfSession(s) <= halfTo) : [];
-    const dates = new Set(selected.map(dateOfSession)), loads = new Map();
-    for (const session of selected) for (const set of array(session.sets)) {
-      if (set?.exercise === exercise && set?.reps === Number(reps) && Number.isFinite(set.load) && set.load > 0) {
-        const date = dateOfSession(session); loads.set(date, Math.max(loads.get(date) || 0, set.load));
-      }
-    }
+    const dates = new Set(selected.map(dateOfSession));
     return {from:halfFrom, to:halfTo, days:length, trainingDays:dates.size, sessions:selected.length,
-      perWeek:null, liftDays:loads.size, best:loads.size ? Math.max(...loads.values()) : null};
+      perWeek:null, liftDays:0, median:null};
   };
   const early = half(from, length ? shift(from,length-1) : null), late = half(length ? shift(to,1-length) : null, to);
   if (length >= 7 && early.sessions && late.sessions) { early.perWeek = early.trainingDays * 7 / length; late.perWeek = late.trainingDays * 7 / length; }
-  let retention = null;
-  if (early.liftDays >= 2 && late.liftDays >= 2) retention = late.best / early.best;
-  else { early.best = null; late.best = null; }
+  let retention = null, lift = null;
+  if (length && exercise && Number.isInteger(reps) && reps > 0) {
+    try {
+      const ctx = {today:()=>data.yesterday, history:{strong:{sessions:data.sessions}},
+        get:key=>key === 'training' ? (data.training || {}) : {}};
+      const comparison = analyzeTraining(ctx, [{from:early.from,to:early.to},{from:late.from,to:late.to}], {exercise,reps});
+      const item = comparison.lifts.find(x=>x.exercise === exercise && x.reps === reps);
+      if (item) {
+        lift = item;
+        early.liftDays = item.periods[0].days; late.liftDays = item.periods[1].days;
+        early.median = item.periods[0].median; late.median = item.periods[1].median;
+        if (item.delta !== null && early.median > 0) retention = late.median / early.median;
+      }
+    } catch { /* Invalid saved preferences cannot establish a load comparison. */ }
+  }
+  const sets = sessions.reduce((sum, session) => sum + array(session.sets).filter(set=>set && typeof set === 'object').length, 0);
   return {days, stepDays:stepMap.size, medianSteps:median([...stepMap.values()]), sleepDays:new Set(sleep.map(x => x.date)).size,
     medianSleepMinutes:median(sleep.map(x => x.minutes)),
-    trainingDays:trainingDates.size, sessions:sessions.length, routine:{trained,other,difference:routineDifference},
+    trainingDays:trainingDates.size, sessions:sessions.length, sets, lift, routine:{trained,other,difference:routineDifference},
     sleep:{medianMinutes:sleepMedian,lower,upper,difference:sleepDifference}, early,late,retention,model:predict(stepMap),
     discovery:discover(data, filters, shift)};
 }

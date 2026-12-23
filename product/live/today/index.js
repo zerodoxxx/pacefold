@@ -22,32 +22,19 @@ const fields = [
   ['training', 'Training preferences'], ['food', 'Food preferences'], ['wellbeing', 'Wellbeing notes']
 ];
 const text = value => typeof value === 'string' ? value : '';
-const duration = value => {
-  const minutes = Math.round(value);
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-};
+let pendingDraft = null;
 
-function briefing(evidence) {
-  const candidates = [
-    evidence.sleep && {label: 'Sleep', item: evidence.sleep, format: duration},
-    evidence.steps && {label: 'Steps', item: evidence.steps, format: value => value.toLocaleString()}
-  ].filter(Boolean).sort((a, b) => b.item.date.localeCompare(a.item.date));
-  const phone = evidence.phone[0];
-  if (phone && (!candidates.length || phone.date > candidates[0].item.date)) {
-    const parts = [];
-    if ('sleepMinutes' in phone) parts.push(`sleep ${duration(phone.sleepMinutes)}`);
-    if ('steps' in phone) parts.push(`steps ${phone.steps.toLocaleString()}`);
-    if ('workouts' in phone) parts.push(`workouts ${phone.workouts}`);
-    return `iPhone data for ${phone.date}: ${parts.join(', ')}. This is separate from export data.`;
-  }
-  if (candidates.length) {
-    const {label, item, format} = candidates[0];
-    const baseline = item.median === null ? 'No earlier readings in the previous 28 days.' :
-      `Previous 28-day median ${format(item.median)} from ${item.days} of 28 days.`;
-    const source = item.source ? ` Source ${item.source}.` : '';
-    return `${label} on ${item.date}: ${format(item.value)}.${source} ${baseline}`;
-  }
-  return 'No recent sleep or step observations. Add iPhone data when you are ready.';
+function hasRecordedDay(days, today) {
+  return Object.entries(days).some(([date, entry]) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date.startsWith('0000-') || date > today) return false;
+    const parsed = Date.parse(`${date}T00:00:00Z`);
+    if (!Number.isFinite(parsed) || new Date(parsed).toISOString().slice(0, 10) !== date) return false;
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
+    return Boolean(text(entry.plan).trim()) ||
+      ['Low', 'Steady', 'High'].includes(entry.energy) ||
+      ['Low', 'Okay', 'Good'].includes(entry.mood) ||
+      ['morningCaffeine', 'eveningWalk', 'lateMeal'].some(key => typeof entry.habits?.[key] === 'boolean');
+  });
 }
 
 export function mount(host, ctx) {
@@ -63,15 +50,19 @@ export function mount(host, ctx) {
     days: source.days && typeof source.days === 'object' ? source.days : {}
   };
   const date = ctx.today();
-  let draft = {...(journal.days[date] || {})};
-  let profileDraft = structuredClone(journal.profile);
+  let recovered = pendingDraft?.date === date ? pendingDraft : null;
+  let staleDraft = Boolean(pendingDraft && !recovered);
+  let draft = structuredClone(recovered?.day ?? journal.days[date] ?? {});
+  let profileDraft = structuredClone(recovered?.profile ?? journal.profile);
   let setupVisible = !Object.keys(journal.profile).length;
   let busy = false;
   let disposed = false;
   let profileOpen = false;
   let personalOpen = false;
-  let moreIdeasOpen = false;
+  let customOpen = text(draft.plan) !== text(journal.days[date]?.plan);
+  let statusArea = 'plan';
   let historyOpen = false;
+  let selectedDay = date;
   let status = '';
   let problem = false;
   let focusAfterSave = '';
@@ -80,10 +71,17 @@ export function mount(host, ctx) {
   let summaries = Object.fromEntries(summaryIds.map(id => [id, safeSummary(id)]));
   const evidence = readings(ctx);
 
+  function dayChanged() {
+    const saved = journal.days[date] || {};
+    return ['plan', 'done', 'energy', 'mood', 'habits'].some(key =>
+      JSON.stringify(draft[key]) !== JSON.stringify(saved[key]));
+  }
+
   function ideas() { return priorities({date, profile: journal.profile, day: draft, summaries, evidence}); }
 
   async function persist(work, message, onSuccess = () => {}) {
     if (busy) return;
+    statusArea = message === 'Check-in saved.' ? 'checkin' : message === 'Profile saved.' ? 'profile' : 'plan';
     const active = document.activeElement;
     focusAfterSave = host.contains(active) ? (active.dataset.focus || active.name || '') : '';
     busy = true;
@@ -92,6 +90,7 @@ export function mount(host, ctx) {
     try {
       journal = await work();
       onSuccess();
+      if (!dayChanged() && JSON.stringify(profileDraft) === JSON.stringify(journal.profile)) { pendingDraft = null; recovered = null; }
       summaries = Object.fromEntries(summaryIds.map(id => [id, safeSummary(id)]));
       status = message;
     } catch (error) {
@@ -107,9 +106,22 @@ export function mount(host, ctx) {
     const indicator = host.querySelector('[data-status]');
     if (indicator) indicator.textContent = status;
   }
-  function saveEntry(message = 'Saved for today.') {
-    const current = structuredClone(draft);
-    return persist(() => saveDay(ctx, journal, date, current), message);
+  function saveAction(action, completed, message) {
+    const current = {...journal.days[date], plan: action, done: completed};
+    return persist(() => saveDay(ctx, journal, date, current), message, () => {
+      draft.plan = action;
+      draft.done = completed;
+      customOpen = false;
+      focusAfterSave = 'completion';
+    });
+  }
+  function saveCheckin() {
+    const current = {...journal.days[date]};
+    for (const key of ['energy', 'mood', 'habits']) {
+      if (Object.hasOwn(draft, key)) current[key] = structuredClone(draft[key]);
+      else delete current[key];
+    }
+    return persist(() => saveDay(ctx, journal, date, current), 'Check-in saved.');
   }
   function input(labelText, name, value, onInput, type = 'text') {
     const label = el('label');
@@ -120,18 +132,24 @@ export function mount(host, ctx) {
     label.append(control);
     return label;
   }
-  function choice(labelText, name, values, selected) {
-    const label = el('label'); label.append(el('span', labelText));
-    const control = el('select'); control.name = name;
-    for (const value of ['', ...values]) {
-      const opt = el('option', value || 'Prefer not to say'); opt.value = value; control.append(opt);
+  function choice(labelText, name, values, selected, onChange = value => { draft[name] = value; }) {
+    const group = el('fieldset', null, 'choice-row');
+    group.append(el('legend', labelText));
+    const options = el('div', null, 'choice-options');
+    for (const [value, title] of values) {
+      const label = el('label');
+      const control = el('input'); control.type = 'radio'; control.name = name; control.value = value;
+      control.checked = value === selected;
+      control.addEventListener('change', () => {
+        onChange(value);
+        if (statusArea === 'checkin') {
+          status = ''; problem = false;
+          host.querySelector('[data-status]').textContent = '';
+        }
+      });
+      label.append(control, el('span', title)); options.append(label);
     }
-    control.value = values.includes(selected) ? selected : '';
-    control.addEventListener('change', () => {
-      draft[name] = control.value;
-      render();
-    });
-    label.append(control); return label;
+    group.append(options); return group;
   }
   function render() {
     const active = document.activeElement;
@@ -140,16 +158,25 @@ export function mount(host, ctx) {
     host.replaceChildren();
     const top = el('header', null, 'today-header');
     const heading = el('div', null, 'heading-row');
-    heading.append(el('h1', text(journal.profile.name).trim() ? `Good day, ${text(journal.profile.name).trim()}` : 'Make space for today'));
-    heading.append(button('Edit profile', () => { personalOpen = true; profileOpen = true; render(); host.querySelector('.profile summary')?.focus(); }, 'text-button'));
-    top.append(el('p', date, 'today-date'), heading, el('p', briefing(evidence), 'briefing'));
+    heading.append(el('h1', text(journal.profile.name).trim() ? `Good day, ${text(journal.profile.name).trim()}` : 'Today'));
+    const openProfile = button('Profile', () => { personalOpen = true; profileOpen = true; render(); host.querySelector('.profile summary')?.focus(); }, 'text-button');
+    openProfile.dataset.openProfile = '';
+    heading.append(openProfile);
+    const friendlyDate = new Date(`${date}T12:00:00`).toLocaleDateString(undefined, {weekday: 'long', day: 'numeric', month: 'long'});
+    top.append(el('p', friendlyDate, 'today-date'), heading);
+    if (recovered || staleDraft) {
+      const recovery = el('div', null, 'draft-recovery');
+      recovery.append(el('p', staleDraft ? 'An unsaved draft belongs to an earlier date. It cannot be saved as today.' : 'Your unsaved changes are still here.'));
+      recovery.append(button('Discard draft', () => { pendingDraft = null; recovered = null; staleDraft = false; customOpen = false; draft = structuredClone(journal.days[date] || {}); profileDraft = structuredClone(journal.profile); render(); }));
+      top.append(recovery);
+    }
     host.append(top);
     if (setupVisible) {
       const setup = el('section', null, 'setup');
       setup.append(el('h2', 'Make this fit your day'), el('p', 'Setup is optional. Add a focus, timing and other details whenever you like.'));
       const actions = el('div', null, 'actions');
-      actions.append(button('Set preferences', () => { setupVisible = false; personalOpen = false; profileOpen = true; render(); host.querySelector('.profile summary')?.focus(); }),
-        button('Skip setup', () => { setupVisible = false; focusAfterSave = 'Edit profile'; render(); }));
+      actions.append(button('Open profile', () => { setupVisible = false; personalOpen = false; profileOpen = true; render(); host.querySelector('.profile summary')?.focus(); }),
+        button('Skip setup', () => { setupVisible = false; focusAfterSave = 'Profile'; render(); }));
       setup.append(actions); host.append(setup);
     }
 
@@ -184,139 +211,154 @@ export function mount(host, ctx) {
     personal.append(personalFields); profileForm.append(personal);
     const profileActions = el('div', null, 'actions');
     const saveProfile = el('button', 'Save profile', 'primary'); saveProfile.type = 'submit'; saveProfile.dataset.focus = 'Save profile';
-    profileActions.append(saveProfile, button('Cancel changes', () => { profileDraft = structuredClone(journal.profile); profileOpen = false; focusAfterSave = 'Edit profile'; render(); }));
+    profileActions.append(saveProfile, button('Cancel changes', () => { profileDraft = structuredClone(journal.profile); profileOpen = false; focusAfterSave = 'Profile'; render(); }));
     profileForm.append(profileActions);
-    if (problem) { const feedback = el('p', status, 'status error'); feedback.setAttribute('role', 'status'); profileForm.append(feedback); }
+    if (problem && statusArea === 'profile') { const feedback = el('p', status, 'status error'); feedback.setAttribute('role', 'status'); profileForm.append(feedback); }
     profileForm.addEventListener('submit', event => {
       event.preventDefault();
       const cleaned = structuredClone(profileDraft);
       for (const [key] of fields) if (typeof cleaned[key] === 'string' && !cleaned[key].trim()) delete cleaned[key];
       const next = {...journal, profile: cleaned};
-      persist(async () => { await ctx.save('today', next); return next; }, 'Profile saved.', () => { profileDraft = structuredClone(journal.profile); profileOpen = false; setupVisible = false; focusAfterSave = 'Edit profile'; });
+      persist(async () => { await ctx.save('today', next); return next; }, 'Profile saved.', () => { profileDraft = structuredClone(journal.profile); profileOpen = false; setupVisible = false; focusAfterSave = 'Profile'; });
     });
     profile.append(profileForm); host.append(profile);
 
     }
 
     const plan = el('section', null, 'daily-plan');
-    plan.append(el('h2', 'Your plan for today'));
-    const preference = text(journal.profile.training).trim() || text(journal.profile.food).trim() || text(journal.profile.goals).trim();
-    if (preference) {
-      const label = text(journal.profile.training).trim() ? 'Training preference' : text(journal.profile.food).trim() ? 'Food preference' : 'Goal';
-      plan.append(el('p', `${label}: ${preference}`, 'saved-preference'));
-    }
     const proposals = ideas();
-    if (text(journal.days[date]?.plan).trim()) plan.append(el('p', `Saved action: ${journal.days[date].plan}`, 'saved-action'));
-    const proposalItem = (proposal, index) => {
-      const item = el('article', null, 'proposal');
-      if (index === 0) item.append(el('p', 'A starting idea', 'suggestion'));
-      item.append(el('h3', proposal.action), el('p', proposal.reason));
-      const actions = el('div', null, 'actions');
-      const apply = button('Apply plan', () => {
-        if (draft.plan !== proposal.action) draft.done = false;
-        draft.plan = proposal.action;
-        saveEntry('Plan saved.');
-      });
-      apply.setAttribute('aria-label', `Apply plan: ${proposal.action}`);
-      apply.dataset.focus = `apply-plan-${index}`;
-      actions.append(apply);
-      if (proposal.view) {
-        const open = button(`Open ${proposal.view}`, () => ctx.go(proposal.view), 'text-button');
-        open.dataset.focus = `open-view-${index}`; actions.append(open);
-      }
-      item.append(actions); return item;
-    };
-    plan.append(proposalItem(proposals[0], 0));
-    if (proposals.length > 1) {
-      const more = el('details', null, 'more-ideas'); more.open = moreIdeasOpen;
-      more.addEventListener('toggle', () => { moreIdeasOpen = more.open; });
-      more.append(el('summary', 'More ideas'));
-      const list = el('div', null, 'proposals');
-      proposals.slice(1).forEach((proposal, index) => list.append(proposalItem(proposal, index + 1)));
-      more.append(list); plan.append(more);
-    }
-    const pickerLabel = el('label'); pickerLabel.append(el('span', 'Choose a plan'));
-    const picker = el('select'); picker.name = 'planChoice';
-    const suggested = proposals[0].action;
-    const options = [...new Set([suggested, ...(text(journal.profile.training).trim() ? ['Make time for your preferred training'] : []), ...(text(journal.profile.food).trim() ? ['Plan a meal around your food preferences'] : []), 'Take a short walk', 'Plan a meal', 'Make time for a routine', 'Spend five minutes on a chosen task'])];
-    const placeholder = el('option', 'Choose an idea or write your own'); placeholder.value = ''; picker.append(placeholder);
-    for (const value of options) { const opt = el('option', value); opt.value = value; picker.append(opt); }
-    picker.value = options.includes(draft.plan) ? draft.plan : '';
-    picker.addEventListener('change', () => { if (picker.value) { draft.plan = picker.value; draft.done = false; status = ''; problem = false; render(); } });
-    pickerLabel.append(picker); plan.append(pickerLabel);
-    plan.append(input('Your action', 'plan', text(draft.plan), value => {
-      draft.plan = value; draft.done = false;
-      picker.value = options.includes(value) ? value : '';
-      status = ''; problem = false;
-      const indicator = host.querySelector('[data-status]');
-      if (indicator) indicator.textContent = '';
-      const done = host.querySelector('[data-completion]');
-      if (done) { done.textContent = 'Mark done'; done.disabled = !value.trim() || busy; }
-      const hint = host.querySelector('[data-plan-hint]');
-      if (hint) hint.textContent = 'Your plan can be as small as you need.';
-    }));
+    const saved = journal.days[date] || {};
+    const chosen = Boolean(text(saved.plan).trim());
+    const lead = proposals[0];
     const controls = el('div', null, 'actions');
-    controls.append(button('Save plan', () => {
-      if (!text(draft.plan).trim()) {
-        status = 'Choose or enter an action first.'; problem = true; render(); return;
+    const apply = (proposal, index) => {
+      const action = button('Apply plan', () => saveAction(proposal.action,
+        saved.plan === proposal.action && saved.done === true, 'Plan saved.'), index === 0 && !chosen ? 'primary' : '');
+      action.dataset.focus = 'apply-plan-' + index;
+      action.setAttribute('aria-label', 'Apply plan: ' + proposal.action);
+      return action;
+    };
+    const related = proposal => button('Open ' + proposal.view, () => ctx.go(proposal.view), 'text-button');
+    plan.append(el('p', chosen ? saved.done ? '✓ Done for today' : 'Your plan' : 'A starting idea', 'plan-label'),
+      el('h2', chosen ? saved.plan : lead.action, 'plan-title'));
+    if (chosen) {
+      const done = button(saved.done ? 'Undo' : 'Mark done',
+        () => saveAction(saved.plan, !saved.done, saved.done ? 'Marked as not done.' : 'Marked done.'),
+        saved.done ? 'quiet' : 'primary');
+      done.dataset.focus = 'completion';
+      controls.append(done);
+    } else {
+      plan.append(el('p', lead.reason, 'plan-reason'));
+      controls.append(apply(lead, 0));
+      if (lead.view) controls.append(related(lead));
+    }
+    const preference = [['training', 'Training preference'], ['food', 'Food preference'], ['goals', 'Goal']]
+      .find(([key]) => text(journal.profile[key]).trim());
+    if (preference) plan.append(el('p', preference[1] + ': ' + journal.profile[preference[0]], 'saved-preference'));
+    const edit = button(customOpen ? 'Close editor' : chosen ? 'Change plan' : 'Other ideas', () => {
+      customOpen = !customOpen;
+      focusAfterSave = customOpen ? 'plan' : 'edit-plan';
+      render();
+    }, 'text-button');
+    edit.dataset.focus = 'edit-plan';
+    edit.setAttribute('aria-expanded', String(customOpen));
+    controls.append(edit);
+    plan.append(controls);
+    if (customOpen) {
+      const editor = el('div', null, 'plan-editor');
+      const own = input('Your action', 'plan', text(draft.plan), value => {
+        draft.plan = value;
+        draft.done = value === saved.plan && saved.done === true;
+        status = ''; problem = false;
+        const indicator = host.querySelector('[data-status]');
+        if (indicator) indicator.textContent = '';
+      });
+      const buttons = el('div', null, 'actions');
+      function submit(completed) {
+        if (!text(draft.plan).trim()) {
+          statusArea = 'plan'; status = 'Choose or enter an action first.';
+          problem = true; focusAfterSave = 'plan'; render(); return;
+        }
+        saveAction(draft.plan, completed, completed ? 'Marked done.' : 'Saved for today.');
       }
-      saveEntry();
-    }, 'primary'));
-    const doneButton = button(draft.done ? 'Undo done' : 'Mark done', () => {
-      if (!text(draft.plan).trim()) return;
-      const completed = !draft.done;
-      const current = {...structuredClone(draft), done: completed};
-      persist(() => saveDay(ctx, journal, date, current), completed ? 'Marked done.' : 'Marked as not done.', () => { draft.done = completed; });
-    });
-    doneButton.dataset.focus = 'completion';
-    doneButton.dataset.completion = ''; controls.append(doneButton);
-    controls.append(button('Use fallback', () => {
-      draft.plan = text(journal.profile.fallback).trim() || 'Spend five minutes on a chosen task';
-      draft.done = false; status = ''; problem = false; render();
-    }));
-    const planHint = el('p', draft.done ? 'Done for today' : 'Your plan can be as small as you need.', 'hint');
-    planHint.dataset.planHint = '';
-    plan.append(controls, planHint);
+      buttons.append(button('Save plan', () => submit(draft.done === true), 'primary'),
+        button(chosen ? 'Save as done' : 'Mark done', () => submit(true)),
+        button('Use fallback', () => {
+          draft.plan = text(journal.profile.fallback).trim() || 'Spend five minutes on a chosen task';
+          draft.done = false; status = ''; problem = false; focusAfterSave = 'plan'; render();
+        }, 'text-button'));
+      editor.append(own, buttons);
+      for (const [index, proposal] of proposals.entries()) {
+        if (!chosen && !index) continue;
+        const item = el('article', null, 'proposal');
+        const actions = el('div', null, 'actions');
+        actions.append(apply(proposal, index));
+        if (proposal.view) actions.append(related(proposal));
+        item.append(el('h3', proposal.action), el('p', proposal.reason), actions);
+        editor.append(item);
+      }
+      plan.append(editor);
+    }
     const indicator = el('p', status, problem ? 'status error' : 'status');
-    indicator.dataset.status = ''; indicator.setAttribute('role', 'status'); indicator.setAttribute('aria-live', 'polite');
-    plan.append(indicator);
-    host.append(plan);
+    indicator.dataset.status = ''; indicator.setAttribute('role', 'status');
+    if (statusArea === 'profile' && !profileOpen) top.append(indicator);
+    else if (statusArea === 'plan') plan.append(indicator);
 
     const checkin = el('section', null, 'checkin');
-    checkin.append(el('h2', 'Morning check-in'), el('p', 'All answers are optional.'));
+    checkin.append(el('h2', 'Today’s check-in'), el('p', 'All answers are optional.'));
     const choices = el('div', null, 'choice-grid');
-    choices.append(choice('Energy', 'energy', ['Low', 'Steady', 'High'], draft.energy), choice('Mood', 'mood', ['Low', 'Okay', 'Good'], draft.mood));
+    choices.append(choice('Energy', 'energy', [['', 'Unknown'], ['Low', 'Low'], ['Steady', 'Steady'], ['High', 'High']], draft.energy || ''), choice('Mood', 'mood', [['', 'Unknown'], ['Low', 'Low'], ['Okay', 'Okay'], ['Good', 'Good']], draft.mood || ''));
     for (const [key, title] of [['morningCaffeine', 'Morning caffeine'], ['eveningWalk', 'Evening walk'], ['lateMeal', 'Late meal']]) {
-      const label = el('label'); label.append(el('span', title));
-      const control = el('select'); control.name = key;
-      for (const [value, title] of [['unknown', 'Unknown'], ['yes', 'Yes'], ['no', 'No']]) {
-        const option = el('option', title); option.value = value; control.append(option);
-      }
-      control.value = draft.habits?.[key] === true ? 'yes' : draft.habits?.[key] === false ? 'no' : 'unknown';
-      control.addEventListener('change', () => setHabit(draft, key, control.value));
-      label.append(control); choices.append(label);
+      const current = draft.habits?.[key] === true ? 'yes' : draft.habits?.[key] === false ? 'no' : 'unknown';
+      choices.append(choice(title, key, [['unknown', 'Unknown'], ['yes', 'Yes'], ['no', 'No']], current, value => setHabit(draft, key, value)));
     }
-    checkin.append(choices, button('Save check-in', () => saveEntry('Check-in saved.')));
-    host.append(checkin);
+    checkin.append(choices, button('Save check-in', saveCheckin, 'primary'));
+    if (statusArea === 'checkin') checkin.append(indicator);
 
     const review = weekReview(journal.days, date);
     const weekly = el('section', null, 'week-review');
-    weekly.append(el('h2', 'Week in review'),
-      el('p', `${review.from} to ${review.through} · ${review.planned ? `${review.completed} of ${review.planned} recorded plans marked done` : 'No plans recorded'} · ${review.checkins} of 7 days with a check-in.`),
-      el('p', review.next));
-    host.append(weekly);
+    weekly.append(el('h2', 'Last seven days'),
+      el('p', (review.planned ? `${review.completed} of ${review.planned} recorded plans marked done` : 'No plans recorded') +
+        ` · ${review.checkins} of 7 days with a check-in`));
+    const strip = el('div', null, 'week-strip');
+    strip.setAttribute('aria-label', 'Seven days');
+    for (let offset = 6; offset >= 0; offset--) {
+      const dayDate = new Date(`${date}T12:00:00Z`);
+      dayDate.setUTCDate(dayDate.getUTCDate() - offset);
+      const key = dayDate.toISOString().slice(0, 10);
+      const entry = journal.days[key] || {};
+      const check = Boolean(text(entry.energy) || text(entry.mood) || Object.values(entry.habits || {}).some(value => typeof value === 'boolean'));
+      const hasPlan = Boolean(text(entry.plan).trim());
+      const state = hasPlan ? (entry.done ? 'Plan done' : 'Plan recorded') : 'No plan';
+      const dayButton = button('', () => { selectedDay = key; focusAfterSave = `day-${key}`; render(); }, 'week-day');
+      dayButton.dataset.focus = `day-${key}`;
+      dayButton.dataset.state = hasPlan ? (entry.done ? 'done' : 'plan') : (check ? 'checkin' : 'blank');
+      dayButton.setAttribute('aria-pressed', String(selectedDay === key));
+      dayButton.setAttribute('aria-label', `${key}${key === date ? ', today' : ''}, ${state}, ${check ? 'check-in recorded' : 'no check-in'}`);
+      dayButton.append(el('span', dayDate.toLocaleDateString(undefined, {weekday:'short', timeZone:'UTC'})), el('strong', String(dayDate.getUTCDate())), el('span', hasPlan ? entry.done ? '✓' : '○' : check ? '•' : '–', 'week-mark'));
+      strip.append(dayButton);
+    }
+    weekly.append(strip);
+    const selected = journal.days[selectedDay] || {};
+    const detail = el('div', null, 'day-detail');
+    detail.append(el('strong', selectedDay === date ? 'Today' : new Date(selectedDay + 'T12:00:00').toLocaleDateString(undefined, {weekday:'long', day:'numeric', month:'short'})));
+    detail.append(el('p', 'Saved details · read-only'));
+    detail.append(el('p', text(selected.plan).trim() ? `${selected.plan} · ${selected.done ? 'Done' : 'Not marked done'}` : 'No plan recorded.'));
+    const answers = [text(selected.energy) && `Energy ${selected.energy}`, text(selected.mood) && `Mood ${selected.mood}`].filter(Boolean);
+    for (const [key, title] of [['morningCaffeine', 'Morning caffeine'], ['eveningWalk', 'Evening walk'], ['lateMeal', 'Late meal']]) if (typeof selected.habits?.[key] === 'boolean') answers.push(`${title} ${selected.habits[key] ? 'Yes' : 'No'}`);
+    detail.append(el('p', answers.length ? answers.join(' · ') : 'No check-in recorded.'));
+    weekly.append(detail, el('p', review.next, 'next-idea'));
+    if (hasRecordedDay(journal.days, date)) weekly.append(button('Explore patterns', () => ctx.go('insights'), 'text-button'));
 
     const links = el('section', null, 'next-steps');
-    links.append(el('h2', 'Explore a next step'));
+    links.setAttribute('aria-label', 'Quick entries');
     const protein = summaries.nutrition?.todayProteinG;
     if (Number.isFinite(protein) && protein >= 0 && (proposals[0].view !== 'nutrition' || summaries.nutrition.templateCount > 0)) {
-      links.append(el('p', `Nutrition records ${protein} g protein for ${date}. Open Nutrition to review today's meals.`));
+      links.append(el('p', `${protein} g protein for ${date}`));
     }
     const nav = el('div', null, 'links');
-    for (const [id, name] of [['training', 'Training'], ['nutrition', 'Nutrition'], ['quit', 'Quit'], ['insights', 'Insights'], ['trends', 'Trends'], ['coach', 'Coach'], ['transfer', 'iPhone data']]) nav.append(button(name, () => ctx.go(id), 'text-button'));
-    links.append(nav); host.append(links);
-
-    host.append(renderEvidence(ctx));
+    for (const [id, name] of [['nutrition', 'Log food or weight'], ['quit', 'Get support']]) nav.append(button(name, () => ctx.go(id), 'text-button'));
+    links.prepend(nav);
 
     const history = el('details', null, 'history'); history.open = historyOpen;
     history.addEventListener('toggle', () => { historyOpen = history.open; });
@@ -337,12 +379,28 @@ export function mount(host, ctx) {
       }
       history.append(list);
     }
-    host.append(history);
+    const layout = el('div', null, 'today-layout');
+    const primary = el('div', null, 'today-primary');
+    const secondary = el('div', null, 'today-secondary');
+    primary.append(plan, links, checkin);
+    const setup = host.querySelector('.setup');
+    if (setup) primary.append(setup);
+    const evidenceSection = renderEvidence(ctx);
+    if (evidence.sleep || evidence.steps || evidence.sessions.length || evidence.mass.length) {
+      evidenceSection.append(button('Compare periods', () => ctx.go('journey'), 'text-button'));
+    }
+    secondary.append(weekly, evidenceSection, history);
+    layout.append(primary, secondary);
+    host.append(layout);
     updateControls();
-    const done = host.querySelector('[data-completion]');
-    if (done) done.disabled = busy || !text(draft.plan).trim();
-    if (focusKey) { const target = [...host.querySelectorAll('[data-focus], [name]')].find(node => (node.dataset.focus || node.name) === focusKey); target?.focus(); }
+    if (focusKey) { const target = [...host.querySelectorAll('[data-focus], [name]')].find(node => (node.dataset.focus || node.name) === focusKey && (node.type !== 'radio' || node.checked)); target?.focus(); }
   }
   render();
-  return () => { disposed = true; host.replaceChildren(); };
+  return () => {
+    const profileChanged = JSON.stringify(profileDraft) !== JSON.stringify(journal.profile);
+    if (dayChanged() || profileChanged) pendingDraft = {date, day: structuredClone(draft), profile: structuredClone(profileDraft)};
+    else if (pendingDraft?.date === date) pendingDraft = null;
+    disposed = true;
+    host.replaceChildren();
+  };
 }

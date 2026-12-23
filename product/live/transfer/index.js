@@ -14,15 +14,24 @@ const button = text => {
 };
 const dayLabel = n => `${n} recorded ${n === 1 ? 'day' : 'days'}`;
 const number = n => Number(n).toLocaleString();
+const dateLabel = value => {
+  const date = new Date(`${value}T12:00:00Z`);
+  return Number.isNaN(date.valueOf()) ? value : date.toLocaleDateString(undefined, {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
+};
+const timeLabel = value => {
+  const date = new Date(value);
+  return Number.isNaN(date.valueOf()) ? value : date.toLocaleString(undefined, {day:'numeric', month:'short', year:'numeric', hour:'numeric', minute:'2-digit'});
+};
 
 function readingRow(list, label, records, units = '') {
   const valid = records.filter(record => typeof record.date === 'string' && Number.isFinite(record.value));
+  if (!valid.length) return;
   const dates = new Set(valid.map(record => record.date));
   const newest = valid.reduce((latest, record) => !latest || record.date > latest.date ? record : latest, null);
   const row = element('div', undefined, 'reading');
   const title = element('dt', label);
   const detail = element('dd', newest
-    ? `${number(newest.value)}${units} on ${newest.date} · ${dayLabel(dates.size)}`
+    ? `${number(newest.value)}${units} on ${dateLabel(newest.date)} · ${dayLabel(dates.size)}`
     : 'No recorded readings');
   row.append(title, detail);
   list.append(row);
@@ -39,9 +48,9 @@ function coverage(ctx) {
   const events = ctx.get('transfer')?.events || [];
   const newestEvent = events.reduce((latest, event) => !latest || Date.parse(event.at) > Date.parse(latest) ? event.at : latest, null);
   const eventRow = element('div', undefined, 'reading');
-  eventRow.append(element('dt', 'Quit events'), element('dd', events.length ? `${events.length} ${events.length === 1 ? 'event' : 'events'} · latest ${newestEvent}` : 'No recorded events'));
-  phone.append(eventRow);
-  section.append(element('h3', 'Phone transfer'), phone);
+  eventRow.append(element('dt', 'Quit events'), element('dd', events.length ? `${events.length} ${events.length === 1 ? 'event' : 'events'} · latest ${timeLabel(newestEvent)}` : 'No recorded events'));
+  if (events.length) phone.append(eventRow);
+  if (phone.childElementCount) section.append(element('h3', 'Phone transfer'), phone);
   const history = ctx.history || {};
   const historical = element('dl');
   readingRow(historical, 'Apple sleep', (history.apple?.sleep || []).map(day => ({date: day.date, value: day.minutes})), ' min');
@@ -56,7 +65,8 @@ function coverage(ctx) {
     if (date) byDay.set(date, (byDay.get(date) || 0) + 1);
   }
   readingRow(historical, 'Strong workouts', [...byDay].map(([date, value]) => ({date, value})));
-  section.append(element('h3', 'Imported history'), historical);
+  if (historical.childElementCount) section.append(element('h3', 'Imported history'), historical);
+  if (!phone.childElementCount && !historical.childElementCount) section.append(element('p', 'No readings yet. Choose a phone export above or open the history instructions to add Apple Health or Strong data.'));
   return section;
 }
 
@@ -64,6 +74,8 @@ export function mount(host, ctx) {
   let alive = true, generation = 0, draft = null, saving = false;
   const heading = element('h1', 'Phone import');
   const intro = element('p', 'Choose a JSON export from your iPhone. Review the contents before adding them to this Mac.');
+  const other = button('Apple Health and Strong instructions');
+  other.dataset.openHistory = '';
   const label = element('label', 'Choose a JSON file', 'file-label');
   const input = element('input');
   input.type = 'file';
@@ -82,7 +94,7 @@ export function mount(host, ctx) {
   insights.addEventListener('click', () => ctx.go('insights'));
   quit.addEventListener('click', () => ctx.go('quit'));
   links.append(insights, quit);
-  host.replaceChildren(heading, intro, label, hint, status, preview, current, links);
+  host.replaceChildren(heading, intro, label, hint, other, status, preview, current, links);
   const refresh = () => current.replaceChildren(coverage(ctx));
   const clear = () => { draft = null; preview.replaceChildren(); input.value = ''; };
   const message = text => {status.textContent = text;};
@@ -106,17 +118,17 @@ export function mount(host, ctx) {
       title.tabIndex = -1;
       const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
       const counts = element('p', `${plural(result.addedDays, 'new day')}, ${plural(result.updatedDays, 'day')} with added readings, ${plural(result.addedEvents, 'new event')}, ${plural(result.duplicates, 'unchanged record')}.`);
-      const range = element('p', dates.length ? `Phone day range ${dates[0]} to ${dates.at(-1)}.` : 'No daily readings in this file.');
+      const range = element('p', dates.length ? `Phone day range ${dateLabel(dates[0])} to ${dateLabel(dates.at(-1))}.` : 'No daily readings in this file.');
       const list = element('ul', undefined, 'samples');
       for (const day of incoming.days.slice(0, 3)) {
         const fields = [day.sleepMinutes === undefined ? null : `sleep ${number(day.sleepMinutes)} min`, day.steps === undefined ? null : `steps ${number(day.steps)}`, day.workouts === undefined ? null : `workouts ${number(day.workouts)}`].filter(Boolean);
-        list.append(element('li', `${day.date} · ${fields.join(', ') || 'no readings'}`));
+        list.append(element('li', `${dateLabel(day.date)} · ${fields.join(', ') || 'no readings'}`));
       }
       for (const event of incoming.events.slice(0, 3)) {
         const trigger = event.trigger === undefined ? '' : ` · trigger ${event.trigger.slice(0, 200)}${event.trigger.length > 200 ? '…' : ''}`;
         const intensity = event.intensity === undefined ? '' : ` · intensity ${event.intensity}`;
         const count = event.count === undefined ? '' : ` · count ${event.count}`;
-        list.append(element('li', `${event.at} · ${event.kind}${trigger}${intensity}${count}`));
+        list.append(element('li', `${timeLabel(event.at)} · ${event.kind}${trigger}${intensity}${count}`));
       }
       const confirm = button('Import to this Mac');
       confirm.className = 'primary';
@@ -134,7 +146,7 @@ export function mount(host, ctx) {
         const labels = {sleepMinutes: ['Sleep', ' min'], steps: ['Steps', ' steps'], workouts: ['Workouts', ' workouts']};
         for (const change of result.changes) {
           const [label, unit] = labels[change.field];
-          changes.append(element('li', `${change.date} · ${label} · saved ${number(change.saved)}${unit} · phone ${number(change.phone)}${unit}`));
+          changes.append(element('li', `${dateLabel(change.date)} · ${label} · saved ${number(change.saved)}${unit} · phone ${number(change.phone)}${unit}`));
         }
         const fieldset = element('fieldset', undefined, 'changes');
         fieldset.append(element('legend', 'Choose which readings to keep'), changes,

@@ -7,6 +7,17 @@ const shift = (d,n) => new Date(time(d)+n*DAY).toISOString().slice(0,10);
 const median = a => { if (!a.length) return null; const s=[...a].sort((x,y)=>x-y), i=Math.floor(s.length/2); return s.length%2?s[i]:s[i-1]/2+s[i]/2; };
 const inside = (d,r) => d>=r.from && d<=r.to;
 const validRange = r => object(r) && isDate(r.from) && isDate(r.to) && r.from<=r.to;
+// Names are only an approximate guide. Ambiguous names remain unclassified.
+const movements = {
+  Legs:/\b(squat|squats|lunge|lunges|leg press|leg curl|leg extension|calf raise|calf raises|romanian deadlift|deadlift|hip thrust|step up|step-up)\b/i,
+  Push:/\b(bench press|chest press|overhead press|shoulder press|incline press|push up|push-up|pushup|dip|dips|chest fly|chest flye|lateral raise|triceps extension|tricep extension|triceps pushdown|tricep pushdown)\b/i,
+  Pull:/\b(row|rows|pulldown|pull down|pull-down|pull up|pull-up|pullup|chin up|chin-up|chinup|biceps curl|bicep curl|face pull)\b/i,
+};
+export function movementGroup(exercise) {
+  if (typeof exercise !== 'string') return null;
+  const matches=Object.entries(movements).filter(([,pattern])=>pattern.test(exercise));
+  return matches.length===1 ? matches[0][0] : null;
+}
 export function windows(end) {
   if (!isDate(end)) throw Error('Invalid date');
   return [{from:shift(end,-55),to:shift(end,-28)},{from:shift(end,-27),to:end}];
@@ -90,7 +101,8 @@ export function analyze(ctx, ranges=windows(ctx.today()), selection={}) {
     const trained = entries.filter(x => x.sessions > 0).length;
     const weights = entries.filter(x => x.kg !== null);
     const waists = entries.filter(x => x.cm !== null);
-    return {days:count,trainingDays:trained,sessions:entries.reduce((a,x) => a+x.sessions,0),
+    const totalSessions=entries.reduce((a,x) => a+x.sessions,0);
+    return {days:count,trainingDays:trained,sessions:totalSessions,sets:0,sessionsPerWeek:totalSessions ? totalSessions*7/count : null,
       weekly:trained ? trained*7/count : null,weightDays:weights.length,
       kg:median(weights.map(x => x.kg)),waistDays:waists.length,cm:median(waists.map(x => x.cm))};
   });
@@ -113,7 +125,7 @@ export function analyze(ctx, ranges=windows(ctx.today()), selection={}) {
       grouped.get(session).push(set);
     }
   }
-  const lifts = [...byExercise].map(([exercise, repsMap]) => {
+  const makeLifts = (choice = {}) => [...byExercise].map(([exercise, repsMap]) => {
     const repOptions = [...repsMap.keys()].sort((a,b) => a-b);
     const coverage = rep => ranges.map(range => new Set(
       [...(repsMap.get(rep)?.keys() || [])]
@@ -123,8 +135,8 @@ export function analyze(ctx, ranges=windows(ctx.today()), selection={}) {
       const ac = coverage(a), bc = coverage(b);
       return Math.min(...bc)-Math.min(...ac) || (bc[0]+bc[1])-(ac[0]+ac[1]) || a-b;
     });
-    const reps = selection.exercise === exercise && repOptions.includes(selection.reps)
-      ? selection.reps : (ranked[0] ?? null);
+    const reps = choice.exercise === exercise && repOptions.includes(choice.reps)
+      ? choice.reps : (ranked[0] ?? null);
     const grouped = repsMap.get(reps) || new Map();
     const confirm = training.preferences.units.find(x => x.exercise === exercise);
     const unitOf = (session,set) => {
@@ -157,8 +169,37 @@ export function analyze(ctx, ranges=windows(ctx.today()), selection={}) {
     return {exercise,reps,repOptions,unit,issue,periods:groups,
       delta:issue === null ? groups[1].median-groups[0].median : null};
   }).sort((a,b) => (a.issue === null ? 0 : 1)-(b.issue === null ? 0 : 1) || a.exercise.localeCompare(b.exercise));
+  const lifts=makeLifts(selection), automatic=selection.exercise && selection.reps ? makeLifts() : lifts;
+  const groupDays=new Map(Object.keys(movements).map(name=>[name,ranges.map(()=>new Map())]));
+  const unclassified=new Set(), unitInfo=new Map();
+  for (const session of sessions) {
+    const period=ranges.findIndex(range=>inside(session.date,range));
+    if (period<0) continue;
+    for (const set of session.sets) {
+      if (typeof set?.exercise !== 'string' || !set.exercise.trim()) continue;
+      periods[period].sets++;
+      const name=set.exercise, group=movementGroup(name);
+      if (group) {
+        const map=groupDays.get(group)[period];
+        map.set(session.date,(map.get(session.date)||0)+1);
+      } else unclassified.add(name);
+      if (!unitInfo.has(name)) unitInfo.set(name,{valid:false,explicit:false});
+      const info=unitInfo.get(name);
+      if (Number.isInteger(set.reps) && set.reps>0 && positive(set.load)) info.valid=true;
+      if (set.unit !== undefined && set.unit !== null && set.unit !== '') info.explicit=true;
+    }
+  }
+  const groups=['Push','Pull','Legs'].map(name=>{
+    const eligible=automatic.filter(lift=>movementGroup(lift.exercise)===name && lift.delta!==null && positive(lift.periods[0].median));
+    const changes=eligible.map(lift=>100*lift.delta/lift.periods[0].median);
+    return {name,changePct:changes.length ? changes.reduce((a,b)=>a+b,0)/changes.length : null,
+      comparable:eligible.length,exercises:eligible.map(lift=>lift.exercise),
+      periods:groupDays.get(name).map((days,i)=>{const count=days.size, sets=[...days.values()].reduce((a,b)=>a+b,0);
+        return {days:count,sets,daysPerWeek:count ? count*7/periods[i].days : null,setsPerDay:count ? sets/count : null};})};
+  });
+  const unitCandidates=[...unitInfo].filter(([name,info])=>info.valid && !info.explicit && !training.preferences.units.some(unit=>unit.exercise===name)).map(([name])=>name).sort((a,b)=>a.localeCompare(b));
   const delta = key => periods.every(p=>p[key]!==null)?periods[1][key]-periods[0][key]:null;
-  return {ranges:ranges.map(x=>({...x})),lastWorkout:workoutDates.at(-1)??null,days,periods,gaps,warnings,lifts,weightDeltaKg:delta('kg'),waistDeltaCm:delta('cm'),asOf:days.at(-1)?.date??null};
+  return {ranges:ranges.map(x=>({...x})),lastWorkout:workoutDates.at(-1)??null,days,periods,gaps,warnings,lifts,groups,unclassified:[...unclassified].sort((a,b)=>a.localeCompare(b)),unitCandidates,weightDeltaKg:delta('kg'),waistDeltaCm:delta('cm'),asOf:days.at(-1)?.date??null};
 }
 export function summarize(ctx) {
   const result=analyze(ctx), fav=readTraining(ctx.get('training')).preferences.keyLifts;

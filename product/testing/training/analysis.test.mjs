@@ -74,3 +74,55 @@ test('unsupported Nutrition versions and invalid sets are excluded with notice',
   assert.ok(result.warnings.some(x=>x.includes('sets')));
   assert.equal(result.periods[1].weekly,null);
 });
+
+test('workout overview combines comparable movement changes without selecting a lift', () => {
+  const dates=['2026-11-01','2026-11-03','2026-12-01','2026-12-03'];
+  const rows=dates.map((date,i)=>({start:date+' 10:00:00',sets:[
+    {exercise:'Bench Press',reps:5,load:i<2?100:110,unit:'kg'},
+    {exercise:'Overhead Press',reps:5,load:i<2?50:60,unit:'kg'},
+    {exercise:'Leg Curl',reps:5,load:20},
+    {exercise:'Mystery Exercise',reps:5,load:20},
+    ...(i===0 ? [{exercise:'Row',reps:5,load:30,unit:'kg'}] : [])
+  ]}));
+  rows[0].sets.push({exercise:'Bench Press',reps:8,load:45,unit:'kg'});
+  rows[2].sets.push({exercise:'Bench Press',reps:8,load:55,unit:'kg'});
+  rows.push({start:'2026-11-01 12:00:00',sets:[{exercise:'Row',reps:5,load:30,unit:'kg'}]});
+  const ctx=context(rows); const result=analyze(ctx);
+  const push=result.groups.find(g=>g.name==='Push'), pull=result.groups.find(g=>g.name==='Pull'), legs=result.groups.find(g=>g.name==='Legs');
+  assert.ok(Math.abs(push.changePct-15)<1e-8); assert.equal(push.comparable,2);
+  assert.equal(pull.periods[0].days,1); assert.equal(pull.periods[0].sets,2);
+  assert.equal(legs.periods[0].days,2); assert.equal(legs.periods[0].setsPerDay,1);
+  assert.equal(legs.changePct,null); assert.deepEqual(result.unclassified,['Mystery Exercise']);
+  assert.equal(result.periods[0].sessions,3); assert.equal(result.periods[0].sessionsPerWeek,0.75);
+  const inspected=analyze(ctx,ranges,{exercise:'Bench Press',reps:8});
+  assert.equal(inspected.lifts.find(l=>l.exercise==='Bench Press').reps,8);
+  assert.deepEqual(inspected.groups,result.groups);
+  assert.deepEqual(result.unitCandidates,['Leg Curl','Mystery Exercise']);
+});
+
+test('bulk unit candidates exclude saved, conflicting, unsupported and explicitly labelled lifts', () => {
+  const sets=[
+    {exercise:'Squat',reps:5,load:40}, {exercise:'Squat',reps:5,load:41,unit:'kg'},
+    {exercise:'Row',reps:5,load:40}, {exercise:'Row',reps:5,load:41,unit:'stones'},
+    {exercise:'Bench Press',reps:5,load:40}, {exercise:'Leg Curl',reps:5,load:40},
+    {exercise:'Invalid',reps:0,load:40},
+  ];
+  const training={version:1,waist:{},preferences:{units:[{exercise:'Bench Press',unit:'kg',ranges}]}};
+  const result=analyze(context([{start:'2026-11-01 10:00:00',sets}],[],training));
+  assert.deepEqual(result.unitCandidates,['Leg Curl']);
+  assert.equal(result.groups.find(x=>x.name==='Pull').changePct,null);
+  assert.equal(result.groups.find(x=>x.name==='Pull').periods[1].daysPerWeek,null);
+});
+
+test('period set totals count recorded named sets once, including unknown loads and movements', () => {
+  const rows=[
+    {start:'2026-11-01 10:00:00',sets:[{exercise:'Bench Press',reps:5,load:10},{exercise:'Mystery',reps:null,load:null},{exercise:'  ',reps:5,load:10},{}]},
+    {start:'2026-11-01 12:00:00',sets:[{exercise:'Leg Curl',reps:5,load:10}]},
+    {start:'2026-12-01 10:00:00',sets:[{exercise:'Row',reps:5,load:10},{exercise:'Mystery',reps:0,load:0}]},
+    {start:'2026-01-01 10:00:00',sets:[{exercise:'Squat'}]},
+    {start:'2027-01-01 10:00:00',sets:[{exercise:'Squat'}]},
+    {start:'invalid',sets:[{exercise:'Squat'}]},
+  ];
+  assert.deepEqual(analyze(context(rows)).periods.map(period=>period.sets),[3,2]);
+  assert.deepEqual(analyze(context()).periods.map(period=>period.sets),[0,0]);
+});

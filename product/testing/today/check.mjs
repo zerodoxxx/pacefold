@@ -17,46 +17,78 @@ try {
   const flush = () => new Promise(resolve => setTimeout(resolve, 0));
   const assert = (condition, message) => { if(!condition) throw Error(message) };
   try {
+    for (const [days, expected] of [
+      [{'2026-12-01':{plan:'Walk'}}, true],
+      [{'2026-12-01':{habits:{eveningWalk:false}}}, true],
+      [{}, false],
+      [{'2026-12-22':{plan:'Future'}}, false],
+      [{'2026-02-30':{plan:'Invalid date'}}, false],
+      [{'2026-12-01':{energy:'Invalid', habits:{other:false}}}, false]
+    ]) {
+      let destination = '';
+      const testCtx = {...ctx, get:id=>id==='today'?{days}:{}, go:id=>{destination=id}};
+      const cleanup = mount(host, testCtx);
+      const link = [...host.querySelectorAll('button')].find(button=>button.textContent==='Explore patterns');
+      assert(Boolean(link)===expected, 'older journal link eligibility');
+      assert(host.querySelector('.week-review').textContent.includes('No plans recorded'), 'older entries changed the weekly review');
+      if (link) { link.click(); assert(destination==='insights', 'older journal link did not open Insights'); }
+      cleanup();
+    }
     mount(host,ctx);
     assert(host.textContent.includes('starting idea'), 'no action on first screen');
     assert(host.querySelector('.briefing')?.textContent.includes('2026-12-20') && host.querySelector('.briefing')?.textContent.includes('8h 0m') && host.querySelector('.briefing')?.textContent.includes('7h 0m'), 'dated sleep and baseline missing from briefing');
     assert(!host.textContent.includes('recorded food context'), 'empty nutrition summary presented as recorded food');
-    click('Set preferences');
+    click('Open profile');
     assert(host.querySelector('.profile')?.open && !host.querySelector('.personal-details')?.open, 'setup did not open the compact preferences');
     assert([...host.querySelector('.profile form').children][0].querySelector('[name=timing]'), 'preferences are not first');
     click('Cancel changes');
-    assert(document.activeElement.textContent==='Edit profile', 'cancel did not restore visible focus');
+    assert(document.activeElement.textContent==='Profile', 'cancel did not restore visible focus');
     mount(host,ctx);
     click('Skip setup');
-    assert(document.activeElement.textContent==='Edit profile', 'skip did not restore visible focus');
+    assert(document.activeElement.textContent==='Profile', 'skip did not restore visible focus');
     assert(!stored.profile, 'skipping setup wrote profile');
+    assert(!host.querySelector('[name=plan]'), 'editor competes with first idea');
+    click('Other ideas');
     click('Save plan'); await flush();
     assert(!stored.days && !host.textContent.includes('Saved for today.'), 'blank plan claimed as saved');
     click('Save check-in'); await flush();
     assert(!stored.days[date].plan, 'untouched suggestion saved as plan');
-    const change = (name, value) => { const node=host.querySelector('[name='+name+']'); node.value=value; node.dispatchEvent(new Event('change',{bubbles:true})); };
+    const change = (name, value) => { const radio=host.querySelector('[name='+name+'][type=radio][value="'+value+'"]'); const node=radio || host.querySelector('[name='+name+']'); if (radio) radio.checked=true; else node.value=value; node.dispatchEvent(new Event('change',{bubbles:true})); };
     change('morningCaffeine', 'no'); change('eveningWalk', 'yes');
     click('Save check-in'); await flush();
     assert(stored.days[date].habits.morningCaffeine===false && stored.days[date].habits.eveningWalk===true && !('lateMeal' in stored.days[date].habits), 'habits lost false or invented an answer');
     mount(host,ctx);
-    assert(host.querySelector('[name=morningCaffeine]').value==='no', 'habit missing on reload');
+    assert(host.querySelector('[name=morningCaffeine]:checked').value==='no', 'habit missing on reload');
     change('morningCaffeine', 'unknown'); click('Save check-in'); await flush();
     assert(!('morningCaffeine' in stored.days[date].habits) && stored.days[date].habits.eveningWalk===true, 'cleared habit or other answer not preserved');
-    click('Edit profile');
+    const unmountDraft = mount(host,ctx);
+    change('lateMeal', 'no');
+    unmountDraft(); mount(host,ctx);
+    assert(host.textContent.includes('unsaved changes') && host.querySelector('[name=lateMeal]:checked').value==='no', 'unsaved answer did not survive navigation');
+    click('Discard draft');
+    assert(host.querySelector('[name=lateMeal]:checked').value==='unknown', 'discard did not restore saved answer');
+    const weekButtons = [...host.querySelectorAll('.week-day')];
+    assert(weekButtons.length===7 && weekButtons[0].getAttribute('aria-label').includes('no check-in'), 'blank week not described');
+    weekButtons.at(-1).click();
+    assert(host.querySelector('.day-detail').textContent.includes('Evening walk Yes'), 'selected day did not show recorded answer');
+    click('Profile');
     assert(host.querySelector('.personal-details')?.open, 'editing profile did not reveal personal fields');
     change('availability','5 minutes'); change('focus','Routine');
     let name=host.querySelector('[name=name]'); name.value='<b>Example</b>'; name.dispatchEvent(new Event('input',{bubbles:true}));
     host.querySelector('.profile form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); await flush();
     assert(stored.profile.preferences.availability==='5 minutes' && stored.profile.name==='<b>Example</b>', 'profile save lost values');
     assert(!host.querySelector('h1 b') && host.querySelector('h1').textContent.includes('<b>Example</b>'), 'profile text rendered as markup');
-    click('Edit profile'); change('focus',''); click('Cancel changes');
+    click('Profile'); change('focus',''); click('Cancel changes');
     assert(stored.profile.preferences.focus==='Routine', 'cancel altered saved profile');
-    click('Edit profile');
+    click('Profile');
     name=host.querySelector('[name=name]'); name.value=''; name.dispatchEvent(new Event('input',{bubbles:true}));
     host.querySelector('.profile form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); await flush();
     assert(!('name' in stored.profile) && stored.profile.preferences.focus==='Routine', 'clearing a field did not remove it or lost another field');
-    assert(document.activeElement.textContent==='Edit profile', 'saving profile did not restore visible focus');
+    assert(document.activeElement.textContent==='Profile', 'saving profile did not restore visible focus');
+    click('Other ideas');
     let input=host.querySelector('[name=plan]'); input.value='Walk'; input.dispatchEvent(new Event('input',{bubbles:true}));
+    click('Save check-in'); await flush();
+    assert(!stored.days[date].plan && host.querySelector('[name=plan]').value==='Walk', 'check-in saved or lost an action draft');
     fail=true; click('Mark done'); await flush();
     assert(host.textContent.includes('Could not save') && !host.textContent.includes('Done for today'), 'failure must retain unsaved status');
     assert(host.querySelector('[name=plan]').value==='Walk', 'failure lost draft');
@@ -64,7 +96,7 @@ try {
     assert(stored.days[date].done && stored.days[date].plan==='Walk', 'completion was not saved');
     assert(host.querySelector('.week-review').textContent.includes('1 of 1 recorded plans marked done'), 'review lags completion');
     mount(host,ctx); assert(host.textContent.includes('Done for today'), 'completion missing after reload');
-    date='2026-12-22'; click('Undo done'); await flush();
+    date='2026-12-22'; click('Undo'); await flush();
     assert(host.textContent.includes('date has changed') && stored.days['2026-12-21'].done, 'rollover changed old day');
     ctx.history={apple:{sleep:[{date:'2026-12-20',minutes:480}]},strong:{}};
     ctx.get=id=>id==='today'?{profile:{training:'Swimming'}}:id==='transfer'?{days:[{date:'2026-12-21',steps:0}]}:{};
@@ -73,12 +105,17 @@ try {
     assert(host.querySelector('.briefing').textContent.includes('2026-12-21') && host.querySelector('.briefing').textContent.includes('steps 0') && host.querySelector('.briefing').textContent.includes('separate'), 'dated iPhone zero missing from briefing');
     assert(host.textContent.includes('Training preference: Swimming'), 'saved preference missing from action');
     assert(host.textContent.includes('0 g protein for 2026-12-22'), 'recorded zero protein omitted');
-    let picker=host.querySelector('[name=planChoice]'); picker.value=picker.options[1].value; picker.dispatchEvent(new Event('change',{bubbles:true}));
+    click('Other ideas'); click('Use fallback');
+    assert(host.querySelector('[name=plan]').value==='Spend five minutes on a chosen task', 'fallback did not fill custom editor');
     input=host.querySelector('[name=plan]'); input.value='My own action'; input.dispatchEvent(new Event('input',{bubbles:true}));
-    assert(!host.querySelector('[name=planChoice]').value, 'custom action leaves the previous idea selected');
+    assert(host.querySelector('[name=plan]').value==='My own action' && !host.querySelector('[name=planChoice]'), 'custom action leaves the previous idea selected');
+    change('morningCaffeine', 'no');
     click('Apply plan'); await flush();
+    assert(!stored.days['2026-12-22'].habits && host.querySelector('[name=morningCaffeine]:checked').value==='no', 'saving the action saved or lost a check-in draft');
     assert(stored.days['2026-12-22']?.plan, 'apply did not save the plan');
+    assert(!host.querySelector('[name=plan]') && host.querySelector('.plan-title').textContent===stored.days[date].plan, 'chosen action did not take priority');
     click('Mark done'); await flush();
+    click('Change plan');
     click('Apply plan'); await flush();
     assert(stored.days['2026-12-22'].done===true, 'reapplying identical plan reset completion');
     document.querySelector('#result').textContent='PASS synthetic daily journey';

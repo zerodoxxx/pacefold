@@ -1,154 +1,28 @@
-/* Shared journal layout. Feature styles retain ownership of their states. */
+/* Shared defaults remain subordinate to feature-specific states. */
 html { scrollbar-gutter: stable; }
-.sidebar { overflow-y: auto; }
-main {
-  max-width: 68rem;
-  padding-inline: clamp(24px, 4vw, 64px);
-}
-main#content:focus { outline: none; }
-main#content:focus-visible { box-shadow: inset 0 2px #8179ee; }
-.content-header:has(> #section-name:only-child) {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-#feature {
-  width: 100%;
-  max-width: none;
-  min-width: 0;
-  margin: 0;
-  padding: 44px 0 48px;
-  color: #171822;
-  /* Let the shell's paper and keyboard focus rule show through. */
-  background: transparent;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  line-height: 1.5;
-  font-variant-numeric: tabular-nums;
-}
-#feature .trends-content {
-  width: 100%;
-  margin: 0;
-  padding: 0;
-}
+:where(#feature) { width: 100%; max-width: none; margin: 0; color: var(--pf-ink); background: transparent; line-height: 1.5; text-align: left; }
+:where(#feature) :where(h1, h2, h3, p, label, li, dt, dd) { overflow-wrap: anywhere; }
+:where(#feature) :where(input, select, textarea, button) { font-family: inherit; max-width: 100%; }
+:where(#feature) :where(input:not([type=checkbox], [type=radio], [type=file], [type=range]), select, textarea) { min-width: 0; min-height: 44px; }
+:where(#feature) :where(input[type=checkbox], input[type=radio]) { accent-color: var(--pf-accent); }
+:where(#feature) :where(button) { min-height: 44px; }
+:where(#feature) :where(button:disabled) { cursor: default; }
+:where(#feature) :where(pre) { max-width: 100%; overflow-x: auto; }
+:where(#feature) :where(a) { color: var(--pf-accent-ink); }
+:where(#feature) :where(button, input, select, textarea, summary, a):focus-visible { outline: 3px solid var(--pf-focus); outline-offset: 2px; }
+
+/* Align feature gutters and page title scale across all nine areas. */
+#feature.pf-coach,
+#feature.pf-nutrition { padding-top: 0; padding-inline: 0; }
 #feature h1 {
-  max-width: none;
-  font-size: clamp(2.15rem, 3.2vw, 2.65rem);
-  line-height: 1.1;
-  letter-spacing: -.04em;
-  font-weight: 660;
-  overflow-wrap: anywhere;
-}
-#feature h2 {
-  font-size: 1.3rem;
-  line-height: 1.25;
-  letter-spacing: -.025em;
+  font-size: clamp(1.75rem, 2.8vw, 2.25rem);
   font-weight: 650;
+  line-height: 1.12;
+  letter-spacing: -.03em;
+  color: var(--pf-ink);
+  text-wrap: balance;
 }
-#feature :is(p, label, li) { overflow-wrap: anywhere; }
-#feature :is(input, select, textarea, button) { font-family: inherit; }
-#feature :is(input:not([type=checkbox], [type=radio], [type=file], [type=range]), select, textarea) {
-  min-width: 0;
-  max-width: 100%;
-  min-height: 44px;
-  border: 1px solid #c7c8d2;
-  border-radius: 7px;
-  background: #fff;
-  color: #171822;
-  padding: 9px 11px;
-  font-size: 1rem;
-  font-weight: 400;
-}
-#feature :is(input[type=checkbox], input[type=radio]) { accent-color: #5146dd; }
-#feature button {
-  min-height: 44px;
-  max-width: 100%;
-  border-radius: 7px;
-  font-weight: 600;
-  font-size: .875rem;
-}
-#feature button:is(.secondary, .ins-secondary) {
-  background: #fff;
-  border: 1px solid #c7c8d2;
-  color: #393186;
-  padding: 9px 15px;
-}
-#feature input[type=file]::file-selector-button {
-  min-height: 44px;
-  padding: 9px 15px;
-  border: 1px solid #c7c8d2;
-  border-radius: 7px;
-  background: #fff;
-  color: #171822;
-  font: 600 .875rem -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  cursor: pointer;
-}
-#feature button:not(:disabled):hover { border-color: #5146dd; }
-#feature label { font-size: .875rem; }
-#feature :is(.status, .ins-status):empty { min-height: 0; margin: 0; }
 #feature :is(button, input, select, textarea, summary, a):focus-visible {
-  outline: 3px solid #8179ee;
-  outline-offset: 3px;
-}
-#feature button:disabled { cursor: default; }
-#feature .eyebrow, #feature .trends-kicker {
-  color: #5c6070;
-  font-size: .79rem;
-  letter-spacing: .01em;
-  font-weight: 600;
-}
-#feature.pf-nutrition :is(.overview, .panel) {
-  background: transparent;
-  border: 0;
-  border-top: 1px solid #e4e4ec;
-  border-radius: 0;
-  padding: 22px 0;
-  margin: 0;
-}
-#feature.pf-nutrition .metric strong {
-  font-size: 1.8rem;
-  font-weight: 650;
-}
-#feature.pf-today .today-header {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-}
-#feature.pf-today .heading-row { display: contents; }
-#feature.pf-today .today-date { grid-column: 1; grid-row: 1; }
-#feature.pf-today .heading-row button {
-  grid-column: 2;
-  grid-row: 1;
-  padding: 4px 0 4px 12px;
-  min-height: 44px;
-  border: 0;
-  background: transparent;
-  color: #5146dd;
-}
-#feature.pf-today :is(h1, .briefing) { grid-column: 1 / -1; }
-#feature.pf-today .daily-plan { border-top: 1px solid #dedee8; }
-@media (min-width: 900px) {
-  #feature.pf-today .daily-plan { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
-  #feature.pf-today .daily-plan > * { grid-column: 1 / -1; margin-top: 0; }
-  #feature.pf-today .daily-plan > label { grid-column: auto; }
-}
-@media (max-width: 1100px) {
-  #feature.pf-trends .trends-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (max-width: 720px) {
-  main { padding: 0 18px 48px; }
-  #feature { padding: 24px 0 32px; }
-  #feature h1 { font-size: 2.15rem; }
-}
-@media (max-width: 400px) {
-  #feature.pf-trends .trends-fields { grid-template-columns: minmax(0, 1fr); }
-}
-@media (prefers-reduced-motion: reduce) {
-  #feature *, #feature *::before, #feature *::after {
-    scroll-behavior: auto;
-    animation: none;
-    transition: none;
-  }
+  outline: 3px solid var(--pf-focus);
+  outline-offset: 2px;
 }

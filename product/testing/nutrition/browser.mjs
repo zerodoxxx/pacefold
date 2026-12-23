@@ -13,8 +13,8 @@ try {
 import {mount} from './nutrition/index.js';
 const host = document.querySelector('.pf-nutrition');
 const result = document.querySelector('#result');
-let journal = {}, reject = false, hold = null, release = null;
-const ctx = {today:()=> '2026-12-21', history:{apple:{mass:[]}}, get:()=>structuredClone(journal), save:async(id,next)=>{ if(id!=='nutrition') throw Error('wrong module'); if(hold) await hold; if(reject) throw Error('fictional failure'); journal=structuredClone(next); }};
+let journal = {}, reject = false, hold = null, release = null, saveCalls = 0;
+const ctx = {today:()=> '2026-12-21', history:{apple:{mass:[]}}, get:()=>structuredClone(journal), save:async(id,next)=>{ saveCalls++; if(id!=='nutrition') throw Error('wrong module'); if(hold) await hold; if(reject) throw Error('fictional failure'); journal=structuredClone(next); }};
 const assert = (condition, message) => {if(!condition) throw Error(message)};
 const input = label => {const l=[...host.querySelectorAll('label')].find(x=>x.querySelector('span')?.textContent===label); assert(l,'missing input '+label); return l.querySelector('input')};
 const button = (label, container=host) => {const b=[...container.querySelectorAll('button')].find(x=>x.textContent===label); assert(b,'missing button '+label); return b};
@@ -27,6 +27,16 @@ const food = async(name,quantity='1') => {set('Food name',name); set('Portion un
 try {
   let cleanup=mount(host,ctx);
   assert(host.textContent.includes('Not enough reliable information'),'empty estimate');
+  set('Weight (kg)','71'); set('Energy goal (kcal)','2300'); set('Food name','Draft oats');
+  cleanup(); cleanup=mount(host,ctx);
+  assert(input('Weight (kg)').value==='71' && input('Energy goal (kcal)').value==='2300' && input('Food name').value==='Draft oats','unsaved drafts lost on navigation');
+  click('Yesterday');
+  assert(input('Date').value==='2026-12-20' && input('Weight (kg)').value==='', 'draft leaked to another date');
+  click('Today');
+  assert(input('Weight (kg)').value==='71' && input('Energy goal (kcal)').value==='2300' && input('Food name').value==='Draft oats', 'draft lost after date changes');
+  click('Cancel'); set('Weight (kg)',''); set('Energy goal (kcal)','');
+
+
   await submit('Mark day complete'); assert(Object.keys(journal).length===0,'empty day completed');
   await day('2026-12-22'); assert(input('Date').value==='2026-12-21','future date accepted');
   await food('Quarter portion', '0.25');
@@ -37,6 +47,10 @@ try {
   assert(!host.querySelector('img'),'food name injected HTML');
   click('Save favourite'); await tick();
   await day('2026-12-21'); await food('Oats');
+  set('Food and portion','1 cup Oats'); await submit('Preview food');
+  set('Oats (cup)','2'); cleanup(); cleanup=mount(host,ctx);
+  assert(input('Oats (cup)').value==='2', 'quick preview draft lost on navigation');
+  click('Cancel preview');
   await submit('Add favourite'); assert(journal.days['2026-12-21'].foods.length===2,'favourite not added');
   button('Remove',[...host.querySelectorAll('.food-item')].at(-1)).click(); await tick();
   await submit('Repeat yesterday'); await submit('Repeat yesterday');
@@ -53,6 +67,24 @@ try {
   set('Energy goal (kcal)','2200'); set('Protein goal (g)','110'); await submit('Save goals');
   cleanup(); cleanup=mount(host,ctx);
   assert(input('Weight (kg)').value==='70' && input('Protein goal (g)').value==='110','goals and weight reload');
+  const callsBeforeReturn = saveCalls;
+  set('Weight (kg)','75'); hold=new Promise(r=>release=r); click('Save weight');
+  cleanup(); cleanup=mount(host,ctx);
+  assert(host.textContent.includes('Saving'), 'return during save should wait for fresh data');
+  release(); hold=null; await tick();
+  assert(input('Weight (kg)').value==='75','saved weight missing after returning');
+  set('Energy goal (kcal)','2400'); await submit('Save goals');
+  assert(journal.days['2026-12-21'].kg===75 && journal.goals.kcal===2400,'pending save lost after remount and subsequent save');
+  assert(saveCalls===callsBeforeReturn+2,'remount caused an extra save');
+  set('Weight (kg)','76'); reject=true; hold=new Promise(r=>release=r); click('Save weight');
+  cleanup(); cleanup=mount(host,ctx); release(); hold=null; await tick();
+  assert(input('Weight (kg)').value==='76' && host.textContent.includes('Could not save'), 'failed pending save lost draft or error');
+  reject=false; await submit('Save weight');
+  set('Weight (kg)','77'); hold=new Promise(r=>release=r); click('Save weight');
+  cleanup(); cleanup=mount(host,ctx); cleanup(); host.textContent='Another section';
+  release(); hold=null; await tick();
+  assert(host.textContent==='Another section', 'settled save replaced another section');
+  cleanup=mount(host,ctx); assert(input('Weight (kg)').value==='77', 'saved entry missing after leaving during wait');
   reject=true; await food('Failed'); assert(journal.days['2026-12-21'].foods.length===1,'failed save changed journal');
   assert(host.textContent.includes('Could not save'),'failed save missing message');
   assert(input('Food name').value==='Failed','failed save lost draft');
@@ -72,7 +104,7 @@ try {
   cleanup(); cleanup=mount(host,ctx);
   assert(host.textContent.includes('-0.30 kg/week') && host.textContent.includes('-150 kcal/day'),'changing-weight observations missing');
   assert(!host.textContent.includes('Illustrative range'),'changing weight should withhold maintenance estimate');
-  assert(host.scrollWidth<=host.clientWidth,'changing-weight view overflows 360px');
+  for (const width of [320,360,390]) { host.style.width=width+'px'; assert(host.scrollWidth<=host.clientWidth,'changing-weight view overflows '+width+'px'); }
   result.textContent='PASS browser food, repeat, undo, reload, goals, weight, failure and pending';
 } catch (error) {result.textContent='FAIL '+error.stack}
 </script>`);

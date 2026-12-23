@@ -58,31 +58,35 @@ function element(tag, text, className) {
 }
 function ageLabel(age) { return age === 0 ? 'today' : age === 1 ? '1 day ago' : `${age} days ago`; }
 function duration(minutes) { const rounded = Math.round(minutes); return `${Math.floor(rounded / 60)}h ${rounded % 60}m`; }
-function reading(container, title, value, detail, note) {
+function reading(container, title, value, date, detail) {
   const row = element('div', undefined, 'reading');
-  row.append(element('h3', title), element('strong', value), element('p', detail));
-  if (note) row.append(element('small', note));
+  row.append(element('h3', title), element('strong', value));
+  if (date) row.append(element('p', date));
+  if (detail) row.append(element('small', detail));
   container.append(row);
 }
 export function renderEvidence(ctx) {
-  const r = readings(ctx), section = element('section', undefined, 'evidence');
-  section.append(element('h2','Your recent evidence'));
-  for (const [name, item, unit] of [['Sleep',r.sleep,'sleep'],['Steps',r.steps,'steps']]) {
-    if (!item) { reading(section,name,'No reading','No export data available.'); continue; }
-    const format = unit === 'sleep' ? duration : value => value.toLocaleString();
-    const baseline = item.median === null ? 'No earlier readings in the prior 28 days (0 of 28 days).' : `Prior 28-day median ${format(item.median)} from ${item.days} of 28 days.`;
+  const r = readings(ctx), section = element('section', undefined, 'evidence briefing');
+  section.append(element('h2','Latest readings'));
+  if (!r.sleep && !r.steps && !r.sessions.length && !r.mass.length && !r.phone.length) {
+    section.append(element('p', 'No sleep, step, training or weight readings yet. Open Imported history to check your sources.'));
+    return section;
+  }
+  for (const [name, item, format] of [['Sleep',r.sleep,duration],['Steps',r.steps,value => value.toLocaleString()]]) {
+    if (!item) { reading(section,name,'No reading'); continue; }
+    const baseline = item.median === null ? 'No earlier readings in the prior 28 days.' :
+      `28-day median ${format(item.median)} from ${item.days} of 28 days.`;
     const source = item.source ? `Source ${item.source}. ` : '';
-    const note = unit === 'sleep' ? 'Sleep days end at 18:00 and include merged intervals.' : 'One source only. Device coverage can vary.';
-    reading(section,name,format(item.value),`${item.date} (${ageLabel(item.age)}). ${source}${baseline}`,note);
+    reading(section,name,format(item.value),`${item.date} (${ageLabel(item.age)})`,source + baseline);
   }
   const sessions = r.recentSessions;
-  const sessionText = sessions.length ? `${sessions.length} ${sessions.length === 1 ? 'session' : 'sessions'} in the last 7 days` : 'No recent sessions recorded';
-  const sessionDetails = sessions.length ? sessions.map(x => x.date).join(', ') : r.sessions.length ? `Latest recorded session ${r.sessions[0].date}.` : 'No Strong sessions available.';
-  reading(section,'Exercise',sessionText,sessionDetails,'Sessions are counted once, not by set.');
+  reading(section, 'Training', sessions.length ? `${sessions.length} workouts in 7 days` : 'No recent sessions',
+    sessions.length ? sessions.map(x => x.date).join(', ') : r.sessions.length ? `Last session ${r.sessions[0].date}` : '');
   const weights = r.mass.slice(0,5);
-  reading(section,'Weight',weights.length ? `${weights[0].value} ${weights[0].unit}` : 'No reading',weights.length ? weights.map(x => `${x.date}: ${x.value} ${x.unit}`).join(' · ') : 'No weight measurements available.','Measurements are dated and gaps remain unknown.');
+  reading(section,'Weight',weights.length ? `${weights[0].value} ${weights[0].unit}` : 'No reading',
+    weights[0]?.date, weights.slice(1).map(x => `${x.date}: ${x.value} ${x.unit}`).join(' · '));
   const phone = element('div', undefined, 'reading');
-  phone.append(element('h3','Recent iPhone data'));
+  phone.append(element('h3','iPhone'));
   if (!r.phone.length) phone.append(element('p','No iPhone observations in the last 7 days.'));
   else for (const entry of r.phone) {
     const parts = [];
@@ -91,7 +95,10 @@ export function renderEvidence(ctx) {
     if ('workouts' in entry) parts.push(`workouts ${entry.workouts}`);
     phone.append(element('p',`${entry.date}: ${parts.join(', ')}`));
   }
-  phone.append(element('small','iPhone data is shown separately from export data.'));
-  section.append(phone);
+  if (r.phone.length) phone.append(element('small','iPhone data is shown separately from export data.'));
+  const notes = element('details', undefined, 'method');
+  notes.append(element('summary', 'How readings are counted'), element('p',
+    'Sleep days end at 18:00 and include merged intervals. Steps use one source. Medians exclude the latest day. Strong sessions count once, regardless of sets. Missing measurements remain unknown.'));
+  section.append(phone, notes);
   return section;
 }

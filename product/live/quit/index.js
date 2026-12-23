@@ -2,6 +2,7 @@ import {readQuit, localInput, parseLocal, validDay, updateEvent, analyze, interv
 export {summarize} from './model.js';
 
 const titles = {craving: 'Craving', resisted: 'Resisted', smoked: 'Smoked'};
+const displayDay = day => new Date(`${day}T12:00:00Z`).toLocaleDateString(undefined, {dateStyle: 'medium', timeZone: 'UTC'});
 const el = (tag, text, className) => {
   const node = document.createElement(tag);
   if (text !== undefined) node.textContent = text;
@@ -54,6 +55,8 @@ export function mount(host, ctx) {
     if (busy) return;
     busy = true;
     host.setAttribute('aria-busy', 'true');
+    host.querySelectorAll('.quick-buttons button').forEach(button => { button.disabled = true; });
+    say('Saving…');
     try {
       const current = ctx.get('quit');
       const data = current && typeof current === 'object' && !Array.isArray(current) ? current : {};
@@ -63,17 +66,26 @@ export function mount(host, ctx) {
       notice = success;
       if (afterSave) afterSave();
       render();
-      if (focus) host.querySelector(focus)?.focus();
+      if (typeof focus === 'function') focus();
+      else if (focus) host.querySelector(focus)?.focus();
     } catch {
       if (!disposed) say('Could not save. Your previous entries are unchanged. Please try again.');
     } finally {
       busy = false;
-      if (!disposed) host.removeAttribute('aria-busy');
+      if (!disposed) {
+        host.removeAttribute('aria-busy');
+        host.querySelectorAll('.quick-buttons button').forEach(button => { button.disabled = false; });
+      }
     }
   }
   function log(kind) {
     const event = {id: crypto.randomUUID(), at: new Date().toISOString(), kind, count: 1};
-    save(data => { data.events = [...(Array.isArray(data.events) ? data.events : []), event]; }, `${titles[kind]} logged. You can edit or undo it below.`, '[data-history]');
+    save(data => { data.events = [...(Array.isArray(data.events) ? data.events : []), event]; }, `${titles[kind]} logged. You can edit or undo it below.`, () => {
+      const row = [...host.querySelectorAll('[data-event-id]')].find(item => item.dataset.eventId === event.id);
+      const earlier = row?.closest('details');
+      if (earlier) earlier.open = true;
+      row?.focus();
+    });
   }
   function undoEvent(id) {
     save(data => { data.events = (Array.isArray(data.events) ? data.events : []).filter(event => event?.id !== id); }, 'Entry undone. A matching phone entry may still appear.', '[data-history]');
@@ -135,9 +147,9 @@ export function mount(host, ctx) {
   }
   function patterns(events) {
     const container = section('What you have recorded', 'Each entry counts once, regardless of quantity. These observations cannot show what caused an outcome.');
-    if (!events.length) { container.append(el('p', 'No entries yet. You can take a quiet pause whenever you want.', 'empty')); return container; }
+    if (!events.length) return container;
     const data = analyze(events, ctx.today());
-    const coverage = `${events.length} ${events.length === 1 ? 'entry' : 'entries'} across ${data.days} ${data.days === 1 ? 'date' : 'dates'} · ${data.first} to ${data.last}`;
+    const coverage = `${events.length} ${events.length === 1 ? 'entry' : 'entries'} across ${data.days} ${data.days === 1 ? 'date' : 'dates'} · ${displayDay(data.first)} to ${displayDay(data.last)}`;
     container.append(el('p', coverage, 'muted'));
     if (data.sparse) container.append(el('p', 'A few recorded dates so far. Patterns may change as you add more.', 'muted small'));
     if (data.stale) container.append(el('p', 'The latest entry is over 30 days old, so it may not reflect today.', 'muted small'));
@@ -209,14 +221,35 @@ export function mount(host, ctx) {
     header.append(el('h1', 'Quit'), el('p', 'Log a moment and add context whenever you like.', 'lead'));
     host.append(header);
     const status = el('p', notice, 'status'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite'); host.append(status);
+    const dailyWorkspace = el('div', undefined, 'daily-workspace');
+    host.append(dailyWorkspace);
     const quick = section('Log a moment', 'Each tap saves a separate entry. You can add details or undo it afterwards.');
+    quick.classList.add('quick');
     const quickButtons = el('div', undefined, 'quick-buttons');
     for (const kind of ['craving', 'resisted', 'smoked']) quickButtons.append(button(titles[kind], () => log(kind), kind === 'craving' ? 'primary' : 'secondary'));
     quick.append(quickButtons);
     const daily = el('p', undefined, 'muted daily');
     daily.textContent = `Today · Cravings ${summary?.todayCravings ?? '—'} · Resisted ${summary?.todayResisted ?? '—'} · Smoked ${summary?.todaySmoked ?? '—'}`;
-    quick.append(daily); host.append(quick);
+    quick.append(daily);
+    const today = ctx.today();
+    const weekStart = new Date(Date.parse(`${today}T00:00:00Z`) - 6 * 86400000).toISOString().slice(0, 10);
+    const weekEvents = events.filter(event => event.day >= weekStart && event.day <= today);
+    const weekCheckIns = checkIns.filter(day => day >= weekStart && day <= today);
+    const weekDays = new Set([...weekEvents.map(event => event.day), ...weekCheckIns]);
+    const weekly = el('p', undefined, 'muted weekly'); weekly.dataset.weekSummary = '';
+    const counts = ['craving', 'resisted', 'smoked'].map(kind => {
+      const count = weekEvents.filter(event => event.kind === kind).reduce((total, event) => total + event.count, 0);
+      const label = kind === 'craving' ? `craving${count === 1 ? '' : 's'}` : kind === 'resisted' ? 'resisted' : 'smoked';
+      return count ? `${count} ${label}` : '';
+    }).filter(Boolean);
+    const smokeFree = confirmed.filter(day => day >= weekStart && day <= today).length;
+    if (smokeFree) counts.push(`${smokeFree} smoke-free check-in${smokeFree === 1 ? '' : 's'}`);
+    weekly.textContent = weekDays.size
+      ? `Last 7 days · ${weekDays.size} of 7 days recorded${counts.length ? ` · ${counts.join(' · ')}` : ''}. Unrecorded days are unknown.`
+      : 'No moments or check-ins recorded in the last 7 days. Unrecorded days are unknown.';
+    quick.append(weekly); dailyWorkspace.append(quick);
     const support = section('Take a pause', 'Choose a small action that feels useful right now.');
+    support.classList.add('support');
     const timerRow = el('div', undefined, 'timer-row');
     const display = el('strong', '', 'timer'); display.dataset.timer = ''; display.setAttribute('aria-label', 'Time remaining');
     timerRow.append(display, button(timer ? 'Stop timer' : 'Start timer', () => {
@@ -231,7 +264,7 @@ export function mount(host, ctx) {
       const b = button(value, () => { choice = code; choices.querySelectorAll('button').forEach(control => control.setAttribute('aria-pressed', String(control === b))); }, 'choice'); b.setAttribute('aria-pressed', String(choice === code)); choices.append(b);
     }
     const followArea = el('div', undefined, 'follow-up'); followArea.dataset.followUp = '';
-    support.append(choices, followArea); host.append(support); showFollowUp();
+    support.append(choices, followArea); dailyWorkspace.append(support); showFollowUp();
     host.append(patterns(events));
     const goal = section('Your goal', 'A date is optional and can be changed at any time.');
     const goalForm = el('form', undefined, 'inline-form');
@@ -250,7 +283,7 @@ export function mount(host, ctx) {
     if (checkIns.length) {
       const list = el('ul', undefined, 'check-list');
       for (const day of [...checkIns].reverse()) {
-        const row = el('li'); row.append(el('span', `${day} · ${confirmed.includes(day) ? 'Smoke-free check-in' : 'Check-in and smoking recorded'}`));
+        const row = el('li'); row.append(el('span', `${displayDay(day)} · ${confirmed.includes(day) ? 'Smoke-free check-in' : 'Check-in and smoking recorded'}`));
         const undo = button('Undo check-in', () => save(data => { data.smokeFreeDates = (Array.isArray(data.smokeFreeDates) ? data.smokeFreeDates : []).filter(item => item !== day); }, 'Check-in undone.'), 'text-button'); undo.setAttribute('aria-label', `Undo check-in for ${day}`); row.append(undo); list.append(row);
       }
       check.append(list);
@@ -260,14 +293,14 @@ export function mount(host, ctx) {
     history.dataset.history = ''; history.tabIndex = -1;
     if (future) history.append(el('p', `${future} future ${future === 1 ? 'entry is' : 'entries are'} excluded until ${future === 1 ? 'its date' : 'their dates'}.`, 'warning'));
     if (invalid) history.append(el('p', `${invalid} ${invalid === 1 ? 'entry could' : 'entries could'} not be shown because the data is invalid.`, 'warning'));
-    if (!events.length) history.append(el('p', 'No recorded moments yet.', 'empty'));
+    if (!events.length) history.append(el('p', 'No recorded moments yet. Use a button above whenever you want to log one.', 'empty'));
     else {
       const list = el('ol', undefined, 'history-list');
       const earlier = el('details');
       const olderList = el('ol', undefined, 'history-list');
       earlier.append(el('summary', `Earlier entries (${events.length - 3})`), olderList);
       for (const event of events) {
-        const row = el('li', undefined, 'history-item'); row.dataset.eventId = event.id;
+        const row = el('li', undefined, 'history-item'); row.dataset.eventId = event.id; row.tabIndex = -1;
         const top = el('div', undefined, 'history-top');
         top.append(el('strong', titles[event.kind]), el('span', event.local ? 'On this Mac' : 'From phone', 'source'));
         const metadata = [new Date(event.at).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'}), `Count ${event.count}`];
@@ -284,8 +317,8 @@ export function mount(host, ctx) {
           if (editing === event.id) row.append(editForm(event, followUpEditing && followUp?.id === event.id ? (followUp.choice || 'timer') : ''));
           else {
             const actions = el('div', undefined, 'actions');
-            const edit = button('Edit', () => { editing = event.id; followUpEditing = false; render(); host.querySelector('.edit-form input')?.focus(); }, 'text-button'); edit.setAttribute('aria-label', `Edit ${titles[event.kind]} from ${event.day}`);
-            const undo = button('Undo', () => undoEvent(event.id), 'text-button'); undo.setAttribute('aria-label', `Undo ${titles[event.kind]} from ${event.day}`);
+            const edit = button('Edit', () => { editing = event.id; followUpEditing = false; render(); host.querySelector('.edit-form input')?.focus(); }, 'text-button'); edit.setAttribute('aria-label', `Edit ${titles[event.kind]} from ${metadata[0]}`);
+            const undo = button('Undo', () => undoEvent(event.id), 'text-button'); undo.setAttribute('aria-label', `Undo ${titles[event.kind]} from ${metadata[0]}`);
             actions.append(edit, undo); row.append(actions);
           }
         }
@@ -298,7 +331,7 @@ export function mount(host, ctx) {
       history.append(list);
       if (olderList.childElementCount) history.append(earlier);
     }
-    quick.after(history); updateTimer();
+    dailyWorkspace.append(history); updateTimer();
   }
   render();
   return () => { disposed = true; if (timer) clearInterval(timer); host.replaceChildren(); };

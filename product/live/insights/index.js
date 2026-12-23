@@ -1,4 +1,4 @@
-import {prepareContext, analyze, compareExperiment} from './analysis.js';
+import {prepareContext, analyze, compareExperiment, shift} from './analysis.js';
 export {summarize} from './analysis.js';
 
 const el = (tag, text, cls) => {
@@ -56,26 +56,42 @@ export function mount(host, ctx) {
 
   host.replaceChildren();
   const heading = el('div', null, 'ins-heading');
-  heading.append(el('h1', 'Insights'), el('p', 'Explore your recorded patterns and choose something to try.'));
+  heading.append(el('h1', 'Insights'));
   host.append(heading);
-  const controls = section('Choose a view', 'Dates include both endpoints. The view starts with your recorded history through yesterday.');
+  const controls = section('Time period');
+  controls.firstChild.remove();
+  controls.classList.add('ins-periods');
+  const presets = el('div', null, 'ins-presets');
+  controls.append(presets);
+  const rangeSummary = el('p', '', 'ins-note');
+  controls.append(rangeSummary);
+  const adjustments = el('details', null, 'ins-adjustments');
+  adjustments.append(el('summary', 'Change dates or sources'));
+  controls.append(adjustments);
   const controlsGrid = el('div', null, 'ins-controls'); controls.append(controlsGrid);
+  adjustments.append(controlsGrid);
   const from = dateField(controlsGrid, 'From', data.from);
   const to = dateField(controlsGrid, 'To', data.to);
   const source = select(controlsGrid, 'Step source', data.sources.length ? data.sources.map(x => [x, x]) : [['', 'No step source']]);
   const sleepSource = select(controlsGrid, 'Sleep source', data.sleepSources.length ? data.sleepSources.map(x => [x, x]) : [['', 'No sleep source']]);
-  const reset = button('Reset view', 'ins-secondary'); controls.append(reset);
+  const reset = button('Reset view', 'ins-secondary'); adjustments.append(reset);
   const notice = el('p', '', 'ins-status'); notice.setAttribute('role', 'status'); controls.append(notice);
 
-  const discovery = section('Explore recorded patterns', 'Compare recorded days to look for ideas to explore.');
-  const discoveryControls = el('div', null, 'ins-controls'); discovery.append(discoveryControls);
+  const discovery = section('A pattern to explore');
+  const discoveryControls = el('details', null, 'ins-comparison-options');
+  discoveryControls.append(el('summary', 'Choose another pattern'));
   const comparison = select(discoveryControls, 'Comparison', []);
   const discoveryResult = el('div'); discoveryResult.setAttribute('aria-live', 'polite'); discovery.append(discoveryResult);
+  discovery.append(discoveryControls);
   const todayButton = button('Open Today', 'ins-secondary');
   todayButton.addEventListener('click', () => ctx.go('today')); discovery.append(todayButton);
+  const experimentButton = button('Explore an experiment', 'ins-secondary');
+  discovery.append(experimentButton);
   let selection = '';
 
   const overview = section('Your recorded days');
+  host.insertBefore(overview, discovery);
+  overview.classList.add('ins-overview');
   const routine = section('Training and movement');
   const sleep = section('Sleep and the following day');
   const consistency = section('Training consistency');
@@ -87,9 +103,21 @@ export function mount(host, ctx) {
   const liftResult = el('div'); lift.append(liftResult);
   const model = section('Next-day steps');
   const experiment = section('A personal experiment', 'Choose one small routine and a date window. Compare your recorded steps with the equally long window before it.');
+  const trainingLink = button('Explore training progress', 'ins-secondary');
+  trainingLink.addEventListener('click', () => ctx.go('training'));
+  consistency.append(trainingLink);
+  const advanced = el('details', null, 'ins-more');
+  advanced.append(el('summary', 'Explore more comparisons'));
+  host.insertBefore(advanced, routine);
+  for (const item of [routine, sleep, lift, model]) advanced.append(item);
+  const experimentDetails = el('details', null, 'ins-more');
+  experimentDetails.append(el('summary', 'Try a personal experiment'));
+  host.insertBefore(experimentDetails, experiment);
+  experimentDetails.append(experiment);
   const expForm = el('form', null, 'ins-experiment'); experiment.append(expForm);
   const expFields = el('div', null, 'ins-controls'); expForm.append(expFields);
   const habit = select(expFields, 'Habit to try', habits);
+  experimentButton.addEventListener('click', () => { experimentDetails.open = true; habit.focus(); habit.scrollIntoView({block:'center', behavior:'auto'}); });
   const expFrom = dateField(expFields, 'Experiment start', saved?.from);
   const expTo = dateField(expFields, 'Experiment end', saved?.to);
   if (habits.some(([value]) => value === saved?.habit)) habit.value = saved.habit;
@@ -135,54 +163,94 @@ export function mount(host, ctx) {
     mood:['Good mood', 'Okay or Low mood'], plan:['Plan marked done', 'Plan not marked done'],
     smoking:['Smoking recorded', 'Confirmed smoke-free'], training:['Logged Strong session', 'No logged Strong session on a recorded step day']
   };
+  const duration = value => {
+    const hours = Math.floor(value / 60), minutes = value - hours * 60;
+    return hours ? `${hours}h ${number(minutes)}m` : `${number(minutes)}m`;
+  };
+  const displayDate = value => new Date(`${value}T12:00:00Z`).toLocaleDateString(undefined, {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
+  const groupContext = (item, split) => ({
+    morningCaffeine:['after days with morning caffeine recorded', 'after days marked no morning caffeine'],
+    eveningWalk:['after days with an evening walk recorded', 'after days marked no evening walk'],
+    lateMeal:['after days with a late meal recorded', 'after days marked no late meal'],
+    mood:['after days with good mood recorded', 'after days with okay or low mood recorded'],
+    plan:['after days with a plan marked done', 'after days with a plan not marked done'],
+    smoking:['after days with smoking recorded', 'after days confirmed smoke-free'],
+    training:['after days with a logged Strong session', 'after recorded step days without a logged Strong session'],
+    steps:[`after days with at least ${split}`, `after days with less than ${split}`],
+    sleep:[`on days with at least ${split} of sleep`, `on days with less than ${split} of sleep`]
+  })[item.factor];
   function renderDiscovery(discovered, invalid = false) {
     const choices = discovered?.comparisons || [];
     const previous = selection;
     comparison.replaceChildren();
     for (const item of choices) {
       const key = `${item.factor}|${item.outcome}`;
-      const option = el('option', `${factorNames[item.factor]} and ${item.factor === 'sleep' ? 'same-day' : 'next-day'} ${outcomeNames[item.outcome]} · ${item.first.n} + ${item.second.n} days${item.difference === null ? ' · too few' : ''}`);
+      const option = el('option', `${factorNames[item.factor]} & ${outcomeNames[item.outcome]}${item.difference === null ? ' (too few days)' : ''}`);
       option.value = key; comparison.append(option);
     }
     if (choices.some(item => `${item.factor}|${item.outcome}` === previous)) comparison.value = previous;
     if (choices.length) selection = comparison.value;
-    discoveryControls.hidden = !choices.length;
+    discoveryControls.hidden = choices.length < 2;
     resetNode(discoveryResult);
     if (!choices.length) {
-      if (!invalid) discoveryResult.append(el('p', 'Add an optional check-in in Today to start exploring.'));
+      discoveryResult.append(el('p', invalid ? 'Choose valid dates ending no later than yesterday.' : 'More recorded days are needed to find a pattern.'));
+      experimentButton.hidden = true;
       return;
     }
-    discoveryResult.append(el('p', `${discovered.energyDays} days have energy check-ins. ${discovered.supportedPatterns} comparisons have a difference with at least five pairs per group. Differences appear first, ordered by the smaller group count, then total pairs.`, 'ins-note'));
+    experimentButton.hidden = false;
     const item = choices.find(row => `${row.factor}|${row.outcome}` === selection);
     if (!item) return;
     const unit = item.outcome === 'energy' ? 'percentage points' : item.outcome === 'sleep' ? 'minutes' : 'steps';
-    const splitUnit = item.factor === 'sleep' ? 'minutes' : 'steps';
-    const split = item.threshold === null ? 'the paired median' : `${number(item.threshold)} ${splitUnit}`;
-    const labels = groupNames[item.factor] || [`At or above ${split}`, `Below ${split}`];
-    if (item.from && item.to) discoveryResult.append(el('p', `Matched outcome dates ${item.from} to ${item.to}.`, 'ins-note'));
-    if (item.factor === 'steps' || item.factor === 'sleep') discoveryResult.append(el('p', `Groups use the median of paired ${item.factor} values.`, 'ins-note'));
-    discoveryResult.append(el('p', item.factor === 'sleep' ? 'Recorded sleep and energy are matched on the same date.' : `Compare ${factorNames[item.factor].toLowerCase()} with ${outcomeNames[item.outcome]} recorded on the next calendar day.`, 'ins-note'));
+    const split = item.threshold === null ? 'the paired median' : item.factor === 'sleep' ? duration(item.threshold) : `${number(item.threshold)} steps`;
+    const labels = groupNames[item.factor] || [`At least ${split}${item.factor === 'sleep' ? ' sleep' : ''}`, `Less than ${split}${item.factor === 'sleep' ? ' sleep' : ''}`];
+    const context = groupContext(item, split);
+    const panel = el('div', null, 'ins-finding'); discoveryResult.append(panel);
+    panel.append(el('h3', `${factorNames[item.factor]} and ${item.factor === 'sleep' ? 'same-day' : 'next-day'} ${outcomeNames[item.outcome]}`, 'ins-finding-title'));
     if (item.difference === null) {
-      discoveryResult.append(el('p', `${labels[0]} · ${item.first.n} paired days. ${labels[1]} · ${item.second.n} paired days.`));
-      discoveryResult.append(el('p', 'At least five paired days in each group are needed to show a comparison.'));
+      panel.append(el('p', `${labels[0]} · ${item.first.n} paired days. ${labels[1]} · ${item.second.n} paired days.`));
+      panel.append(el('p', 'At least five paired days in each group are needed to show a comparison.'));
     }
     else {
+      const formatValue = value => item.outcome === 'energy' ? `${number(value)}% High` : item.outcome === 'sleep' ? duration(value) : `${number(value)} steps`;
+      const summary = item.outcome === 'energy'
+        ? `High energy was reported in ${item.first.high} of ${item.first.n} check-ins ${context[0]}, compared with ${item.second.high} of ${item.second.n} ${context[1]}.`
+        : `Median next-day ${item.outcome} was ${formatValue(item.first.value)} ${context[0]}, and ${formatValue(item.second.value)} ${context[1]}.`;
+      panel.append(el('p', summary, 'ins-finding-summary'));
       const groups = el('div', null, 'ins-discovery-groups');
+      const scale = Math.max(item.first.value, item.second.value, 1);
       for (const [label, group] of [[labels[0], item.first], [labels[1], item.second]]) {
-        const value = item.outcome === 'energy' ? `${number(group.value)}% High · Low ${group.low}, Steady ${group.steady}, High ${group.high}` : `median ${number(group.value)} ${unit}`;
         const card = el('div', null, 'ins-discovery-group');
-        card.append(el('strong', label), el('p', value), el('p', `${group.n} paired days`, 'ins-note'));
+        const track = el('div', null, 'ins-discovery-track');
+        const bar = el('div', null, 'ins-discovery-bar');
+        track.setAttribute('aria-hidden', 'true');
+        bar.style.width = `${Math.max(0, Math.min(100, group.value / scale * 100))}%`;
+        track.append(bar);
+        card.append(el('strong', label), el('p', formatValue(group.value), 'ins-discovery-value'), el('p', `${group.n} paired days`, 'ins-note'), track);
         groups.append(card);
       }
-      discoveryResult.append(groups);
-      const measure = item.outcome === 'energy' ? 'The share reporting High energy' : `The median ${item.outcome}`;
-      const change = item.difference === 0 ? 'was the same in both groups' : `was ${number(Math.abs(item.difference))} ${unit} ${item.difference > 0 ? 'higher' : 'lower'} for ${labels[0]} than for ${labels[1]}`;
-      discoveryResult.append(el('p', `${measure} ${change}.`));
+      const breakdown = el('details', null, 'ins-finding-details');
+      breakdown.append(el('summary', 'View paired days'), groups);
+      panel.append(breakdown);
+      const delta = Math.abs(item.difference);
+      const amount = item.outcome === 'sleep' ? duration(delta) : `${number(delta)} ${unit}`;
+      const smallUnit = {energy: 'percentage point', sleep: 'minute', steps: 'step'}[item.outcome];
+      const contrast = delta === 0 ? 'The two groups have the same value.'
+        : delta < 0.05 ? `The groups differ by less than 0.1 ${smallUnit}.`
+        : `The first group is ${amount} ${item.difference > 0 ? 'higher' : 'lower'} than the second.`;
+      panel.append(el('p', contrast, 'ins-note'));
     }
-    discoveryResult.append(el('p', 'These observations cannot establish cause. Other routines, recording gaps and chance may explain a difference. Missing answers stay unknown.', 'ins-note'));
-    if (item.factor === 'training') discoveryResult.append(el('p', 'A day without a log may still include training.', 'ins-note'));
-    if (item.factor === 'plan') discoveryResult.append(el('p', 'Not marked done does not establish that a plan was missed.', 'ins-note'));
-    discoveryResult.append(el('p', 'If useful, continue an optional check-in in Today and revisit this comparison after more recorded days.', 'ins-note'));
+    panel.append(el('p', 'This pattern does not establish cause.', 'ins-note'));
+    const details = el('details', null, 'ins-finding-details');
+    details.append(el('summary', 'How this comparison works'));
+    if (item.from && item.to) details.append(el('p', `Matched outcome dates ${displayDate(item.from)} to ${displayDate(item.to)}.`));
+    if (item.factor === 'steps' || item.factor === 'sleep') details.append(el('p', `Groups use the median of paired ${item.factor} values.`));
+    details.append(el('p', item.factor === 'sleep' ? 'Recorded sleep and energy are matched on the same date.' : `Compare ${factorNames[item.factor].toLowerCase()} with ${outcomeNames[item.outcome]} recorded on the next calendar day.`));
+    if (item.difference !== null) details.append(el('p', `Bars start at zero and share a scale up to ${item.outcome === 'energy' ? `${number(Math.max(item.first.value, item.second.value, 1))}% High` : item.outcome === 'sleep' ? duration(Math.max(item.first.value, item.second.value, 1)) : `${number(Math.max(item.first.value, item.second.value, 1))} steps`}.`));
+    if (item.outcome === 'energy' && item.difference !== null) for (const [label, group] of [[labels[0], item.first], [labels[1], item.second]]) details.append(el('p', `${label}: Low ${group.low}, Steady ${group.steady}, High ${group.high}.`));
+    details.append(el('p', 'Comparisons with a difference appear first, ranked by the smaller group count and then total pairs. Missing answers stay unknown.'));
+    if (item.factor === 'training') details.append(el('p', 'A day without a log may still include training.'));
+    if (item.factor === 'plan') details.append(el('p', 'Not marked done does not establish that a plan was missed.'));
+    panel.append(details);
   }
   function render() {
     const hasHistory = Boolean(data.from && data.to);
@@ -196,13 +264,31 @@ export function mount(host, ctx) {
     renderDiscovery(result?.discovery, hasHistory && !result);
     if (!data.from || !data.to) {
       notice.textContent = 'No recorded history is available yet. Import history to explore patterns.';
+      if (!controls.querySelector('[data-open-history]')) {
+        const importButton = button('Add your history', 'ins-secondary');
+        importButton.dataset.openHistory = '';
+        controls.append(importButton);
+      }
+      presets.hidden = true; adjustments.hidden = true; advanced.hidden = true;
       renderExperiment(); return;
     }
-    if (!result) { notice.textContent = 'Choose valid dates in order, ending no later than yesterday.'; renderExperiment(); return; }
+    if (!result) { rangeSummary.textContent = ''; presets.querySelectorAll('button').forEach(preset => preset.setAttribute('aria-pressed', 'false')); notice.textContent = 'Choose valid dates in order, ending no later than yesterday.'; renderExperiment(); return; }
     notice.textContent = '';
-    overview.append(el('p', `${result.stepDays} of ${result.days} calendar days have steps from this source. ${result.sleepDays} days have sleep records. ${result.trainingDays} days have logged training.`, 'ins-lead'));
-    overview.append(el('p', `${result.medianSteps === null ? 'No median steps are available.' : `Median recorded steps ${number(result.medianSteps)}.`} Sources may overlap and recording habits can change. Missing days remain unknown.`, 'ins-note'));
-    overview.append(el('p', result.medianSleepMinutes === null ? 'No median sleep is available for this source.' : `Median recorded sleep ${number(result.medianSleepMinutes)} minutes.`, 'ins-note'));
+    rangeSummary.textContent = `${displayDate(from.value)} – ${displayDate(to.value)} · Steps: ${source.value || 'no source'} · Sleep: ${sleepSource.value || 'no source'}`;
+    for (const preset of presets.querySelectorAll('button[data-days]')) {
+      const days = preset.dataset.days;
+      const selected = days === 'all'
+        ? from.value === data.from && to.value === data.to
+        : from.value === shift(data.yesterday, 1 - Number(days)) && to.value === data.yesterday;
+      preset.setAttribute('aria-pressed', String(selected));
+    }
+    overview.append(el('p', `${result.sessions} recorded workouts on ${result.trainingDays} days · ${number(result.sessions * 7 / result.days)} workouts per week · ${result.sets} recorded sets.`, 'ins-lead'));
+    const coverage = el('details', null, 'ins-coverage');
+    coverage.append(el('summary', 'View recording coverage'),
+      el('p', `${result.stepDays} of ${result.days} days have steps; ${result.sleepDays} have sleep records. A day without a logged workout may still include training.`, 'ins-note'),
+      el('p', `${result.medianSteps === null ? 'No median steps are available.' : `Median recorded steps ${number(result.medianSteps)}.`} Sources may overlap and recording habits can change. Missing days remain unknown.`, 'ins-note'),
+      el('p', result.medianSleepMinutes === null ? 'No median sleep is available for this source.' : `Median recorded sleep ${duration(result.medianSleepMinutes)}.`, 'ins-note'));
+    overview.append(coverage);
     const {trained, other, difference} = result.routine;
     if (difference === null) routine.append(el('p', `Need at least three recorded step days in each group. Logged training ${trained.n} days, other recorded days ${other.n}.`));
     else {
@@ -212,13 +298,14 @@ export function mount(host, ctx) {
     }
     routine.append(el('p', 'A day without a logged session is not necessarily a rest day.', 'ins-note'));
     const s = result.sleep;
-    sleep.append(el('p', s.medianMinutes === null ? 'No sleep records are paired with following-day steps in this range.' : `Sleep is paired with the following day. The median among paired sleep records is ${number(s.medianMinutes)} minutes.`, 'ins-note'));
+    sleep.append(el('p', s.medianMinutes === null ? 'No sleep records are paired with following-day steps in this range.' : `Sleep is paired with the following day. The median among paired sleep records is ${duration(s.medianMinutes)}.`, 'ins-note'));
     if (s.difference === null) sleep.append(el('p', `Need at least three pairs in each group. Below median ${s.lower.n}, at or above median ${s.upper.n}.`));
     else {
       compare(sleep, 'Below median sleep', s.lower, 'At or above median sleep', s.upper, 'steps');
       const idea = s.difference === 0 ? 'Both groups have the same median. Try a short walk on either kind of following day and compare equal periods.' : `The lower median was after ${s.difference < 0 ? 'at-or-above-median' : 'below-median'} sleep. If you like, try a short walk on those following days and compare equal periods.`;
       sleep.append(el('p', `The next-day step median after at-or-above-median sleep is ${signed(s.difference)} steps compared with below-median sleep. Logged training followed ${s.lower.logged} of ${s.lower.n} below-median sleep days and ${s.upper.logged} of ${s.upper.n} at-or-above-median sleep days. ${idea}`));
     }
+    consistency.append(trainingLink);
     sleep.append(el('p', 'Sleep uses windows ending at 18:00 and includes naps. Unusual schedules can cross the cutoff.', 'ins-note'));
     const {early, late} = result;
     if (!early || !late || early.perWeek === null || late.perWeek === null) consistency.append(el('p', 'Two comparable periods need at least seven days and logged sessions on each side.'));
@@ -228,8 +315,11 @@ export function mount(host, ctx) {
       consistency.append(el('p', 'The middle day is excluded when the selected range has an odd number of days.', 'ins-note'));
     }
     if (early?.days && late?.days) liftResult.append(el('p', `Earlier period ${early.from} to ${early.to}. Later period ${late.from} to ${late.to}. The middle day is excluded when the selected range has an odd number of days.`, 'ins-note'));
-    if (result.retention === null) liftResult.append(el('p', 'Choose an exercise and repetitions. Each half needs at least two days with a positive load for that same combination.'));
-    else liftResult.append(el('p', `Best recorded loads were ${number(early.best)} and ${number(late.best)} across ${early.liftDays} and ${late.liftDays} recorded lift days. The later best is ${number(result.retention * 100)}% of the earlier best. Load units are unknown.`));
+    if (result.retention === null) {
+      liftResult.append(el('p', 'Load progress needs matching repetitions on at least two days in each period and consistent known or confirmed units. Review missing units in Training.'));
+      const reviewUnits = button('Review units in Training', 'ins-secondary');
+      reviewUnits.addEventListener('click', () => ctx.go('training')); liftResult.append(reviewUnits);
+    } else liftResult.append(el('p', `Median session loads were ${number(early.median)} and ${number(late.median)} ${result.lift.unit} across ${early.liftDays} and ${late.liftDays} recorded lift days. The later median is ${number(result.retention * 100)}% of the earlier median.`));
     const m = result.model;
     if (!m?.useful) {
       model.append(el('p', `The model needs at least 20 earlier consecutive-day pairs, 10 scored trials, and 10% lower average error than the baseline. ${m?.pairs ?? 0} pairs and ${m?.trials ?? 0} trials are available.`));
@@ -244,10 +334,39 @@ export function mount(host, ctx) {
     renderExperiment();
   }
   updateReps();
+  let automaticSteps = true, automaticSleep = true;
+  function chooseSources() {
+    if (!from.value || !to.value || from.value > to.value || to.value > data.yesterday) return;
+    const within = date => date >= from.value && date <= to.value;
+    if (automaticSteps) {
+      const ranked = data.sources.map(name => [name, [...(data.steps.get(name) || new Map()).keys()].filter(within).length])
+        .sort((a,b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+      source.value = ranked[0]?.[1] ? ranked[0][0] : '';
+    }
+    if (automaticSleep) {
+      const eligible = name => (data.sleepBySource.get(name) || []).some(row => within(row.date));
+      sleepSource.value = (eligible('Apple XML') ? 'Apple XML' : data.sleepSources.find(eligible)) || '';
+    }
+  }
+  source.parentElement.hidden = data.sources.length < 2;
+  sleepSource.parentElement.hidden = data.sleepSources.length < 2;
+  for (const [label, days] of [['28 days', 28], ['90 days', 90], ['All history', null]]) {
+    const preset = button(label, 'ins-secondary');
+    preset.dataset.days = days === null ? 'all' : String(days);
+    preset.addEventListener('click', () => {
+      from.value = days ? shift(data.yesterday, 1 - days) : data.from || '';
+      to.value = days ? data.yesterday : data.to || '';
+      adjustments.open = false; chooseSources(); render();
+    });
+    presets.append(preset);
+  }
   comparison.addEventListener('change', () => { selection = comparison.value; render(); });
-  for (const input of [from, to, source, sleepSource, reps]) input.addEventListener('change', render);
+  for (const input of [from, to]) input.addEventListener('change', () => { chooseSources(); render(); });
+  source.addEventListener('change', () => { automaticSteps = false; render(); });
+  sleepSource.addEventListener('change', () => { automaticSleep = false; render(); });
+  reps.addEventListener('change', render);
   exercise.addEventListener('change', () => { updateReps(); render(); });
-  reset.addEventListener('click', () => { selection = ''; from.value = data.from || ''; to.value = data.to || ''; source.value = data.sources[0] || ''; sleepSource.value = data.sleepSources[0] || ''; exercise.value = exerciseChoices[0] || ''; updateReps(false); render(); });
+  reset.addEventListener('click', () => { selection = ''; from.value = data.from || ''; to.value = data.to || ''; automaticSteps = automaticSleep = true; chooseSources(); exercise.value = exerciseChoices[0] || ''; updateReps(false); adjustments.open = false; render(); });
   expForm.addEventListener('submit', async event => {
     event.preventDefault();
     if (saving) return;
@@ -264,6 +383,7 @@ export function mount(host, ctx) {
       if (alive) expStatus.textContent = 'Could not save. Your entered values are still here and the previous saved experiment is unchanged.';
     } finally { if (alive) { saving = false; save.disabled = false; } }
   });
+  chooseSources();
   render();
   return () => { alive = false; host.replaceChildren(); };
 }

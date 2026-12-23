@@ -35,3 +35,17 @@ test('rejected save keeps original state unchanged', async () => {
   await assert.rejects(saveTrainingEdit(ctx, state, {type:'waist', date:'2026-12-01', value:90}), /conflict/);
   assert.deepEqual(state, initial());
 });
+
+test('bulk confirmation saves eligible lifts once and never overwrites a saved unit', async () => {
+  const state = initial();
+  const ranges = [{from:'2026-10-27',to:'2026-11-23'},{from:'2026-11-24',to:'2026-12-21'}];
+  state.preferences.units = [{exercise:'Bench',unit:'lb',ranges}];
+  const writes = [];
+  const ctx = {save: async (id, value) => writes.push([id, value])};
+  const next = await saveTrainingEdit(ctx, state, {type:'bulkUnits', exercises:['Squat','Bench','Row'], unit:'kg', ranges});
+  assert.equal(writes.length, 1);
+  assert.deepEqual(next.preferences.units, [{exercise:'Bench',unit:'lb',ranges},{exercise:'Squat',unit:'kg',ranges},{exercise:'Row',unit:'kg',ranges}]);
+  assert.equal(state.preferences.units.length, 1);
+  await assert.rejects(saveTrainingEdit({save:async()=>{throw Error('conflict')}}, state, {type:'bulkUnits', exercises:['Squat'],unit:'kg',ranges}), /conflict/);
+  assert.equal(state.preferences.units.length, 1);
+});

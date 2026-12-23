@@ -108,6 +108,18 @@ function sessionSample(records, period) {
   return {value:selected.length ? selected.length * 7 / days(period) : null,
     n:dates.length, last:dates.at(-1) ?? null, sessions:selected.length};
 }
+export function bestSource(data, a, b) {
+  return [...data.sources].sort((x, y) => {
+    const score = source => {
+      const entries = daily(data.steps, 'count', source);
+      const ca = entries.filter(p => inside(p.date, a)).length, cb = entries.filter(p => inside(p.date, b)).length;
+      return [Math.min(ca, cb), ca + cb];
+    };
+    const sx = score(x), sy = score(y);
+    return sy[0] - sx[0] || sy[1] - sx[1] || x.localeCompare(y);
+  })[0] || '';
+}
+
 export function compare(data, selection) {
   const a = selection?.a, b = selection?.b, source = selection?.source;
   if (!a || !b || [a,b].some(p => time(p.from) === null || time(p.to) === null || p.from > p.to || p.to > data.today))

@@ -1,5 +1,6 @@
 """Private loopback service for the Pacefold application."""
 import argparse
+from datetime import date
 import importlib
 import json
 import os
@@ -12,6 +13,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import apple
+import coach_diagnostics
 import strong
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -27,6 +29,7 @@ ASSETS.update({f'/{path}': path for path in (
     'nutrition/templates.js', 'today/priorities.js', 'coach/context.js', 'quit/patterns.js',
 )})
 COACH_LIMIT = 1024 * 1024
+CODEX_LIMIT = 16 * 1024
 SAVE_LIMIT = 8 * 1024 * 1024
 
 
@@ -84,6 +87,10 @@ def read_modules(db):
 
 
 class LocalServer(ThreadingHTTPServer):
+    def service_actions(self):
+        super().service_actions()
+        self.coach_log.cleanup_if_due()
+
     def handle_error(self, request, client_address):
         pass
 
@@ -104,9 +111,14 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
         self.send_header('X-Frame-Options', 'DENY')
+        if getattr(self, 'coach_trace', None) is not None:
+            self.send_header('X-Pacefold-Request-Id', self.coach_trace.request_id)
         self.end_headers()
 
     def send_json(self, status, value):
+        trace = getattr(self, 'coach_trace', None)
+        if trace is not None:
+            trace.finish(status, error=getattr(self, 'coach_error', None))
         body = json.dumps(value, ensure_ascii=True, allow_nan=False, separators=(',', ':')).encode()
         self.headers_for_response(status, 'application/json; charset=utf-8', len(body))
         if self.command != 'HEAD':
@@ -133,7 +145,7 @@ class Handler(BaseHTTPRequestHandler):
                     modules = read_modules(self.server.db)
             except (ValueError, sqlite3.Error, TypeError):
                 return self.send_json(500, {'error': 'Journal unavailable'})
-            return self.send_json(200, {'history': self.server.history, 'modules': modules, 'csrf': self.server.csrf, 'aiAvailable': self.server.gateway is not None, 'assets': self.available_assets(), 'sources': self.server.sources})
+            return self.send_json(200, {'history': self.server.history, 'modules': modules, 'csrf': self.server.csrf, 'aiAvailable': self.server.gateway is not None, 'codexAvailable': self.server.codex_available, 'claudeAvailable': getattr(self.server, 'claude_available', False), 'assets': self.available_assets(), 'sources': self.server.sources})
         path = ASSETS.get(self.path)
         if path is None:
             return self.send_json(404, {'error': 'Not found'})
@@ -165,14 +177,25 @@ class Handler(BaseHTTPRequestHandler):
                 or len(self.headers.get_all('X-Pacefold-CSRF', [])) != 1
                 or not token.isascii() or not secrets.compare_digest(token, self.server.csrf)):
             return self.send_json(403, {'error': 'Request refused'})
-        if self.path not in ('/api/save', '/api/coach'):
+        if self.path not in ('/api/save', '/api/coach', '/api/coach/codex', '/api/coach/claude'):
             return self.send_json(404, {'error': 'Not found'})
+        if self.path != '/api/save':
+            provider = self.path.rsplit('/', 1)[-1] if self.path != '/api/coach' else 'openai'
+            with self.server.coach_log.request(provider) as trace:
+                self.coach_trace, self.coach_error = trace, None
+                try:
+                    return self.post_allowed()
+                finally:
+                    self.coach_trace, self.coach_error = None, None
+        return self.post_allowed()
+
+    def post_allowed(self):
         try:
             if (self.headers.get_content_type() != 'application/json' or self.headers.get('Transfer-Encoding')
                     or len(self.headers.get_all('Content-Length', [])) != 1):
                 raise ValueError('Invalid body')
             length = int(self.headers.get('Content-Length', '-1'))
-            limit = SAVE_LIMIT if self.path == '/api/save' else COACH_LIMIT
+            limit = SAVE_LIMIT if self.path == '/api/save' else CODEX_LIMIT if self.path in ('/api/coach/codex', '/api/coach/claude') else COACH_LIMIT
             if length < 0 or length > limit:
                 raise ValueError('Invalid body')
             payload = decode(self.rfile.read(length))
@@ -180,11 +203,51 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError('Invalid body')
         except (ValueError, UnicodeError, RecursionError):
             self.close_connection = True
-            return self.send_json(400, {'error': 'Invalid input'})
+            self.coach_error = 'invalid_input'
+            return self.send_json(400, {'error': 'invalid_input' if self.path in ('/api/coach/codex', '/api/coach/claude') else 'Invalid input'})
+        if self.path in ('/api/coach/codex', '/api/coach/claude'):
+            is_claude = self.path == '/api/coach/claude'
+            if payload.get('confirmed') is not True:
+                self.coach_error = 'not_confirmed'
+                return self.send_json(400, {'error': 'invalid_input'})
+            if not (self.server.claude_available if is_claude else self.server.codex_available):
+                self.coach_error = 'missing'
+                return self.send_json(503, {'error': 'missing'})
+            if not self.server.codex_lock.acquire(blocking=False):
+                self.coach_error = 'busy'
+                return self.send_json(503, {'error': 'busy'})
+            try:
+                with self.server.db_lock:
+                    modules = read_modules(self.server.db)
+                coach = importlib.import_module('coach_codex')
+                if is_claude:
+                    claude = importlib.import_module('claude_cli')
+                    result = coach.ask(payload, self.server.history, modules, date.today().isoformat(), runner=claude.run_claude)
+                else:
+                    result = coach.ask(payload, self.server.history, modules, date.today().isoformat())
+                if (not isinstance(result, dict) or not isinstance(result.get('answer'), str)
+                        or not isinstance(result.get('evidence'), list)
+                        or not all(isinstance(item, str) for item in result['evidence'])
+                        or not (result.get('context') is None or isinstance(result.get('context'), dict))):
+                    raise RuntimeError('Invalid response')
+                return self.send_json(200, {'answer': result['answer'], 'evidence': result['evidence'], 'context': result.get('context')})
+            except ValueError:
+                self.coach_error = 'invalid_input'
+                return self.send_json(400, {'error': 'invalid_input'})
+            except Exception as error:
+                code = getattr(error, 'code', '') if isinstance(error, self.server.codex_error) else ''
+                if code not in ('missing', 'login', 'timeout', 'busy', 'unavailable', 'invalid_response'):
+                    code = 'unavailable'
+                self.coach_error = 'journal' if isinstance(error, sqlite3.Error) else code
+                return self.send_json(503, {'error': code})
+            finally:
+                self.server.codex_lock.release()
         if self.path == '/api/coach':
             if payload.get('confirmed') is not True:
+                self.coach_error = 'not_confirmed'
                 return self.send_json(400, {'error': 'Confirmation required'})
             if self.server.gateway is None:
+                self.coach_error = 'missing_key'
                 return self.send_json(503, {'error': 'Coach unavailable'})
             try:
                 result = self.server.gateway.ask(payload)
@@ -192,8 +255,10 @@ class Handler(BaseHTTPRequestHandler):
                     raise RuntimeError('Invalid response')
                 return self.send_json(200, {'answer': result['answer']})
             except ValueError:
+                self.coach_error = 'invalid_input'
                 return self.send_json(400, {'error': 'Invalid input'})
             except Exception:
+                self.coach_error = 'unavailable'
                 return self.send_json(503, {'error': 'Coach unavailable'})
         name, revision, data = payload.get('id'), payload.get('revision'), payload.get('data')
         if name not in IDS or type(revision) is not int or revision < 0 or not json_object(data) or ('version' in data and (type(data['version']) is not int or data['version'] != 1)):
@@ -218,8 +283,8 @@ class Handler(BaseHTTPRequestHandler):
 
 def main(*, selected_only=False):
     parser = argparse.ArgumentParser(description='Start the private local Pacefold app.')
-    parser.add_argument('--apple', type=Path, default=None if selected_only else ROOT / 'apple_health_export/export.xml')
-    parser.add_argument('--strong', type=Path, default=None if selected_only else ROOT / 'strong_workouts.csv')
+    parser.add_argument('--apple', type=Path, default=None if selected_only else ROOT / 'private/apple_health_export/export.xml')
+    parser.add_argument('--strong', type=Path, default=None if selected_only else ROOT / 'private/strong_workouts.csv')
     parser.add_argument('--state', type=Path, default=ROOT / 'private/product/journal.sqlite3')
     parser.add_argument('--port', type=int, default=0)
     parser.add_argument('--empty', action='store_true')
@@ -271,6 +336,24 @@ def main(*, selected_only=False):
             print('Could not use that port. Choose another port or use --port 0.', file=sys.stderr)
             return 1
         server.db_lock = threading.Lock()
+        server.codex_lock = threading.Lock()
+        server.coach_log = coach_diagnostics.CoachLog(
+            args.state, inputs=tuple(path for path in (args.apple, args.strong) if path is not None))
+        server.coach_log.cleanup_if_due()
+        server.codex_available = False
+        server.claude_available = False
+        server.codex_error = ()
+        try:
+            codex = importlib.import_module('codex_cli')
+            server.codex_error = codex.CodexError
+            server.codex_available = bool(codex.find_codex())
+        except (ImportError, AttributeError, OSError):
+            pass
+        try:
+            claude = importlib.import_module('claude_cli')
+            server.claude_available = bool(claude.find_claude())
+        except (ImportError, AttributeError, OSError):
+            pass
         server.history, server.db, server.csrf, server.gateway, server.sources = history, db, secrets.token_urlsafe(32), gateway, sources
         url = f'http://127.0.0.1:{server.server_port}/'
         print(url, flush=True)

@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {prepare, analyze, compareExperiment, summarize, shift} from '../../live/insights/analysis.js';
+import {prepare, prepareContext, analyze, compareExperiment, summarize, shift} from '../../live/insights/analysis.js';
 
 const day = n => `2026-01-${String(n).padStart(2, '0')}`;
-const history = () => ({apple:{steps:Array.from({length:15},(_,i)=>({source:'Watch',date:day(i+1),count:(i+1)*100})), sleep:Array.from({length:6},(_,i)=>({date:day(i+1),minutes:i<3?300:480})), mass:[{date:'2001-01-01'}]}, strong:{sessions:[1,3,5,10,12,14].map(n=>({start:`${day(n)} 10:00:00`,sets:[{exercise:'Press',reps:5,load:n<8?20:18},{exercise:'Press',reps:8,load:900}]}))}});
+const history = () => ({apple:{steps:Array.from({length:15},(_,i)=>({source:'Watch',date:day(i+1),count:(i+1)*100})), sleep:Array.from({length:6},(_,i)=>({date:day(i+1),minutes:i<3?300:480})), mass:[{date:'2001-01-01'}]}, strong:{sessions:[1,3,5,10,12,14].map(n=>({start:`${day(n)} 10:00:00`,sets:[{exercise:'Press',reps:5,load:n<8?20:18,unit:'kg'},{exercise:'Press',reps:8,load:900}]}))}});
 const filters = {from:day(1),to:day(15),source:'Watch',exercise:'Press',reps:5};
 
 test('coverage, equal halves, matching lift and odd middle day',()=>{
@@ -12,7 +12,7 @@ test('coverage, equal halves, matching lift and odd middle day',()=>{
  assert.equal(result.days,15); assert.equal(result.stepDays,15); assert.equal(result.medianSteps,800);
  assert.equal(result.early.to,day(7)); assert.equal(result.late.from,day(9));
  assert.equal(result.early.perWeek,3); assert.equal(result.late.perWeek,3);
- assert.equal(result.retention,0.9); assert.equal(result.early.best,20); assert.equal(result.late.best,18);
+ assert.equal(result.retention,0.9); assert.equal(result.early.median,20); assert.equal(result.late.median,18);
  assert.equal(result.routine.trained.n,6); assert.equal(result.routine.other.n,9); assert.equal(result.routine.difference,-50);
  const sparse = analyze(data,{...filters,to:day(4)});
  assert.equal(sparse.routine.difference,null); assert.equal(sparse.routine.trained.median,null);
@@ -84,4 +84,33 @@ test('phone and XML sources stay separate and ignore unfinished, invalid or dupl
  assert.equal(x.medianSteps,700); assert.equal(x.medianSleepMinutes,400);
  const mixed=analyze(data,{...filter,source:phoneSource,sleepSource:'Apple XML'});
  assert.equal(mixed.medianSteps,500); assert.equal(mixed.medianSleepMinutes,400);
+});
+
+
+test('load progress requires consistent known or confirmed units and matching recorded days',()=>{
+ const h=history();
+ h.strong.sessions.forEach((s,i)=>{ s.sets[0].load=i<3?50:110; delete s.sets[0].unit; });
+ const data=prepare(h,'2026-02-01');
+ let result=analyze(data,filters);
+ assert.equal(result.retention,null); assert.equal(result.sets,12);
+ h.strong.sessions.forEach((s,i)=>s.sets[0].unit=i<3?'kg':'lb');
+ result=analyze(prepare(h,'2026-02-01'),filters); assert.equal(result.retention,null);
+ h.strong.sessions.forEach(s=>delete s.sets[0].unit);
+ const training={version:1,preferences:{units:[{exercise:'Press',unit:'kg',ranges:[{from:day(1),to:day(7)},{from:day(9),to:day(15)}]}]}};
+ const confirmed=prepareContext({history:h,today:()=> '2026-02-01',get:key=>key==='training'?training:{}});
+ result=analyze(confirmed,filters); assert.equal(result.retention,2.2); assert.equal(result.early.median,50); assert.equal(result.late.median,110);
+ confirmed.training.preferences.units[0].ranges[1].to=day(12);
+ assert.equal(analyze(confirmed,filters).retention,null);
+ assert.equal(analyze(confirmed,{...filters,reps:12}).retention,null);
+});
+
+test('confirmed loads compare session medians and need two distinct dates per half',()=>{
+ const h=history();
+ h.strong.sessions.forEach((s,i)=>{ s.sets=[{exercise:'Press',reps:5,load:i<3?10:20,unit:'kg'},{exercise:'Press',reps:5,load:i<3?30:60,unit:'kg'}]; });
+ let r=analyze(prepare(h,'2026-02-01'),filters);
+ assert.equal(r.early.median,20); assert.equal(r.late.median,40); assert.equal(r.retention,2);
+ h.strong.sessions[1].start=h.strong.sessions[0].start;
+ h.strong.sessions[2].start=h.strong.sessions[0].start;
+ r=analyze(prepare(h,'2026-02-01'),filters);
+ assert.equal(r.retention,null); assert.equal(r.early.liftDays,1);
 });

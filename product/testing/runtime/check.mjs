@@ -8,7 +8,7 @@ const dir = await mkdtemp(join(tmpdir(), 'pacefold-shell-'));
 let server, chrome, socket;
 try {
   await mkdir(join(dir, 'product/live/today'), {recursive:true});
-  for (const file of ['serve.py', 'apple.py', 'strong.py']) await cp(resolve('product', file), join(dir, 'product', file));
+  for (const file of ['serve.py', 'apple.py', 'strong.py', 'coach_diagnostics.py']) await cp(resolve('product', file), join(dir, 'product', file));
   for (const file of ['index.html', 'main.js', 'base.css']) await cp(resolve('product/live', file), join(dir, 'product/live', file));
   await writeFile(join(dir, 'product/live/today/index.js'), `
 export function mount(host, ctx) {
@@ -65,6 +65,7 @@ export function mount(host, ctx) {
   assert.equal(await third.evaluate(`(async()=>{const host=document.querySelector('#feature');delete host.dataset.result;host.querySelectorAll('button')[2].click();await new Promise(ok=>{if(host.dataset.result)return ok();new MutationObserver((_,observer)=>{if(host.dataset.result){observer.disconnect();ok()}}).observe(host,{attributes:true})});return host.dataset.result})()`),'failed');
   const fourth=await tab();
   assert.equal(await fourth.evaluate(`document.querySelector('#feature input').value`),'newer');
+  await third.evaluate(`document.querySelector('#menu-toggle').click()`);
   assert.equal(await third.evaluate(`document.querySelector('#history-toggle').focus();document.activeElement.id==='history-toggle'`),true);
   await third.evaluate(`document.querySelector('#history-toggle').click()`);
   assert.match(await third.evaluate(`document.querySelector('#history-panel').innerText`),/Not loaded/);

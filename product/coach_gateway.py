@@ -6,6 +6,11 @@ import math
 import os
 import re
 
+if __package__:
+    from . import coach_diagnostics
+else:
+    import coach_diagnostics
+
 
 _DATE = re.compile(r'\d{4}-\d{2}-\d{2}\Z', re.ASCII)
 _SENSITIVE = re.compile(
@@ -78,9 +83,31 @@ def _validate(payload):
 
 def ask(payload):
     """Send a confirmed, validated question and aggregate summary."""
+    with coach_diagnostics.stage('openai'):
+        return _ask(payload)
+
+
+def _ask(payload):
+    try:
+        return _request(payload)
+    except ValueError:
+        coach_diagnostics.note(error='invalid_input')
+        raise
+
+
+def _request(payload):
     question, summary = _validate(payload)
+    selected = [(name, summary[field]) for name, field in
+                (('sleep', 'sleepDays'), ('steps', 'stepDays'), ('workouts', 'workoutDays'))
+                if field in summary]
+    coach_diagnostics.note(
+        metrics=[name for name, _ in selected],
+        periods=[{'from': summary['from'], 'to': summary['to']}],
+        group_by='period',
+        coverage=[{'metric': name, 'period': 1, 'recorded_days': days} for name, days in selected])
     key = os.environ.get('OPENAI_API_KEY', '').strip()
     if not key:
+        coach_diagnostics.note(error='missing_key')
         raise RuntimeError('Online responses are unavailable.')
     request = json.dumps({
         'model': 'gpt-6-luna', 'store': False, 'reasoning': {'effort': 'none'},
@@ -94,13 +121,21 @@ def ask(payload):
             'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json',
         })
         response = connection.getresponse()
+        coach_diagnostics.note(http_status=response.status)
         if response.status != 200:
+            coach_diagnostics.note(error='provider_http')
             raise RuntimeError('Online response failed.')
         raw = response.read(_LIMIT + 1)
         if len(raw) > _LIMIT:
+            coach_diagnostics.note(error='invalid_response')
             raise RuntimeError('Online response failed.')
-        result = json.loads(raw)
+        try:
+            result = json.loads(raw)
+        except (ValueError, UnicodeError):
+            coach_diagnostics.note(error='invalid_response')
+            raise
         if not isinstance(result, dict) or result.get('status') != 'completed':
+            coach_diagnostics.note(error='invalid_response')
             raise RuntimeError('Online response failed.')
         parts = []
         for item in result.get('output', []):
@@ -110,8 +145,15 @@ def ask(payload):
                         parts.append(content['text'])
         answer = '\n'.join(parts).strip()
         if not answer:
+            coach_diagnostics.note(error='invalid_response')
             raise RuntimeError('Online response failed.')
         return {'answer': answer}
+    except TimeoutError:
+        coach_diagnostics.note(error='timeout')
+        raise RuntimeError('Online response is unavailable. Please try again.') from None
+    except (OSError, http.client.HTTPException):
+        coach_diagnostics.note(error='network')
+        raise RuntimeError('Online response is unavailable. Please try again.') from None
     except Exception:
         raise RuntimeError('Online response is unavailable. Please try again.') from None
     finally:

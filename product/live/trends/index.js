@@ -11,6 +11,8 @@ const attr = (node, name) => { node.dataset.trends = name; return node; };
 const number = value => new Intl.NumberFormat(undefined, value !== 0 && Math.abs(value) < 0.01
   ? {maximumSignificantDigits: 2} : {maximumFractionDigits: 2}).format(value);
 const valueText = (value, unit) => value == null ? 'No data' : `${number(value)} ${unit}`;
+const readableDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`))
+  ? new Intl.DateTimeFormat(undefined, {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'}).format(new Date(`${value}T00:00:00Z`)) : value;
 
 export function mount(host, ctx) {
   const history = ctx?.history || {};
@@ -19,12 +21,13 @@ export function mount(host, ctx) {
   const wrap = element('div', null, 'trends-content');
   const heading = element('div', null, 'trends-heading');
   const title = element('div');
-  title.append(element('p', 'YOUR RECORD', 'trends-kicker'), element('h1', 'Trends'), element('p', 'Explore changes in your recorded measurements.', 'trends-intro'));
+  title.append(element('h1', 'Trends'), element('p', 'Explore changes in your recorded measurements.', 'trends-intro'));
   heading.append(title);
   wrap.append(heading);
   if (!series.length) {
     const empty = element('section', null, 'trends-empty');
     empty.append(element('h2', 'No measurements available'), element('p', 'This history has no supported resting heart rate, heart rate variability, respiratory rate or VO₂ max observations. Import a supported Apple Health export to explore them.'));
+    const help = element('button', 'Add health history'); help.type = 'button'; help.dataset.openHistory = ''; empty.append(help);
     wrap.append(empty);
     host.append(wrap);
     return () => host.replaceChildren();
@@ -40,9 +43,19 @@ export function mount(host, ctx) {
     return control;
   }
   const metric = field('Measurement', attr(element('select'), 'metric'));
-  const source = field('Source', attr(element('select'), 'source'));
   const period = field('Days per period', attr(element('select'), 'period'));
-  const end = field('End date', attr(element('input'), 'end'));
+  period.parentElement.hidden = true;
+  const presets = element('div', null, 'trends-presets');
+  presets.setAttribute('role', 'group'); presets.setAttribute('aria-label', 'Days per period');
+  fields.append(presets);
+  const advanced = element('details', null, 'trends-advanced');
+  advanced.append(element('summary', 'Change date or source'));
+  const advancedFields = element('div', null, 'trends-fields');
+  const source = attr(element('select'), 'source');
+  const sourceLabel = element('label'); sourceLabel.append(element('span', 'Source'), source); advancedFields.append(sourceLabel);
+  const end = attr(element('input'), 'end');
+  const endLabel = element('label'); endLabel.append(element('span', 'End date'), end); advancedFields.append(endLabel);
+  advanced.append(advancedFields);
   end.type = 'date';
   const addOption = (select, value, text) => {
     const option = element('option', text);
@@ -50,14 +63,21 @@ export function mount(host, ctx) {
     select.append(option);
   };
   for (const key of Object.keys(METRICS)) if (series.some(s => s.metric === key)) addOption(metric, key, METRICS[key].label);
-  for (const n of [7, 14, 28, 90]) addOption(period, n, `${n} days`);
+  const presetButtons = [];
+  for (const n of [7, 14, 28, 90]) {
+    addOption(period, n, `${n} days`);
+    const b = element('button', `${n} days`); b.type = 'button'; b.dataset.days = String(n);
+    b.addEventListener('click', () => { period.value = String(n); render(); });
+    presets.append(b); presetButtons.push(b);
+  }
   const actions = element('div', null, 'trends-actions');
   const button = (name, label) => { const b = attr(element('button', label), name); b.type = 'button'; actions.append(b); return b; };
   const earlier = button('earlier', '← Earlier');
   const later = button('later', 'Later →');
   const latest = button('latest', 'Latest');
   const reset = button('reset', 'Reset');
-  controls.append(fields, actions);
+  const active = element('p', '', 'trends-active');
+  controls.append(fields, actions, active, advanced);
   const error = element('p', null, 'trends-error');
   error.setAttribute('role', 'alert');
   const comparison = attr(element('div', null, 'trends-comparison'), 'comparison');
@@ -86,22 +106,41 @@ export function mount(host, ctx) {
   wrap.append(controls, error, comparison, chartSection, relationSection, note);
   host.append(wrap);
 
+  let manualSource = false, manualEnd = false;
   function selectedSeries() { return series.find(s => s.metric === metric.value && s.source === source.value); }
+  function latestDate() { return series.filter(s => s.metric === metric.value).map(s => s.last).sort().at(-1) || ''; }
+  function chooseSource() {
+    const length = Number(period.value), currentStart = shift(end.value, 1 - length), start = shift(end.value, 1 - 2 * length);
+    if (!start || !currentStart) return;
+    const candidates = series.filter(s => s.metric === metric.value).map(item => {
+      const previous = item.points.filter(p => p.date >= start && p.date < currentStart).length;
+      const current = item.points.filter(p => p.date >= currentStart && p.date <= end.value).length;
+      return {item, balanced: Math.min(previous, current), total: previous + current};
+    }).sort((a,b) => b.balanced-a.balanced || b.total-a.total || (a.item.source < b.item.source ? -1 : a.item.source > b.item.source ? 1 : 0));
+    if (candidates.length) source.value = candidates[0].item.source;
+  }
   function setSources() {
     source.replaceChildren();
-    for (const s of series.filter(item => item.metric === metric.value)) addOption(source, s.source, s.source);
-    end.value = selectedSeries()?.last || '';
+    const options = series.filter(item => item.metric === metric.value);
+    for (const s of options) addOption(source, s.source, s.source);
+    sourceLabel.hidden = options.length < 2;
+    manualSource = false;
+    chooseSource();
   }
   function resetView() {
     metric.value = series[0].metric;
+    manualEnd = false;
+    period.value = '7'; end.value = latestDate();
     setSources();
-    period.value = '7';
-    detail.open = false;
+    detail.open = false; advanced.open = false;
     render();
   }
   function periodBlock(titleText, item, unit, className) {
     const block = element('article', null, `trends-period ${className}`);
-    block.append(element('p', titleText, 'trends-period-label'), element('p', `${item.from} – ${item.to}`, 'trends-date'), element('p', valueText(item.median, unit), 'trends-reading'), element('p', `${item.count} of ${period.value} days recorded`, 'trends-coverage'));
+    const dates = element('p', null, 'trends-date');
+    const from = element('time', readableDate(item.from)), to = element('time', readableDate(item.to));
+    from.dateTime = item.from; to.dateTime = item.to; dates.append(from, document.createTextNode(' – '), to);
+    block.append(element('p', titleText, 'trends-period-label'), dates, element('p', valueText(item.median, unit), 'trends-reading'), element('p', `${item.count} of ${period.value} days recorded`, 'trends-coverage'));
     return block;
   }
   function makeChart(items, unit) {
@@ -174,7 +213,10 @@ export function mount(host, ctx) {
     target.append(list);
   }
   function render() {
+    if (!manualSource) chooseSource();
     const selected = selectedSeries();
+    presetButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.days === period.value)));
+    active.textContent = selected ? `Using ${selected.source} · Ending ${end.value ? readableDate(end.value) : 'choose a date'}` : '';
     const result = analyze(history, selected, end.value, Number(period.value));
     if (!result) {
       error.textContent = 'Choose a valid end date that allows both comparison periods.';
@@ -193,7 +235,7 @@ export function mount(host, ctx) {
       expand.addEventListener('click', () => {
         period.value = String(next);
         render();
-        period.focus();
+        presetButtons.find(b => b.dataset.days === String(next))?.focus();
       });
       change.append(expand);
     }
@@ -203,13 +245,13 @@ export function mount(host, ctx) {
     relation(sleep, 'Sleep', 'Below median sleep', result.sleep.low, 'At or above median sleep', result.sleep.high, unit, sleepExplanation);
     relation(training, 'Training log', 'Session logged', result.training.logged, 'No session logged', result.training.unlogged, unit, 'Across both periods, only measurement days between the first and last Strong session are included. An unlogged day does not establish rest.');
   }
-  metric.addEventListener('change', () => { setSources(); render(); });
-  source.addEventListener('change', () => { end.value = selectedSeries()?.last || ''; render(); });
+  metric.addEventListener('change', () => { if (!manualEnd) end.value = latestDate(); setSources(); render(); });
+  source.addEventListener('change', () => { manualSource = true; render(); });
   period.addEventListener('change', render);
-  end.addEventListener('change', render);
-  earlier.addEventListener('click', () => { end.value = shift(end.value, -Number(period.value)) || end.value; render(); });
-  later.addEventListener('click', () => { end.value = shift(end.value, Number(period.value)) || end.value; render(); });
-  latest.addEventListener('click', () => { end.value = selectedSeries()?.last || ''; render(); });
+  end.addEventListener('change', () => { manualEnd = true; render(); });
+  earlier.addEventListener('click', () => { manualEnd = true; end.value = shift(end.value, -Number(period.value)) || end.value; render(); });
+  later.addEventListener('click', () => { manualEnd = true; end.value = shift(end.value, Number(period.value)) || end.value; render(); });
+  latest.addEventListener('click', () => { manualEnd = false; end.value = latestDate(); render(); });
   reset.addEventListener('click', resetView);
   resetView();
   return () => host.replaceChildren();

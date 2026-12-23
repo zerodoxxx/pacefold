@@ -7,11 +7,43 @@ import socket
 import shutil
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 
 ROOT = Path(__file__).resolve().parents[3]
 
 
 class ServiceTest(unittest.TestCase):
+    def test_startup_removes_expired_diagnostic_events(self):
+        headers = {'Origin': self.origin, 'X-Pacefold-CSRF': self.bootstrap()['csrf'], 'Content-Type': 'application/json'}
+        self.request('/api/coach', 'POST', '{"confirmed":false}', headers)
+        self.process.terminate()
+        self.process.communicate(timeout=5)
+        path = self.state.parent / 'logs' / 'coach.jsonl'
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        rows[0]['timestamp'] = (datetime.now(timezone.utc) - timedelta(days=4)).isoformat()
+        path.write_text(''.join(json.dumps(row) + '\n' for row in rows))
+        self.start()
+        remaining = [json.loads(line) for line in path.read_text().splitlines()]
+        self.assertEqual(remaining, rows[1:])
+
+    def test_online_coach_request_identifiers_are_private_and_unique(self):
+        bootstrap = self.bootstrap()
+        headers = {'Origin': self.origin, 'X-Pacefold-CSRF': bootstrap['csrf'], 'Content-Type': 'application/json'}
+        identifiers = []
+        for route in ('/api/coach', '/api/coach/codex'):
+            status, response, _ = self.request(route, 'POST', '{"confirmed":false}', headers)
+            self.assertEqual(status, 400)
+            self.assertRegex(response.get('X-Pacefold-Request-Id', ''), r'^[0-9a-f]{16}$')
+            identifiers.append(response['X-Pacefold-Request-Id'])
+            status, response, _ = self.request(route, 'POST', '{', headers)
+            self.assertEqual(status, 400)
+            self.assertRegex(response.get('X-Pacefold-Request-Id', ''), r'^[0-9a-f]{16}$')
+            identifiers.append(response['X-Pacefold-Request-Id'])
+        self.assertEqual(len(set(identifiers)), len(identifiers))
+        self.assertNotIn('X-Pacefold-Request-Id', self.request('/api/coach', 'POST', '{}')[1])
+        self.assertNotIn('X-Pacefold-Request-Id', self.request('/api/bootstrap', headers={'X-Pacefold': '1'})[1])
+        self.assertNotIn('X-Pacefold-Request-Id', self.save({'value':'fictional'}, 0, bootstrap['csrf'])[1])
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.state = Path(self.temp.name) / 'journal.sqlite3'
@@ -20,6 +52,7 @@ class ServiceTest(unittest.TestCase):
     def start(self, product=ROOT / 'product'):
         env = dict(os.environ)
         env.pop('OPENAI_API_KEY', None)
+        env.pop('PACEFOLD_COACH_LOG_RETENTION_DAYS', None)
         self.process = subprocess.Popen(['python3', '-B', str(product / 'serve.py'), '--empty', '--state', str(self.state), '--port', '0'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
         url = self.process.stdout.readline().strip()
         self.assertTrue(url.startswith('http://127.0.0.1:'), 'service did not start')
@@ -97,7 +130,7 @@ class ServiceTest(unittest.TestCase):
         self.process.communicate(timeout=5)
         test_product = Path(self.temp.name).resolve() / 'product'
         test_product.mkdir()
-        for filename in ('serve.py', 'apple.py', 'strong.py'):
+        for filename in ('serve.py', 'apple.py', 'strong.py', 'coach_diagnostics.py'):
             shutil.copyfile(ROOT / 'product' / filename, test_product / filename)
         live = test_product / 'live'
         areas = ('today', 'journey', 'training', 'nutrition', 'quit', 'insights', 'trends', 'coach', 'transfer')
@@ -133,7 +166,7 @@ class ServiceTest(unittest.TestCase):
         self.process.communicate(timeout=5)
         test_product = Path(self.temp.name).resolve() / 'product'
         test_product.mkdir()
-        for filename in ('serve.py', 'apple.py', 'strong.py'):
+        for filename in ('serve.py', 'apple.py', 'strong.py', 'coach_diagnostics.py'):
             shutil.copyfile(ROOT / 'product' / filename, test_product / filename)
         (test_product / 'coach_gateway.py').write_text("def ask(payload):\n    return {'answer': 'fictional answer'}\n")
         env = dict(os.environ, OPENAI_API_KEY='fictional-test-key')
@@ -146,8 +179,9 @@ class ServiceTest(unittest.TestCase):
         self.assertTrue(bootstrap['aiAvailable'])
         headers = {'Origin': self.origin, 'X-Pacefold-CSRF': bootstrap['csrf'], 'Content-Type': 'application/json'}
         self.assertEqual(self.request('/api/coach', 'POST', '{"confirmed":false}', headers)[0], 400)
-        status, _, body = self.request('/api/coach', 'POST', '{"confirmed":true}', headers)
+        status, response_headers, body = self.request('/api/coach', 'POST', '{"confirmed":true}', headers)
         self.assertEqual(status, 200)
+        self.assertRegex(response_headers.get('X-Pacefold-Request-Id', ''), r'^[0-9a-f]{16}$')
         self.assertEqual(json.loads(body), {'answer': 'fictional answer'})
 
     def test_source_status_for_fictional_invalid_and_missing_inputs(self):
@@ -202,7 +236,7 @@ class ServiceTest(unittest.TestCase):
         self.process.communicate(timeout=5)
         test_product = Path(self.temp.name).resolve() / 'product'
         test_product.mkdir()
-        for filename in ('serve.py', 'apple.py', 'strong.py'):
+        for filename in ('serve.py', 'apple.py', 'strong.py', 'coach_diagnostics.py'):
             shutil.copyfile(ROOT / 'product' / filename, test_product / filename)
         live = test_product / 'live'
         live.mkdir()

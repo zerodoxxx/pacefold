@@ -1,7 +1,7 @@
-.pf-quit { --ink:#171822; --muted:#60616f; --violet:#5146dd; color:var(--ink); background:#fbfbfc; font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; max-width:980px; margin:0 auto; padding:clamp(20px,5vw,56px); box-sizing:border-box; }
+.pf-quit { --ink:#191d2b; --muted:#5c6274; --violet:#5146dd; color:var(--ink); background:transparent; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; box-sizing:border-box; }
 .pf-quit *, .pf-quit *::before, .pf-quit *::after {box-sizing:border-box}
 .pf-quit h1,.pf-quit h2,.pf-quit h3,.pf-quit p {margin:0}
-.pf-quit h1 {font-size:clamp(2rem,5vw,3rem); letter-spacing:-.04em; line-height:1.1; max-width:17ch}
+.pf-quit h1 {font-size:clamp(2rem,3vw,2.5rem); font-weight:650; letter-spacing:-.035em; line-height:1.1; max-width:17ch}
 .pf-quit h2 {font-size:1.22rem; letter-spacing:-.02em}
 .pf-quit h3 {font-size:1rem}
 .pf-quit .intro {padding-bottom:18px}
@@ -11,7 +11,7 @@
 .pf-quit .muted {color:var(--muted); line-height:1.55; margin-top:7px; overflow-wrap:anywhere}
 .pf-quit .small {font-size:.85rem}
 .pf-quit button,.pf-quit input,.pf-quit select {font:inherit}
-.pf-quit button {cursor:pointer; min-height:42px; border-radius:8px; font-weight:600; padding:10px 16px; border:1px solid transparent; background:transparent; color:var(--ink)}
+.pf-quit button {cursor:pointer; min-height:44px; border-radius:8px; font-weight:600; padding:10px 16px; border:1px solid transparent; background:transparent; color:var(--ink)}
 .pf-quit button:focus-visible,.pf-quit input:focus-visible,.pf-quit select:focus-visible {outline:3px solid #aba5ff; outline-offset:2px}
 .pf-quit button.primary {background:var(--violet); color:white}
 .pf-quit button.secondary {background:#fff; border-color:#cfcfda}
@@ -19,7 +19,12 @@
 .pf-quit button.secondary:hover,.pf-quit button.choice:hover {border-color:var(--violet)}
 .pf-quit .quick-buttons,.pf-quit .actions,.pf-quit .choices {display:flex; flex-wrap:wrap; gap:9px; margin-top:16px}
 .pf-quit .quick-buttons button {min-width:120px}
-.pf-quit .status {min-height:1.5em; font-size:.9rem; color:#4539bd; line-height:1.5}
+.pf-quit .status {font-size:.9rem; color:var(--ink); line-height:1.5; margin:0 0 14px; padding:10px 14px; border-left:3px solid var(--violet); background:#efedff}
+.pf-quit .status:empty {display:none}
+.pf-quit .daily-workspace {display:grid; grid-template-columns:minmax(0,1fr) minmax(0,.85fr); grid-template-areas:"quick support" "history support"; column-gap:24px; align-items:start}
+.pf-quit .daily-workspace .quick {grid-area:quick}
+.pf-quit .daily-workspace .support {grid-area:support; background:#fff; border:1px solid #dde1eb; border-radius:12px; padding:22px}
+.pf-quit .daily-workspace [data-history] {grid-area:history}
 .pf-quit .timer-row {display:flex; align-items:center; gap:18px; margin-top:16px}
 .pf-quit .timer {font-variant-numeric:tabular-nums; font-size:2rem; letter-spacing:-.04em; min-width:4.4ch}
 .pf-quit button.choice {border-color:#d9d9e2; background:#fff; border-radius:100px; font-size:.9rem}
@@ -29,13 +34,15 @@
 .pf-quit input,.pf-quit select {border:1px solid #c9c9d4; border-radius:7px; background:#fff; color:var(--ink); padding:10px; min-height:42px; max-width:100%; width:100%}
 .pf-quit .check-list,.pf-quit .history-list,.pf-quit .pattern-list {list-style:none; padding:0; margin:16px 0 0}
 .pf-quit .check-list li {display:flex; justify-content:space-between; gap:12px; align-items:center; padding:8px 0; border-top:1px solid #ececf1; overflow-wrap:anywhere}
-.pf-quit button.text-button,.pf-quit button.quiet {color:#4539bd; padding:7px 8px; min-height:36px}
+.pf-quit button.text-button,.pf-quit button.quiet {color:#4539bd; padding:7px 8px; min-height:44px}
 .pf-quit .pattern-grid {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:36px; margin-top:22px}
 .pf-quit .pattern-list li {margin-top:12px}
 .pf-quit .pattern-line {display:flex; justify-content:space-between; gap:16px; font-size:.9rem; overflow-wrap:anywhere}
 .pf-quit .bar {height:5px; border-radius:4px; background:#ececf2; margin-top:6px; overflow:hidden}
 .pf-quit .bar span {display:block; height:100%; background:#8178e8; border-radius:4px}
-.pf-quit .history-item {padding:16px 0; border-top:1px solid #ececf1}
+.pf-quit .history-item {padding:16px 12px; border-top:1px solid #ececf1; border-radius:8px}
+.pf-quit .history-item:focus,.pf-quit [data-history]:focus {outline:3px solid #8179ee; outline-offset:3px}
+.pf-quit [data-history] {padding-inline:12px}
 .pf-quit .history-top {display:flex; justify-content:space-between; gap:10px; align-items:baseline}
 .pf-quit .source {font-size:.8rem; color:var(--muted)}
 .pf-quit .history-item .actions {margin-top:7px}
@@ -43,7 +50,8 @@
 .pf-quit .edit-form .actions {grid-column:1/-1; margin-top:0}
 .pf-quit .empty {color:var(--muted); margin-top:16px; line-height:1.5}
 .pf-quit .warning {color:#75461b; margin-top:12px; line-height:1.5}
-@media(max-width:520px) {.pf-quit {padding:22px 16px}.pf-quit .pattern-grid,.pf-quit .edit-form {grid-template-columns:1fr}.pf-quit .quick-buttons {display:grid; grid-template-columns:repeat(3,minmax(0,1fr))}.pf-quit .quick-buttons button {min-width:0; padding:10px 4px;font-size:.9rem}.pf-quit .check-list li {align-items:flex-start;flex-direction:column;gap:2px}}
+@media(max-width:760px) {.pf-quit .daily-workspace {display:flex; flex-direction:column}.pf-quit .daily-workspace > * {width:100%}.pf-quit .daily-workspace .support {padding:18px; margin-bottom:8px}}
+@media(max-width:520px) {.pf-quit .pattern-grid,.pf-quit .edit-form {grid-template-columns:1fr}.pf-quit .quick-buttons {display:grid; grid-template-columns:repeat(3,minmax(0,1fr))}.pf-quit .quick-buttons button {min-width:0; padding:10px 4px;font-size:.9rem}.pf-quit .check-list li {align-items:flex-start;flex-direction:column;gap:2px}}
 @media(prefers-reduced-motion:reduce) {.pf-quit * {scroll-behavior:auto;transition:none;animation:none}}
 .pf-quit progress.bar {display:block; width:100%; border:0; appearance:none; -webkit-appearance:none}
 .pf-quit progress.bar::-webkit-progress-bar {background:#ececf2; border-radius:4px}

@@ -17,6 +17,8 @@ try {
     sleep.push({date, minutes:350 + n});
     if (n % 2) sessions.push({start:`${date} 08:00:00`});
   }
+  // A recent source with only one period must not displace the balanced source.
+  for (let n = 22; n <= 28; n++) vitals.push({date:`2024-02-${n}`, metric:'restingHR', source:'Lopsided', value:88, unit:'count/min'});
   vitals.push({date:'2024-02-28', metric:'restingHR', source:'<img src=x onerror=alert(1)>', value:90, unit:'count/min'});
   vitals.push({date:'2024-02-27', metric:'hrvSDNN', source:'Watch', value:35, unit:'ms'});
   const fixture = {apple:{vitals, sleep}, strong:{sessions}};
@@ -55,8 +57,9 @@ try {
   await check('Fictional Trends mounts at narrow width', () => window.ready && document.documentElement.scrollWidth <= innerWidth && !!document.querySelector('[data-trends="comparison"]') && !!document.querySelector('[data-trends="chart"] svg'));
   await check('Default comparison reflects recorded days and dates', () => {
     const text = document.querySelector('[data-trends="comparison"]').innerText;
-    return document.querySelector('[data-trends="period"]').value === '7' && document.querySelector('[data-trends="end"]').value === '2024-02-28' && text.includes('70') && text.includes('59.5') && text.includes('2024-02-15') && text.includes('2024-02-28') && text.includes('6 of 7') && text.includes('7 of 7');
+    return document.querySelector('[data-trends="period"]').value === '7' && document.querySelector('[data-trends="end"]').value === '2024-02-28' && text.includes('70') && text.includes('59.5') && !!document.querySelector('time[datetime="2024-02-15"]') && !!document.querySelector('time[datetime="2024-02-28"]') && text.includes('6 of 7') && text.includes('7 of 7');
   });
+  await check('Automatic source uses both periods', () => document.querySelector('[data-trends=source]').value === 'Watch' && document.querySelector('.trends-active').textContent.includes('Watch'));
   await check('Chart and table preserve gaps', () => {
     const rows = [...document.querySelectorAll('[data-trends="table"] tbody tr')];
     const missing = rows.find(row => row.cells[0].textContent === '2024-02-20');
@@ -69,7 +72,23 @@ try {
     document.querySelector('[data-trends="later"]').click(); const later = end.value === before;
     end.value = '2024-02-20'; end.dispatchEvent(new Event('change', {bubbles:true}));
     document.querySelector('[data-trends="latest"]').click();
-    return earlier && later && end.value === '2024-02-28' && period.value === '14';
+    document.querySelector('[data-days="28"]').click();
+    const pressed = document.querySelector('[data-days="28"]').getAttribute('aria-pressed') === 'true';
+    document.querySelector('[data-days="14"]').click();
+    return earlier && later && end.value === '2024-02-28' && period.value === '14' && pressed;
+  });
+  await check('Chosen end date survives measurement and source changes', () => {
+    const end = document.querySelector('[data-trends="end"]');
+    end.value = '2024-02-20'; end.dispatchEvent(new Event('change', {bubbles:true}));
+    const metric = document.querySelector('[data-trends="metric"]');
+    metric.value = 'hrvSDNN'; metric.dispatchEvent(new Event('change', {bubbles:true}));
+    const retained = end.value === '2024-02-20' && document.querySelector('[data-trends=source]').parentElement.hidden && document.querySelector('[data-trends=comparison]').innerText.includes('At least 3');
+    metric.value = 'restingHR'; metric.dispatchEvent(new Event('change', {bubbles:true}));
+    const source = document.querySelector('[data-trends="source"]');
+    source.value = '<img src=x onerror=alert(1)>'; source.dispatchEvent(new Event('change', {bubbles:true}));
+    const result = retained && end.value === '2024-02-20';
+    document.querySelector('[data-trends="reset"]').click();
+    return result;
   });
   await check('Source and metric selections stay isolated', () => {
     const source = document.querySelector('[data-trends="source"]'); source.value = '<img src=x onerror=alert(1)>'; source.dispatchEvent(new Event('change', {bubbles:true}));
@@ -83,6 +102,7 @@ try {
   });
   await check('Sleep and training comparisons include usable groups', () => document.querySelectorAll('[data-trends="sleep"] dd').length === 2 && document.querySelectorAll('[data-trends="training"] dd').length === 2);
   await check('Summary and storage have no source identifiers', () => !JSON.stringify(window.summary).includes('Watch') && !JSON.stringify(window.summary).includes('<img') && localStorage.length === 0 && sessionStorage.length === 0);
+  await check('Date adjustment is keyboard reachable', () => { const details = document.querySelector('.trends-advanced'); details.open = true; const date = document.querySelector('[data-trends=end]'); date.focus(); return document.activeElement === date; });
   await check('Controls receive keyboard focus', () => {const control = document.querySelector('[data-trends="reset"]'); control.focus(); return document.activeElement === control;});
   await send('Input.dispatchKeyEvent', {type:'keyDown', key:'Tab', code:'Tab', windowsVirtualKeyCode:9});
   await send('Input.dispatchKeyEvent', {type:'keyUp', key:'Tab', code:'Tab', windowsVirtualKeyCode:9});
@@ -90,6 +110,8 @@ try {
   await evaluate(() => {const period = document.querySelector('[data-trends="period"]'); period.value = '28'; period.dispatchEvent(new Event('change', {bubbles:true}));});
   await navigate(page);
   await check('Reload restores initial view', () => window.ready && document.querySelector('[data-trends="period"]').value === '7' && document.querySelector('[data-trends="end"]').value === '2024-02-28');
+  await send('Emulation.setDeviceMetricsOverride', {width:320, height:800, deviceScaleFactor:1, mobile:true});
+  await check('Narrow phone fits viewport', () => document.documentElement.scrollWidth <= innerWidth);
   await send('Emulation.setDeviceMetricsOverride', {width:1440, height:900, deviceScaleFactor:1, mobile:false});
   await check('Desktop fits viewport', () => document.documentElement.scrollWidth <= innerWidth);
   if (process.env.PACEFOLD_CHECK_SCREENSHOT === '1') {const shot = await send('Page.captureScreenshot', {format:'png'}); const path = join(tmpdir(), 'pacefold-trends-fictional.png'); await writeFile(path, Buffer.from(shot.data, 'base64')); console.log(`Fictional screenshot: ${path}`);}
