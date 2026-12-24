@@ -17,7 +17,7 @@ div#feature.pf-nutrition { padding: 36px 0 48px; }
 .pf-nutrition .date-row { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-bottom: 16px; }
 .pf-nutrition .date-row .field { min-width: 0; flex: 1 1 180px; max-width: 260px; }
 .pf-nutrition .date-row button { min-height: 44px; white-space: nowrap; }
-.pf-nutrition .overview, .pf-nutrition .panel { background: #fff; border: 1px solid var(--pf-line, #dde1eb); border-radius: 12px; padding: 20px; margin: 12px 0; }
+.pf-nutrition .overview, .pf-nutrition .panel { background: var(--pf-surface, #fff); border: 1px solid var(--pf-line, #dde1eb); border-radius: 12px; padding: 20px; margin: 12px 0; }
 .pf-nutrition .overview { display: flex; justify-content: space-between; align-items: center; gap: 18px; border-color: var(--pf-line, #dde1eb); border-radius: 10px; font-variant-numeric: tabular-nums; }
 .pf-nutrition .food-form { border-color: var(--pf-line, #dde1eb); border-radius: 10px; }
 .pf-nutrition .overview h2 { margin-bottom: 4px; }
@@ -27,23 +27,23 @@ div#feature.pf-nutrition { padding: 36px 0 48px; }
 .pf-nutrition .metric span { color: var(--pf-muted, #5c6274); font-size: .85rem; }
 .pf-nutrition .section-title { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
 .pf-nutrition .food-list, .pf-nutrition .weeks { list-style: none; margin: 14px 0; padding: 0; }
-.pf-nutrition .food-item, .pf-nutrition .favourite { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid #eef0f6; }
+.pf-nutrition .food-item, .pf-nutrition .favourite { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--pf-line, #dde1eb); }
 .pf-nutrition .food-item p { margin: 3px 0; }
 .pf-nutrition .empty { padding: 12px 0; color: var(--pf-muted, #5c6274); }
 .pf-nutrition .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pf-nutrition .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
-.pf-nutrition .field { display: flex; flex-direction: column; gap: 5px; color: #333545; font-size: .86rem; font-weight: 600; }
-.pf-nutrition input { width: 100%; min-height: 44px; border: 1px solid var(--pf-line-strong, #c8cddc); border-radius: 8px; background: #fff; color: var(--pf-ink, #191d2b); padding: 8px 10px; font: inherit; font-weight: 400; }
+.pf-nutrition .field { display: flex; flex-direction: column; gap: 5px; color: var(--pf-ink, #191d2b); font-size: .86rem; font-weight: 600; }
+.pf-nutrition input { width: 100%; min-height: 44px; border: 1px solid var(--pf-line-strong, #c8cddc); border-radius: 8px; background: var(--pf-surface, #fff); color: var(--pf-ink, #191d2b); padding: 8px 10px; font: inherit; font-weight: 400; }
 .pf-nutrition button { border: 1px solid transparent; border-radius: 8px; padding: 9px 13px; min-height: 44px; font: inherit; font-size: .9rem; font-weight: 600; cursor: pointer; }
-.pf-nutrition button.primary { color: #fff; background: var(--pf-accent, #5146dd); }
+.pf-nutrition button.primary { color: var(--pf-on-accent, #fff); background: var(--pf-accent, #5146dd); }
 .pf-nutrition button.primary:hover:not(:disabled) { background: var(--pf-accent-hover, #4237c4); }
-.pf-nutrition button.secondary { color: var(--pf-accent-ink, #3930a9); background: var(--pf-tint, #efedff); border-color: #dcd8f8; }
+.pf-nutrition button.secondary { color: var(--pf-accent-ink, #3930a9); background: var(--pf-tint, #efedff); border-color: var(--pf-line-strong, #c8cddc); }
 .pf-nutrition button.secondary:hover:not(:disabled) { border-color: var(--pf-accent, #5146dd); }
 .pf-nutrition button.link-button { padding: 5px 8px; color: var(--pf-accent-ink, #3930a9); background: transparent; }
 .pf-nutrition button:disabled, .pf-nutrition input:disabled { opacity: .55; cursor: wait; }
 .pf-nutrition :focus-visible { outline: 3px solid var(--pf-focus, #5146dd); outline-offset: 2px; }
 .pf-nutrition summary { cursor: pointer; font-weight: 650; min-height: 44px; display: flex; align-items: center; }
-.pf-nutrition .note { background: #f4f5fa; color: #454c5f; padding: 11px 13px; border-left: 3px solid var(--pf-teal, #096f70); border-radius: 0 8px 8px 0; font-size: .86rem; margin-top: 14px; }
+.pf-nutrition .note { background: var(--pf-subtle, #f4f5fa); color: var(--pf-muted, #5c6274); padding: 11px 13px; border-left: 3px solid var(--pf-teal, #096f70); border-radius: 0 8px 8px 0; font-size: .86rem; margin-top: 14px; }
 .pf-nutrition .estimate-value { margin: 12px 0 2px; font-size: 1.7rem; font-weight: 700; letter-spacing: -.03em; }
 .pf-nutrition .estimate > p, .pf-nutrition .estimate > details { margin-top: 12px; }
 .pf-nutrition .estimate li { margin: 6px 0; }
@@ -72,7 +72,7 @@ div#feature.pf-nutrition { padding: 36px 0 48px; }
 .pf-nutrition .food-item, .pf-nutrition .favourite { min-width: 0; }
 .pf-nutrition .trends > p { margin-top: 10px; }
 .pf-nutrition .trend-weeks { list-style: none; padding: 0; margin: 16px 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; }
-.pf-nutrition .trend-weeks li { border-top: 1px solid #e5e5ed; padding-top: 10px; min-width: 0; overflow-wrap: anywhere; }
+.pf-nutrition .trend-weeks li { border-top: 1px solid var(--pf-line, #dde1eb); padding-top: 10px; min-width: 0; overflow-wrap: anywhere; }
 .pf-nutrition .trend-weeks p { margin-top: 4px; }
 .pf-nutrition .trend-result { font-weight: 600; }
 .pf-nutrition .quick-add > * + * { margin-top: 14px; }
@@ -80,9 +80,11 @@ div#feature.pf-nutrition { padding: 36px 0 48px; }
 .pf-nutrition .quick-add fieldset { border: 0; padding: 0; margin: 14px 0; }
 .pf-nutrition .template-choice { display: flex; gap: 8px; align-items: center; margin: 8px 0; overflow-wrap: anywhere; }
 .pf-nutrition .template-choice input { width: auto; min-height: auto; }
-.pf-nutrition .preview { border-top: 1px solid #e5e5ed; padding-top: 14px; }
+.pf-nutrition .preview { border-top: 1px solid var(--pf-line, #dde1eb); padding-top: 14px; }
 .pf-nutrition .preview-row { margin: 12px 0; }
 .pf-nutrition .preview-row p { margin-top: 4px; }
 .pf-nutrition .quick-add, .pf-nutrition .quick-add form, .pf-nutrition .quick-add fieldset, .pf-nutrition .quick-add button, .pf-nutrition .quick-add label { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .pf-nutrition .quick-add button { white-space: normal; }
 .pf-nutrition .food-form > fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+
+.pf-nutrition .muted.completed { color: var(--pf-completion, #973f31); font-weight: 650; }

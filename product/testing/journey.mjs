@@ -126,8 +126,38 @@ try {
     await send('DOM.setFileInputFiles', {nodeId, files:[phoneFile]});
     await waitFor(() => document.querySelector('.pf-transfer .preview')?.textContent.includes('Review this import'), 'import preview');
   }
+  await send('Emulation.setEmulatedMedia', {features:[{name:'prefers-color-scheme', value:'dark'}]});
   await navigate(started.url);
   await waitFor(() => [...document.querySelectorAll('button,a')].some(el => el.textContent.trim() === 'Phone import'), 'navigation');
+  await waitFor(() => !!document.querySelector('.pf-today input[name=energy][value=Steady]'), 'Today check-in');
+  await evaluate(() => document.querySelector('.pf-today input[name=energy][value=Steady]').click());
+  await evaluate(() => document.querySelector('#menu-toggle').click());
+  assert.equal(await evaluate(() => document.querySelector('#menu-toggle').getAttribute('aria-expanded')), 'true');
+  assert.equal(await evaluate(() => document.querySelector('input[name=appearance][value=system]')?.checked), true, 'System appearance starts selected');
+  const background = () => evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const darkBackground = await background();
+  const chooseAppearance = value => evaluate(choice => {
+    const radio = document.querySelector(`input[name=appearance][value=${choice}]`);
+    if (!radio || !radio.labels.length) throw new Error(`Labelled appearance choice missing: ${choice}`);
+    radio.focus(); radio.click();
+  }, value);
+  await chooseAppearance('light');
+  const lightBackground = await background();
+  assert.notEqual(lightBackground, darkBackground, 'Light and dark backgrounds differ');
+  await send('Emulation.setEmulatedMedia', {features:[{name:'prefers-color-scheme', value:'light'}]});
+  await send('Emulation.setEmulatedMedia', {features:[{name:'prefers-color-scheme', value:'dark'}]});
+  assert.equal(await background(), lightBackground, 'Light choice overrides system changes');
+  await send('Emulation.setEmulatedMedia', {features:[{name:'prefers-color-scheme', value:'light'}]});
+  await chooseAppearance('dark');
+  assert.equal(await background(), darkBackground, 'Dark choice overrides the light system preference');
+  await chooseAppearance('system');
+  await send('Emulation.setEmulatedMedia', {features:[{name:'prefers-color-scheme', value:'light'}]});
+  await waitFor(color => getComputedStyle(document.body).backgroundColor === color, 'system light appearance', lightBackground);
+  assert.equal(await background(), lightBackground, 'System follows the light system preference');
+  await send('Emulation.setEmulatedMedia', {features:[{name:'prefers-color-scheme', value:'dark'}]});
+  await waitFor(color => getComputedStyle(document.body).backgroundColor === color, 'system dark appearance', darkBackground);
+  assert.equal(await background(), darkBackground, 'System follows the dark system preference');
+  assert.equal(await evaluate(() => document.querySelector('.pf-today input[name=energy][value=Steady]')?.checked), true, 'Appearance changes preserve the unsaved check-in');
   await clickText('Phone import', 'button, a');
   await choosePhoneFile();
   await clickText('Import to this Mac');

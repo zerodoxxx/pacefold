@@ -155,7 +155,7 @@ export function mount(host, ctx) {
       return node;
     };
     svgElement('title', {}, `Daily observations in ${unit}`);
-    svgElement('desc', {}, 'Previous period appears in grey, current period in violet. Empty dates leave gaps. The table below lists each day.');
+    svgElement('desc', {}, 'Previous and current periods are labeled below the chart. Empty dates leave gaps. The table below lists each day.');
     const values = items.filter(item => item.value != null).map(item => item.value);
     if (!values.length) { chart.replaceChildren(element('p', 'No measurements in these periods. Choose an earlier date or a longer period.')); return; }
     const min = Math.min(...values), max = Math.max(...values);
@@ -163,8 +163,9 @@ export function mount(host, ctx) {
     const low = Math.max(0, min - padding), high = max + padding;
     const x = i => 58 + (items.length === 1 ? 0 : i * 640 / (items.length - 1));
     const y = value => 177 - (value - low) / (high - low) * 145;
-    svgElement('rect', {x: 378, y: 16, width: 336, height: 161, fill: '#f0effe'});
-    svgElement('line', {x1: 52, y1: 177, x2: 710, y2: 177, stroke: '#bdbdc8'});
+    svgElement('rect', {x: 52, y: 16, width: 326, height: 161, fill: 'var(--pf-wisteria-tint, #f0eeff)'});
+    svgElement('rect', {x: 378, y: 16, width: 336, height: 161, fill: 'var(--pf-lagoon-tint, #e6f4f3)'});
+    svgElement('line', {x1: 52, y1: 177, x2: 710, y2: 177, stroke: 'var(--pf-line-strong, #bdbdc8)'});
     svgElement('text', {x: 46, y: 26, 'text-anchor': 'end'}, number(high));
     svgElement('text', {x: 46, y: 180, 'text-anchor': 'end'}, number(low));
     svgElement('text', {x: 58, y: 207}, items[0].date);
@@ -174,7 +175,7 @@ export function mount(host, ctx) {
     let prior = null;
     items.forEach((item, index) => {
       if (item.value == null) { prior = null; return; }
-      const color = index < items.length / 2 ? '#858595' : '#5146dd';
+      const color = index < items.length / 2 ? 'var(--pf-wisteria, #6350a1)' : 'var(--pf-lagoon, #096f70)';
       if (prior && index !== items.length / 2) svgElement('line', {x1: prior.x, y1: prior.y, x2: x(index), y2: y(item.value), stroke: color, 'stroke-width': 2});
       svgElement('circle', {cx: x(index), cy: y(item.value), r: items.length > 60 ? 2 : 3.5, fill: color});
       prior = {x: x(index), y: y(item.value)};

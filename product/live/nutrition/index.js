@@ -234,7 +234,7 @@ export function mount(host, ctx) {
     host.append(picker);
     const day = current(), total = totals(day.foods);
     const overview = el('section', undefined, 'overview');
-    const title = el('div'); title.append(el('h2', 'Daily record'), el('p', day.complete ? 'Marked complete' : 'In progress', 'muted'));
+    const title = el('div'); title.append(el('h2', 'Daily record'), el('p', day.complete ? 'Marked complete' : 'In progress', day.complete ? 'muted completed' : 'muted'));
     overview.append(title);
     const numbers = el('div', undefined, 'numbers');
     const card = (value, label, goal) => {

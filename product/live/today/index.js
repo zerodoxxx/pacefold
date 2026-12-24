@@ -66,6 +66,7 @@ export function mount(host, ctx) {
   let status = '';
   let problem = false;
   let focusAfterSave = '';
+  let animatePlan = false;
   const safeSummary = id => { try { return ctx.summary(id); } catch { return null; } };
   const summaryIds = ['training', 'nutrition', 'quit', 'insights', 'trends'];
   let summaries = Object.fromEntries(summaryIds.map(id => [id, safeSummary(id)]));
@@ -107,12 +108,15 @@ export function mount(host, ctx) {
     if (indicator) indicator.textContent = status;
   }
   function saveAction(action, completed, message) {
+    const saved = journal.days[date] || {};
+    const completionChange = Boolean(text(saved.plan).trim() && saved.done) !== Boolean(text(action).trim() && completed);
     const current = {...journal.days[date], plan: action, done: completed};
     return persist(() => saveDay(ctx, journal, date, current), message, () => {
       draft.plan = action;
       draft.done = completed;
       customOpen = false;
       focusAfterSave = 'completion';
+      animatePlan = completionChange;
     });
   }
   function saveCheckin() {
@@ -229,6 +233,8 @@ export function mount(host, ctx) {
     const proposals = ideas();
     const saved = journal.days[date] || {};
     const chosen = Boolean(text(saved.plan).trim());
+    if (chosen && saved.done) plan.dataset.state = 'done';
+    if (animatePlan) { plan.dataset.completionChange = ''; animatePlan = false; }
     const lead = proposals[0];
     const controls = el('div', null, 'actions');
     const apply = (proposal, index) => {

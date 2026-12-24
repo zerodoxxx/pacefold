@@ -94,10 +94,15 @@ try {
     fail=true; click('Mark done'); await flush();
     assert(host.textContent.includes('Could not save') && !host.textContent.includes('Done for today'), 'failure must retain unsaved status');
     assert(host.querySelector('[name=plan]').value==='Walk', 'failure lost draft');
+    assert(!host.querySelector('.daily-plan').getAnimations({subtree:true}).length, 'failed completion animated');
     fail=false; click('Mark done'); await flush();
     assert(stored.days[date].done && stored.days[date].plan==='Walk', 'completion was not saved');
+    const motionEnabled = matchMedia('(prefers-reduced-motion: no-preference)').matches && matchMedia('(forced-colors: none)').matches;
+    assert(host.textContent.includes('Done for today'), 'editor completion label missing');
+    assert(host.querySelector('.daily-plan').getAnimations({subtree:true}).length === (motionEnabled ? 1 : 0), 'editor completion animation does not match motion preferences');
     assert(host.querySelector('.week-review').textContent.includes('1 of 1 recorded plans marked done'), 'review lags completion');
     mount(host,ctx); assert(host.textContent.includes('Done for today'), 'completion missing after reload');
+    assert(!host.querySelector('.daily-plan').getAnimations({subtree:true}).length, 'completion replayed on reload');
     date='2026-12-22'; click('Undo'); await flush();
     assert(host.textContent.includes('date has changed') && stored.days['2026-12-21'].done, 'rollover changed old day');
     ctx.history={apple:{sleep:[{date:'2026-12-20',minutes:480}]},strong:{}};
