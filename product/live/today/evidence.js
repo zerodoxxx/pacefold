@@ -1,3 +1,5 @@
+import metrics from '../transfer/metrics.json' with {type:'json'};
+
 const DAY = 86400000;
 const array = value => Array.isArray(value) ? value : [];
 function day(value) {
@@ -39,7 +41,7 @@ export function readings(ctx) {
     .sort((a,b) => a.date.localeCompare(b.date)).reverse();
   let transferred = {};
   try { transferred = ctx.get?.('transfer') || {}; } catch { /* An unavailable transfer is missing data. */ }
-  const phone = array(transferred.days).filter(x => x && validDate(x.date) && day(x.date) >= now - 6 * DAY).map(x => ({date:x.date,...Object.fromEntries(['sleepMinutes','steps','workouts'].filter(key => numeric(x[key])).map(key => [key,x[key]]))})).filter(x => Object.keys(x).length > 1).sort((a,b) => b.date.localeCompare(a.date));
+  const phone = array(transferred.days).filter(x => x && validDate(x.date) && day(x.date) >= now - 6 * DAY).map(x => ({date:x.date,...Object.fromEntries(Object.keys(metrics).filter(key => numeric(x[key]) && (!metrics[key].positive || x[key] > 0) && (!metrics[key].integer || Number.isSafeInteger(x[key])) && (metrics[key].max == null || x[key] <= metrics[key].max)).map(key => [key,x[key]]))})).filter(x => Object.keys(x).length > 1).sort((a,b) => b.date.localeCompare(a.date));
   return {sleep:measure(sleep,now),steps:measure(candidates[0]?.rows || [],now),sessions, recentSessions:sessions.filter(x => day(x.date) >= now - 6 * DAY),mass,phone};
 }
 export function summarize(ctx) {
@@ -89,11 +91,18 @@ export function renderEvidence(ctx) {
   phone.append(element('h3','iPhone'));
   if (!r.phone.length) phone.append(element('p','No iPhone observations in the last 7 days.'));
   else for (const entry of r.phone) {
-    const parts = [];
-    if ('sleepMinutes' in entry) parts.push(`sleep ${duration(entry.sleepMinutes)}`);
-    if ('steps' in entry) parts.push(`steps ${entry.steps.toLocaleString()}`);
-    if ('workouts' in entry) parts.push(`workouts ${entry.workouts}`);
-    phone.append(element('p',`${entry.date}: ${parts.join(', ')}`));
+    const details = element('details');
+    details.append(element('summary', entry.date));
+    const groups = new Map();
+    for (const [field, definition] of Object.entries(metrics)) {
+      if (!Object.hasOwn(entry, field)) continue;
+      if (!groups.has(definition.group)) groups.set(definition.group, []);
+      const value = entry[field].toLocaleString();
+      const unit = definition.unit === 'count' ? '' : ` ${definition.unit}`;
+      groups.get(definition.group).push(`${definition.label.toLowerCase()} ${value}${unit}`);
+    }
+    for (const [group, parts] of groups) details.append(element('p', `${group}: ${parts.join(', ')}`));
+    phone.append(details);
   }
   if (r.phone.length) phone.append(element('small','iPhone data is shown separately from export data.'));
   const notes = element('details', undefined, 'method');

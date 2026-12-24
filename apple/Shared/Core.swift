@@ -10,6 +10,45 @@ struct Day: Codable, Equatable {
     var sleepMinutes: Int?
     var steps: Int?
     var workouts: Int?
+    var restingHeartRateBpm: Double? = nil
+    var hrvSDNNMs: Double? = nil
+    var activeEnergyKcal: Double? = nil
+    var weightKg: Double? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case date, sleepMinutes, steps, workouts, restingHeartRateBpm, hrvSDNNMs, activeEnergyKcal, weightKg
+    }
+
+    init(date: String, sleepMinutes: Int?, steps: Int?, workouts: Int?, restingHeartRateBpm: Double? = nil,
+         hrvSDNNMs: Double? = nil, activeEnergyKcal: Double? = nil, weightKg: Double? = nil) {
+        self.date = date
+        self.sleepMinutes = sleepMinutes
+        self.steps = steps
+        self.workouts = workouts
+        self.restingHeartRateBpm = restingHeartRateBpm
+        self.hrvSDNNMs = hrvSDNNMs
+        self.activeEnergyKcal = activeEnergyKcal
+        self.weightKg = weightKg
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        date = try container.decode(String.self, forKey: .date)
+        func optional<T: Decodable>(_ type: T.Type, _ key: CodingKeys) throws -> T? {
+            try container.contains(key) ? container.decode(T.self, forKey: key) : nil
+        }
+        sleepMinutes = try optional(Int.self, .sleepMinutes)
+        steps = try optional(Int.self, .steps)
+        workouts = try optional(Int.self, .workouts)
+        restingHeartRateBpm = try optional(Double.self, .restingHeartRateBpm)
+        hrvSDNNMs = try optional(Double.self, .hrvSDNNMs)
+        activeEnergyKcal = try optional(Double.self, .activeEnergyKcal)
+        weightKg = try optional(Double.self, .weightKg)
+    }
+
+    var hasNewMetrics: Bool {
+        restingHeartRateBpm != nil || hrvSDNNMs != nil || activeEnergyKcal != nil || weightKg != nil
+    }
 
     func validate() throws {
         let formatter = DateFormatter()
@@ -22,7 +61,11 @@ struct Day: Codable, Equatable {
               formatter.string(from: parsed) == date,
               sleepMinutes.map({ (0...1440).contains($0) }) ?? true,
               steps.map({ $0 >= 0 }) ?? true,
-              workouts.map({ $0 >= 0 }) ?? true else { throw JournalError.invalidData }
+              workouts.map({ $0 >= 0 }) ?? true,
+              restingHeartRateBpm.map({ $0.isFinite && $0 > 0 }) ?? true,
+              hrvSDNNMs.map({ $0.isFinite && $0 >= 0 }) ?? true,
+              activeEnergyKcal.map({ $0.isFinite && $0 >= 0 }) ?? true,
+              weightKg.map({ $0.isFinite && $0 > 0 }) ?? true else { throw JournalError.invalidData }
     }
 }
 
@@ -84,7 +127,7 @@ struct Journal: Codable {
     }
 
     private func validate() throws {
-        guard version == 1, Set(days.map(\.date)).count == days.count,
+        guard (version == 1 || version == 2), (version != 1 || !days.contains(where: \.hasNewMetrics)), Set(days.map(\.date)).count == days.count,
               Set(events.map(\.id)).count == events.count else { throw JournalError.invalidData }
         for day in days { try day.validate() }
         for event in events { _ = try event.canonical() }
@@ -122,6 +165,7 @@ struct Journal: Codable {
     mutating func replaceDays(_ days: [Day], at url: URL) throws {
         var next = self
         next.days = days.sorted { $0.date < $1.date }
+        next.version = days.contains(where: \.hasNewMetrics) ? 2 : 1
         try next.persist(to: url)
         self = next
     }
@@ -139,7 +183,9 @@ struct HealthDay {
     let activity: DateInterval
     let sleep: DateInterval
 
-    func summary(asleep: [DateInterval], steps: Int?, workoutStarts: [Date]) -> Day? {
+    func summary(asleep: [DateInterval], steps: Int?, workoutStarts: [Date],
+                 restingHeartRates: [Double] = [], hrvValues: [Double] = [],
+                 activeEnergyKcal: Double? = nil, weightsKg: [Double] = []) -> Day? {
         let clipped = asleep.compactMap { interval -> DateInterval? in
             let start = max(interval.start, sleep.start)
             let end = min(interval.end, sleep.end)
@@ -162,8 +208,21 @@ struct HealthDay {
         let validMinutes = minutes.flatMap { (0...1440).contains($0) ? $0 : nil }
         let validSteps = steps.flatMap { $0 >= 0 ? $0 : nil }
         let count = workoutStarts.filter { $0 >= activity.start && $0 < activity.end }.count
-        guard validMinutes != nil || validSteps != nil || count > 0 else { return nil }
-        return Day(date: date, sleepMinutes: validMinutes, steps: validSteps, workouts: count > 0 ? count : nil)
+        let resting = Self.median(restingHeartRates.filter { $0.isFinite && $0 > 0 })
+        let hrv = Self.median(hrvValues.filter { $0.isFinite && $0 >= 0 })
+        let energy = activeEnergyKcal.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+        let weights = Array(Set(weightsKg.filter { $0.isFinite && $0 > 0 })).sorted()
+        let weight = weights.isEmpty || weights.last! - weights.first! > 2 ? nil : Self.median(weights)
+        guard validMinutes != nil || validSteps != nil || count > 0 || resting != nil || hrv != nil || energy != nil || weight != nil else { return nil }
+        return Day(date: date, sleepMinutes: validMinutes, steps: validSteps, workouts: count > 0 ? count : nil,
+                   restingHeartRateBpm: resting, hrvSDNNMs: hrv, activeEnergyKcal: energy, weightKg: weight)
+    }
+
+    private static func median(_ values: [Double]) -> Double? {
+        let sorted = values.sorted()
+        guard !sorted.isEmpty else { return nil }
+        let middle = sorted.count / 2
+        return sorted.count.isMultiple(of: 2) ? sorted[middle - 1] / 2 + sorted[middle] / 2 : sorted[middle]
     }
 }
 

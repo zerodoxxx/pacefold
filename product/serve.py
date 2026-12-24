@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import signal
 import sqlite3
 import sys
 import threading
@@ -26,8 +27,14 @@ ASSETS.update({f'/{path}': path for path in (
     'insights/model.js', 'insights/analysis.js', 'trends/analysis.js', 'today/evidence.js',
     'quit/model.js', 'transfer/data.js', 'today/daily.js', 'nutrition/model.js',
     'journey/compare.js', 'training/analysis.js', 'insights/discovery.js',
-    'nutrition/templates.js', 'today/priorities.js', 'coach/context.js', 'quit/patterns.js',
+    'nutrition/templates.js', 'today/priorities.js', 'coach/context.js', 'quit/patterns.js', 'phone-sync.js', 'shortcut-setup.js', 'transfer/metrics.json',
 )})
+SHORTCUTS = {
+    '/sync-pacefold.shortcut': 'Sync Pacefold.shortcut',
+    '/sync-health.shortcut': 'Sync Pacefold Health.shortcut',
+    '/sync-activity.shortcut': 'Sync Pacefold Activity.shortcut',
+    '/share-strong.shortcut': 'Share Strong to Pacefold.shortcut',
+}
 COACH_LIMIT = 1024 * 1024
 CODEX_LIMIT = 16 * 1024
 SAVE_LIMIT = 8 * 1024 * 1024
@@ -82,8 +89,17 @@ def read_modules(db):
         data = decode(raw)
         if name not in IDS or version != 1 or type(revision) is not int or revision < 1 or not json_object(data):
             raise ValueError('Invalid journal')
+        if name == 'transfer' and data.get('version') == 3:
+            validate_v3(data)
         result[name] = {'revision': revision, 'data': data}
     return result
+
+
+def validate_v3(data):
+    try:
+        importlib.import_module('phone_validation').validate_transfer(data)
+    except (ImportError, AttributeError) as error:
+        raise ValueError('Transfer validation unavailable') from error
 
 
 class LocalServer(ThreadingHTTPServer):
@@ -103,10 +119,12 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def headers_for_response(self, status, content_type, size):
+    def headers_for_response(self, status, content_type, size, disposition=None):
         self.send_response(status)
         self.send_header('Content-Type', content_type)
         self.send_header('Content-Length', str(size))
+        if disposition:
+            self.send_header('Content-Disposition', disposition)
         self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
@@ -145,7 +163,25 @@ class Handler(BaseHTTPRequestHandler):
                     modules = read_modules(self.server.db)
             except (ValueError, sqlite3.Error, TypeError):
                 return self.send_json(500, {'error': 'Journal unavailable'})
-            return self.send_json(200, {'history': self.server.history, 'modules': modules, 'csrf': self.server.csrf, 'aiAvailable': self.server.gateway is not None, 'codexAvailable': self.server.codex_available, 'claudeAvailable': getattr(self.server, 'claude_available', False), 'assets': self.available_assets(), 'sources': self.server.sources})
+            response = {'history': self.server.history, 'modules': modules, 'csrf': self.server.csrf, 'aiAvailable': self.server.gateway is not None, 'codexAvailable': self.server.codex_available, 'claudeAvailable': getattr(self.server, 'claude_available', False), 'assets': self.available_assets(), 'sources': self.server.sources}
+            if getattr(self.server, 'phone_sync', None) is not None:
+                response['phoneSync'] = True
+            if getattr(self.server, 'shortcut_sync', None) is not None:
+                response['shortcutSync'] = True
+            return self.send_json(200, response)
+        if self.path in SHORTCUTS:
+            try:
+                filename = SHORTCUTS[self.path]
+                target = checked_path(ROOT / 'apple' / 'Shortcuts' / 'Signed' / filename)
+                if not target.is_file() or target.stat().st_size > 2 * 1024 * 1024:
+                    raise OSError('Missing shortcut')
+                body = target.read_bytes()
+                if not body.startswith(b'AEA1'):
+                    raise ValueError('Unsigned shortcut')
+            except (OSError, ValueError):
+                return self.send_json(404, {'error': 'Not found'})
+            self.headers_for_response(200, 'application/octet-stream', len(body), f'attachment; filename="{filename}"')
+            return self.wfile.write(body)
         path = ASSETS.get(self.path)
         if path is None:
             return self.send_json(404, {'error': 'Not found'})
@@ -156,8 +192,8 @@ class Handler(BaseHTTPRequestHandler):
             body = target.read_bytes()
         except (OSError, ValueError):
             return self.send_json(404, {'error': 'Not found'})
-        content_type = 'text/html' if target.suffix == '.html' else 'text/css' if target.suffix == '.css' else 'text/javascript'
-        self.headers_for_response(200, content_type + '; charset=utf-8', len(body))
+        content_type = 'text/html; charset=utf-8' if target.suffix == '.html' else 'text/css; charset=utf-8' if target.suffix == '.css' else 'application/json' if target.suffix == '.json' else 'text/javascript; charset=utf-8'
+        self.headers_for_response(200, content_type, len(body))
         self.wfile.write(body)
 
     def available_assets(self):
@@ -177,17 +213,17 @@ class Handler(BaseHTTPRequestHandler):
                 or len(self.headers.get_all('X-Pacefold-CSRF', [])) != 1
                 or not token.isascii() or not secrets.compare_digest(token, self.server.csrf)):
             return self.send_json(403, {'error': 'Request refused'})
-        if self.path not in ('/api/save', '/api/coach', '/api/coach/codex', '/api/coach/claude'):
+        if self.path not in ('/api/save', '/api/phone-sync', '/api/shortcut-sync', '/api/coach', '/api/coach/codex', '/api/coach/claude'):
             return self.send_json(404, {'error': 'Not found'})
-        if self.path != '/api/save':
-            provider = self.path.rsplit('/', 1)[-1] if self.path != '/api/coach' else 'openai'
-            with self.server.coach_log.request(provider) as trace:
-                self.coach_trace, self.coach_error = trace, None
-                try:
-                    return self.post_allowed()
-                finally:
-                    self.coach_trace, self.coach_error = None, None
-        return self.post_allowed()
+        if self.path in ('/api/save', '/api/phone-sync', '/api/shortcut-sync'):
+            return self.post_allowed()
+        provider = self.path.rsplit('/', 1)[-1] if self.path != '/api/coach' else 'openai'
+        with self.server.coach_log.request(provider) as trace:
+            self.coach_trace, self.coach_error = trace, None
+            try:
+                return self.post_allowed()
+            finally:
+                self.coach_trace, self.coach_error = None, None
 
     def post_allowed(self):
         try:
@@ -195,7 +231,7 @@ class Handler(BaseHTTPRequestHandler):
                     or len(self.headers.get_all('Content-Length', [])) != 1):
                 raise ValueError('Invalid body')
             length = int(self.headers.get('Content-Length', '-1'))
-            limit = SAVE_LIMIT if self.path == '/api/save' else CODEX_LIMIT if self.path in ('/api/coach/codex', '/api/coach/claude') else COACH_LIMIT
+            limit = SAVE_LIMIT if self.path == '/api/save' else 4096 if self.path in ('/api/phone-sync', '/api/shortcut-sync') else CODEX_LIMIT if self.path in ('/api/coach/codex', '/api/coach/claude') else COACH_LIMIT
             if length < 0 or length > limit:
                 raise ValueError('Invalid body')
             payload = decode(self.rfile.read(length))
@@ -205,6 +241,16 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             self.coach_error = 'invalid_input'
             return self.send_json(400, {'error': 'invalid_input' if self.path in ('/api/coach/codex', '/api/coach/claude') else 'Invalid input'})
+        if self.path in ('/api/phone-sync', '/api/shortcut-sync'):
+            sync = getattr(self.server, 'phone_sync' if self.path == '/api/phone-sync' else 'shortcut_sync', None)
+            if sync is None:
+                return self.send_json(404, {'error': 'Not found'})
+            try:
+                return self.send_json(200, sync.control(payload))
+            except ValueError:
+                return self.send_json(400, {'error': 'Invalid input'})
+            except Exception:
+                return self.send_json(503, {'error': 'Sync unavailable'})
         if self.path in ('/api/coach/codex', '/api/coach/claude'):
             is_claude = self.path == '/api/coach/claude'
             if payload.get('confirmed') is not True:
@@ -261,9 +307,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.coach_error = 'unavailable'
                 return self.send_json(503, {'error': 'Coach unavailable'})
         name, revision, data = payload.get('id'), payload.get('revision'), payload.get('data')
-        if name not in IDS or type(revision) is not int or revision < 0 or not json_object(data) or ('version' in data and (type(data['version']) is not int or data['version'] != 1)):
+        if name not in IDS or type(revision) is not int or revision < 0 or not json_object(data) or ('version' in data and (type(data['version']) is not int or data['version'] not in ((1, 2, 3) if name == 'transfer' else (1,)))):
             return self.send_json(400, {'error': 'Invalid input'})
         try:
+            if name == 'transfer' and data.get('version') == 3:
+                validate_v3(data)
             encoded = json.dumps(data, allow_nan=False, ensure_ascii=False, separators=(',', ':'))
             if len(encoded.encode('utf-8')) > SAVE_LIMIT:
                 raise ValueError('Too large')
@@ -287,11 +335,15 @@ def main(*, selected_only=False):
     parser.add_argument('--strong', type=Path, default=None if selected_only else ROOT / 'private/strong_workouts.csv')
     parser.add_argument('--state', type=Path, default=ROOT / 'private/product/journal.sqlite3')
     parser.add_argument('--port', type=int, default=0)
+    parser.add_argument('--sync-address', default=None)
+    parser.add_argument('--sync-port', type=int, default=8743)
+    parser.add_argument('--shortcut-port', type=int, default=None)
     parser.add_argument('--empty', action='store_true')
     parser.add_argument('--open', action='store_true', help='Open the local app in your browser.')
     args = parser.parse_args()
     os.umask(0o077)
-    if not 0 <= args.port <= 65535:
+    if (not 0 <= args.port <= 65535 or not 1 <= args.sync_port <= 65535
+            or (args.shortcut_port is not None and not 1024 <= args.shortcut_port <= 65535)):
         print('The port is invalid. Choose a port from 0 to 65535.', file=sys.stderr)
         return 1
     try:
@@ -335,6 +387,38 @@ def main(*, selected_only=False):
             db.close()
             print('Could not use that port. Choose another port or use --port 0.', file=sys.stderr)
             return 1
+        server.phone_sync = None
+        if args.sync_address is not None:
+            sync = None
+            try:
+                sync = importlib.import_module('phone_sync').PhoneSync(args.state, args.sync_address, args.sync_port)
+                sync.start()
+                server.phone_sync = sync
+            except Exception:
+                if sync is not None:
+                    try:
+                        sync.close()
+                    except Exception:
+                        pass
+                server.server_close()
+                db.close()
+                print('Could not start phone sync. Check the local address and port.', file=sys.stderr)
+                return 1
+        server.shortcut_sync = None
+        if sys.platform == 'darwin':
+            sync = None
+            try:
+                sync = importlib.import_module('shortcut_sync').ShortcutSync(args.state)
+                if args.shortcut_port is not None:
+                    sync.port = args.shortcut_port
+                sync.start()
+                server.shortcut_sync = sync
+            except Exception:
+                if sync is not None:
+                    try:
+                        sync.close()
+                    except Exception:
+                        pass
         server.db_lock = threading.Lock()
         server.codex_lock = threading.Lock()
         server.coach_log = coach_diagnostics.CoachLog(
@@ -364,13 +448,29 @@ def main(*, selected_only=False):
                 opened = False
             if not opened:
                 print('Could not open the browser. Open the printed address manually.', file=sys.stderr)
+        previous_sigterm = None
+        if threading.current_thread() is threading.main_thread():
+            def stop_on_sigterm(_signum, _frame):
+                raise KeyboardInterrupt
+            previous_sigterm = signal.getsignal(signal.SIGTERM)
+            signal.signal(signal.SIGTERM, stop_on_sigterm)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
         finally:
-            server.server_close()
-            db.close()
+            if previous_sigterm is not None:
+                signal.signal(signal.SIGTERM, previous_sigterm)
+            try:
+                if server.shortcut_sync is not None:
+                    server.shortcut_sync.close()
+            finally:
+                try:
+                    if server.phone_sync is not None:
+                        server.phone_sync.close()
+                finally:
+                    server.server_close()
+                    db.close()
     except (OSError, ValueError, sqlite3.Error, UnicodeError):
         print('Could not start the local app. Check the inputs and journal.', file=sys.stderr)
         return 1

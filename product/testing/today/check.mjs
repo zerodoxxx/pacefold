@@ -1,4 +1,4 @@
-import {mkdtemp, cp, writeFile, rm} from 'node:fs/promises';
+import {mkdtemp, cp, writeFile, rm, mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 const dir = await mkdtemp(join(tmpdir(), 'pacefold-today-'));
 try {
   await cp(resolve('product/live/today'), join(dir, 'today'), {recursive: true});
+  await mkdir(join(dir, 'transfer'));
+  await cp(resolve('product/live/transfer/metrics.json'), join(dir, 'transfer', 'metrics.json'));
   await writeFile(join(dir, 'check.html'), `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="./today/style.css"><div class="pf-today"></div><pre id="result">pending</pre><script type="module">
   import {mount} from './today/index.js';
   const host = document.querySelector('.pf-today');
@@ -99,16 +101,21 @@ try {
     date='2026-12-22'; click('Undo'); await flush();
     assert(host.textContent.includes('date has changed') && stored.days['2026-12-21'].done, 'rollover changed old day');
     ctx.history={apple:{sleep:[{date:'2026-12-20',minutes:480}]},strong:{}};
-    ctx.get=id=>id==='today'?{profile:{training:'Swimming'}}:id==='transfer'?{days:[{date:'2026-12-21',steps:0}]}:{};
+    ctx.get=id=>id==='today'?{profile:{training:'Swimming'}}:id==='transfer'?{days:[{date:'2026-12-21',steps:0,proteinG:0,walkingRunningKm:1.5}]}:{};
     ctx.summary=id=>id==='nutrition'?{todayProteinG:0,completeDays:0}:null;
     mount(host,ctx);
     assert(host.querySelector('.briefing').textContent.includes('2026-12-21') && host.querySelector('.briefing').textContent.includes('steps 0') && host.querySelector('.briefing').textContent.includes('separate'), 'dated iPhone zero missing from briefing');
+    assert(host.querySelector('.briefing').textContent.includes('protein 0 g') && host.querySelector('.briefing').textContent.includes('walking and running distance 1.5 km'), 'new grouped readings absent');
     assert(host.textContent.includes('Training preference: Swimming'), 'saved preference missing from action');
     assert(host.textContent.includes('0 g protein for 2026-12-22'), 'recorded zero protein omitted');
     click('Other ideas'); click('Use fallback');
     assert(host.querySelector('[name=plan]').value==='Spend five minutes on a chosen task', 'fallback did not fill custom editor');
     input=host.querySelector('[name=plan]'); input.value='My own action'; input.dispatchEvent(new Event('input',{bubbles:true}));
     assert(host.querySelector('[name=plan]').value==='My own action' && !host.querySelector('[name=planChoice]'), 'custom action leaves the previous idea selected');
+    ctx.get=id=>id==='today'?{profile:{training:'Swimming'}}:id==='transfer'?{days:[{date:'2026-12-22',steps:1234}]}:{};
+    window.dispatchEvent(new Event('pacefold-transfer-updated'));
+    assert(host.querySelector('.briefing').textContent.includes('1,234') && host.querySelector('[name=plan]').value==='My own action', 'phone update did not refresh evidence while preserving draft');
+    assert([...host.querySelectorAll('button')].some(node=>node.textContent==='Compare periods'), 'phone update removed comparison control');
     change('morningCaffeine', 'no');
     click('Apply plan'); await flush();
     assert(!stored.days['2026-12-22'].habits && host.querySelector('[name=morningCaffeine]:checked').value==='no', 'saving the action saved or lost a check-in draft');

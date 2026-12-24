@@ -6,7 +6,7 @@
 /apple_health_export/
 /app/
 /tests/
-/docs/adr/
+/docs/adr/*
 **/xcuserdata/
 **/DerivedData/
 **/.build/
@@ -18,6 +18,9 @@
 !/Choose Pacefold Exports.command
 !/README.html
 !/Start Pacefold.command
+!/Stop Pacefold.command
+!/Pacefold.app/Contents/Info.plist
+!/Pacefold.app/Contents/MacOS/Pacefold
 !/apple/.gitignore
 !/apple/Pacefold.xcodeproj/project.pbxproj
 !/apple/Pacefold.xcodeproj/xcshareddata/xcschemes/Pacefold.xcscheme
@@ -27,6 +30,19 @@
 !/apple/Phone/Info.plist
 !/apple/Phone/Pacefold.entitlements
 !/apple/Phone/PhoneApp.swift
+!/apple/Phone/PairScanner.swift
+!/apple/Phone/PhoneSync.swift
+!/apple/Probe/MacProbe.swift
+!/apple/Shortcuts/Pacefold Steps.shortcut
+!/apple/Shortcuts/Sync Pacefold.shortcut
+!/apple/Shortcuts/Signed/Sync Pacefold.shortcut
+!/apple/Shortcuts/build_health.py
+!/apple/Shortcuts/Sync Pacefold Health.shortcut
+!/apple/Shortcuts/Sync Pacefold Activity.shortcut
+!/apple/Shortcuts/Signed/Sync Pacefold Activity.shortcut
+!/apple/Shortcuts/Share Strong to Pacefold.shortcut
+!/apple/Shortcuts/Signed/Sync Pacefold Health.shortcut
+!/apple/Shortcuts/Signed/Share Strong to Pacefold.shortcut
 !/apple/Shared/CompanionLink.swift
 !/apple/Shared/Core.swift
 !/apple/Tests/CoreTests.swift
@@ -34,11 +50,19 @@
 !/apple/Watch/Info.plist
 !/apple/Watch/WatchApp.swift
 !/docs/docs.css
+!/docs/adr/0016-local-phone-sync.html
+!/docs/adr/0017-shortcut-receiver.html
+!/docs/adr/0018-health-and-strong.html
+!/docs/adr/0019-background-launch.html
 !/docs/product/0001-local-snapshot.html
 !/docs/product/0002-mac.html
 !/docs/product/0003-personal-decisions.html
 !/docs/product/app.html
 !/docs/product/apple/index.html
+!/docs/product/apple/connectivity.html
+!/docs/product/apple/sync.html
+!/docs/product/apple/shortcuts.html
+!/docs/product/apple/health-sync.html
 !/docs/product/backup/index.html
 !/docs/product/checks.html
 !/docs/product/coach/0001-context.html
@@ -72,6 +96,7 @@
 !/product/coach_gateway.py
 !/product/coach_history.py
 !/product/coach_journal.py
+!/product/health_summary.py
 !/product/codex_cli.py
 !/product/claude_cli.py
 !/product/dashboard.css
@@ -93,6 +118,8 @@
 !/product/live/journey/index.js
 !/product/live/journey/style.css
 !/product/live/main.js
+!/product/live/phone-sync.js
+!/product/live/shortcut-setup.js
 !/product/live/nutrition/index.js
 !/product/live/nutrition/model.js
 !/product/live/nutrition/style.css
@@ -109,13 +136,20 @@
 !/product/live/training/style.css
 !/product/live/transfer/data.js
 !/product/live/transfer/index.js
+!/product/live/transfer/metrics.json
 !/product/live/transfer/style.css
 !/product/live/trends/analysis.js
 !/product/live/trends/index.js
 !/product/live/trends/style.css
 !/product/metrics.js
 !/product/metrics.test.mjs
+!/product/launcher.py
 !/product/serve.py
+!/product/PairQR.swift
+!/product/phone_sync.py
+!/product/phone_validation.py
+!/product/shortcut_ssh.py
+!/product/shortcut_sync.py
 !/product/strong.py
 !/product/test_apple.py
 !/product/test_build.py
@@ -142,7 +176,16 @@
 !/product/testing/runtime/check.mjs
 !/product/testing/runtime/test_coach_logging.py
 !/product/testing/runtime/test_codex_service.py
+!/product/testing/runtime/test_launcher.py
 !/product/testing/runtime/test_service.py
+!/product/testing/runtime/test_phone_sync.py
+!/product/testing/runtime/test_sync_service.py
+!/product/testing/runtime/test_shortcut_ssh.py
+!/product/testing/runtime/test_shortcut_sync.py
+!/product/testing/runtime/test_shortcut_service.py
+!/product/testing/runtime/test_health_summary.py
+!/product/testing/runtime/test_v3_validation.py
+!/product/testing/runtime/test_strong_share.py
 !/product/testing/today/check.mjs
 !/product/testing/today/daily.test.mjs
 !/product/testing/today/evidence.test.mjs
@@ -150,6 +193,12 @@
 !/product/testing/training/analysis.test.mjs
 !/product/testing/training/journal.test.mjs
 !/product/testing/transfer/data.test.mjs
+!/product/testing/transfer/sync.test.mjs
+!/product/testing/transfer/test_shortcut.py
+!/product/testing/transfer/test_health_shortcut.py
+!/product/testing/transfer/presentation.test.mjs
+!/product/testing/transfer/shortcut-journey.mjs
+!/product/testing/transfer/shortcut_fixture.py
 !/product/testing/transfer/phone.json
 !/product/testing/trends/analysis.test.mjs
 !/product/testing/trends/check.mjs

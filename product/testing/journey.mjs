@@ -131,7 +131,7 @@ try {
   await clickText('Phone import', 'button, a');
   await choosePhoneFile();
   await clickText('Import to this Mac');
-  await waitFor(() => document.querySelector('.pf-transfer [role=status]')?.textContent.includes('Import saved'), 'import saved');
+  await waitFor(() => document.querySelector('.pf-transfer .status[role=status]')?.textContent.includes('Import saved on this Mac.'), 'import saved');
   await clickText('View quit log');
   await waitFor(() => document.querySelectorAll('.pf-quit [data-history] .history-item').length === 1, 'phone event in quit history');
   assert.equal(await evaluate(() => document.querySelector('.pf-quit [data-history]').textContent.includes('From phone')), true);

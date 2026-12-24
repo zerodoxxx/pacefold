@@ -23,3 +23,42 @@
 .pf-transfer dt { font-weight: 600; overflow-wrap: anywhere; }
 .pf-transfer dd { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 32rem) { .pf-transfer .reading { grid-template-columns: 1fr; gap: .15rem; } }
+
+.pf-transfer .shortcut-setup { background: #fff; border: 1px solid #dddde6; border-radius: .75rem; margin: 1rem 0; padding: clamp(1rem, 3vw, 1.5rem); }
+.pf-transfer .shortcut-setup h2 { margin-top: 0; }
+.pf-transfer .shortcut-setup h3 { margin-top: .5rem; }
+.pf-transfer .shortcut-status { color: var(--pf-muted); min-height: 1.5em; }
+.pf-transfer .shortcut-wizard { border-top: 1px solid #dddde6; margin-top: .9rem; padding-top: .8rem; }
+.pf-transfer .shortcut-progress { color: #5146dd; font-size: .9rem; font-weight: 650; margin: 0 0 .5rem; }
+.pf-transfer .shortcut-progress-track { display: flex; gap: .35rem; max-width: 15rem; margin-bottom: 1rem; }
+.pf-transfer .shortcut-progress-track span { background: #e4e6ee; border-radius: 1rem; flex: 1; height: .25rem; }
+.pf-transfer .shortcut-progress-track .is-active { background: #5146dd; }
+.pf-transfer .shortcut-step { display: grid; grid-template-columns: minmax(0, 1fr) minmax(12rem, 17rem); gap: 1.5rem; align-items: center; }
+.pf-transfer .shortcut-step-content { min-width: 0; }
+.pf-transfer .shortcut-step-content p { max-width: 52ch; }
+.pf-transfer .shortcut-example { background: #f4f3ff; border-radius: .75rem; padding: 1rem; }
+.pf-transfer .shortcut-example-screen { background: #fff; border: 1px solid #dedbed; border-radius: .7rem; box-shadow: 0 4px 16px #27236b0d; display: grid; gap: .45rem; padding: 1rem; }
+.pf-transfer .shortcut-example-caption { color: #666b80; font-size: .8rem; }
+.pf-transfer .shortcut-example-heading { color: #191d2b; padding-bottom: .45rem; }
+.pf-transfer .shortcut-example-row { border-top: 1px solid #ebeaf2; color: #4b5064; font-size: .86rem; padding-top: .45rem; }
+.pf-transfer .shortcut-example-row:last-child { color: #4036af; font-weight: 650; }
+.pf-transfer .shortcut-controls, .pf-transfer .shortcut-connected, .pf-transfer .shortcut-review { margin-top: 1rem; }
+.pf-transfer .shortcut-review:empty { display: none; }
+.pf-transfer .shortcut-controls, .pf-transfer .shortcut-review { display: flex; flex-wrap: wrap; gap: .65rem; align-items: center; }
+.pf-transfer .shortcut-review h3, .pf-transfer .shortcut-review p, .pf-transfer .shortcut-review ul { flex-basis: 100%; }
+.pf-transfer .shortcut-connected button { margin-right: .5rem; }
+.pf-transfer .shortcut-download { display: inline-block; background: #5146dd; border-radius: .45rem; color: white; font-weight: 650; padding: .65rem .9rem; text-decoration: none; }
+.pf-transfer .shortcut-download:focus-visible { outline: 3px solid #5146dd; outline-offset: 3px; }
+.pf-transfer .shortcut-note { color: var(--pf-muted); font-size: .9rem; }
+.pf-transfer .shortcut-values { max-width: 40rem; }
+.pf-transfer .shortcut-value { border-top: 1px solid #dddde6; padding: .6rem 0; }
+.pf-transfer .shortcut-value dd { align-items: center; display: flex; flex-wrap: wrap; gap: .6rem; }
+.pf-transfer .shortcut-value dd span, .pf-transfer .shortcut-address, .pf-transfer .shortcut-fingerprint { overflow-wrap: anywhere; }
+.pf-transfer .shortcut-step label { display: block; font-weight: 650; margin-top: 1rem; }
+.pf-transfer .shortcut-step textarea { border: 1px solid #a6a6b4; border-radius: .45rem; display: block; font: inherit; max-width: 100%; min-height: 5rem; padding: .6rem; resize: vertical; width: 100%; }
+.pf-transfer .shortcut-error { color: #a32638; min-height: 1.5em; }
+.pf-transfer .shortcut-setup [hidden] { display: none; }
+@media (max-width: 42rem) {
+  .pf-transfer .shortcut-step { grid-template-columns: 1fr; gap: .9rem; }
+  .pf-transfer .shortcut-example { display: none; }
+}

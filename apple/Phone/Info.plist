@@ -23,7 +23,16 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Pacefold reads sleep, steps, and workouts to show your recent brief.</string>
+	<string>Pacefold reads sleep, steps, workouts, heart rate, heart rate variability, active energy and weight to show your recent brief.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Scan the pairing code shown on your Mac.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Connect to your paired Mac to sync health summaries and moments.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 </dict>

@@ -1,4 +1,5 @@
 import {previewFile, resolvePreview} from './data.js';
+import metrics from './metrics.json' with {type:'json'};
 export {summarize} from './data.js';
 
 const element = (tag, text, className) => {
@@ -23,6 +24,39 @@ const timeLabel = value => {
   return Number.isNaN(date.valueOf()) ? value : date.toLocaleString(undefined, {day:'numeric', month:'short', year:'numeric', hour:'numeric', minute:'2-digit'});
 };
 
+export function readingGroups(day) {
+  const groups = new Map();
+  for (const [field, definition] of Object.entries(metrics)) {
+    if (!Object.hasOwn(day, field) || !Number.isFinite(day[field])) continue;
+    if (!groups.has(definition.group)) groups.set(definition.group, []);
+    const unit = definition.unit === 'count' ? '' : ` ${definition.unit}`;
+    groups.get(definition.group).push(`${definition.label.toLowerCase()} ${number(day[field])}${unit}`);
+  }
+  return groups;
+}
+
+export function sessionSummary(sets) {
+  return sets.map(set => {
+    const reps = set.reps == null ? 'reps not recorded' : `${number(set.reps)} reps`;
+    const load = set.load == null ? 'load not recorded' : `load ${number(set.load)} (unit not recorded)`;
+    return `${set.exercise} · ${reps} · ${load}`;
+  }).join('; ');
+}
+
+function sessionDetails(parent, sessions) {
+  if (!sessions?.length) return;
+  const details = element('details');
+  details.append(element('summary', `Strong sessions (${sessions.length})`));
+  for (const session of sessions) {
+    const item = element('details');
+    item.append(element('summary', `${session.start} · ${session.sets.length} ${session.sets.length === 1 ? 'set' : 'sets'}`));
+    const list = element('ul', undefined, 'samples');
+    for (const set of session.sets) list.append(element('li', sessionSummary([set])));
+    item.append(list); details.append(item);
+  }
+  parent.append(details);
+}
+
 function readingRow(list, label, records, units = '') {
   const valid = records.filter(record => typeof record.date === 'string' && Number.isFinite(record.value));
   if (!valid.length) return;
@@ -42,15 +76,24 @@ function coverage(ctx) {
   section.append(element('h2', 'Readings and coverage'), element('p', 'Sources are shown separately. Missing readings remain unknown.'));
   const phone = element('dl');
   const days = ctx.get('transfer')?.days || [];
-  readingRow(phone, 'Phone sleep', days.filter(day => day.sleepMinutes !== undefined).map(day => ({date: day.date, value: day.sleepMinutes})), ' min');
-  readingRow(phone, 'Phone steps', days.filter(day => day.steps !== undefined).map(day => ({date: day.date, value: day.steps})));
-  readingRow(phone, 'Phone workouts', days.filter(day => day.workouts !== undefined).map(day => ({date: day.date, value: day.workouts})));
+  const metricGroups = new Map();
+  for (const [field, definition] of Object.entries(metrics)) {
+    const records = days.filter(day => day[field] !== undefined).map(day => ({date:day.date, value:day[field]}));
+    if (!records.length) continue;
+    if (!metricGroups.has(definition.group)) metricGroups.set(definition.group, element('dl'));
+    readingRow(metricGroups.get(definition.group), definition.label, records, definition.unit === 'count' ? '' : ` ${definition.unit}`);
+  }
   const events = ctx.get('transfer')?.events || [];
   const newestEvent = events.reduce((latest, event) => !latest || Date.parse(event.at) > Date.parse(latest) ? event.at : latest, null);
   const eventRow = element('div', undefined, 'reading');
   eventRow.append(element('dt', 'Quit events'), element('dd', events.length ? `${events.length} ${events.length === 1 ? 'event' : 'events'} · latest ${timeLabel(newestEvent)}` : 'No recorded events'));
   if (events.length) phone.append(eventRow);
-  if (phone.childElementCount) section.append(element('h3', 'Phone transfer'), phone);
+  if (phone.childElementCount || metricGroups.size) {
+    section.append(element('h3', 'Phone transfer'));
+    for (const [group, list] of metricGroups) { const details = element('details'); details.append(element('summary', group), list); section.append(details); }
+    if (phone.childElementCount) section.append(phone);
+  }
+  sessionDetails(section, ctx.get('transfer')?.strongSessions || []);
   const history = ctx.history || {};
   const historical = element('dl');
   readingRow(historical, 'Apple sleep', (history.apple?.sleep || []).map(day => ({date: day.date, value: day.minutes})), ' min');
@@ -73,7 +116,13 @@ function coverage(ctx) {
 export function mount(host, ctx) {
   let alive = true, generation = 0, draft = null, saving = false;
   const heading = element('h1', 'Phone import');
-  const intro = element('p', 'Choose a JSON export from your iPhone. Review the contents before adding them to this Mac.');
+  const manualHeading = element('h2', 'Import a file instead');
+  const intro = element('p', 'You can also choose a JSON export from your iPhone. Review the contents before adding them to this Mac.');
+  const shortcuts = document.createElement('details');
+  shortcuts.dataset.shortcuts = '';
+  const shortcutsTitle = element('summary', 'Use Apple Shortcuts without the Pacefold app');
+  const shortcutsSteps = element('p', 'Run Pacefold Steps on your iPhone and compare the count with Health. Share the JSON file by AirDrop to your Mac. Choose the .json file below, review it and confirm the import. No QR code is needed. This transfer is not automatic.');
+  shortcuts.append(shortcutsTitle, shortcutsSteps);
   const other = button('Apple Health and Strong instructions');
   other.dataset.openHistory = '';
   const label = element('label', 'Choose a JSON file', 'file-label');
@@ -94,11 +143,12 @@ export function mount(host, ctx) {
   insights.addEventListener('click', () => ctx.go('insights'));
   quit.addEventListener('click', () => ctx.go('quit'));
   links.append(insights, quit);
-  host.replaceChildren(heading, intro, label, hint, other, status, preview, current, links);
+  host.replaceChildren(heading, shortcuts, manualHeading, intro, label, hint, other, status, preview, current, links);
   const refresh = () => current.replaceChildren(coverage(ctx));
   const clear = () => { draft = null; preview.replaceChildren(); input.value = ''; };
   const message = text => {status.textContent = text;};
   refresh();
+  window.addEventListener('pacefold-transfer-updated', refresh);
 
   input.addEventListener('change', async () => {
     const selected = input.files?.[0];
@@ -109,7 +159,7 @@ export function mount(host, ctx) {
     if (!selected) { message(''); return; }
     message('Checking the selected file…');
     try {
-      const result = await previewFile(selected, ctx.get('transfer'));
+      const result = await previewFile(selected, ctx.previewTransfer ? ctx.previewTransfer() : ctx.get('transfer'));
       if (!alive || token !== generation) return;
       draft = result;
       const incoming = result.incoming;
@@ -117,11 +167,11 @@ export function mount(host, ctx) {
       const title = element('h2', 'Review this import');
       title.tabIndex = -1;
       const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-      const counts = element('p', `${plural(result.addedDays, 'new day')}, ${plural(result.updatedDays, 'day')} with added readings, ${plural(result.addedEvents, 'new event')}, ${plural(result.duplicates, 'unchanged record')}.`);
+      const counts = element('p', `${plural(result.addedDays, 'new day')}, ${plural(result.updatedDays, 'day')} with added readings, ${plural(result.addedEvents, 'new event')}, ${plural(result.addedSessions || 0, 'new Strong session')}, ${plural(result.duplicates, 'unchanged record')}.`);
       const range = element('p', dates.length ? `Phone day range ${dateLabel(dates[0])} to ${dateLabel(dates.at(-1))}.` : 'No daily readings in this file.');
       const list = element('ul', undefined, 'samples');
       for (const day of incoming.days.slice(0, 3)) {
-        const fields = [day.sleepMinutes === undefined ? null : `sleep ${number(day.sleepMinutes)} min`, day.steps === undefined ? null : `steps ${number(day.steps)}`, day.workouts === undefined ? null : `workouts ${number(day.workouts)}`].filter(Boolean);
+        const fields = [...readingGroups(day)].flatMap(([, values]) => values);
         list.append(element('li', `${dateLabel(day.date)} · ${fields.join(', ') || 'no readings'}`));
       }
       for (const event of incoming.events.slice(0, 3)) {
@@ -132,25 +182,32 @@ export function mount(host, ctx) {
       }
       const confirm = button('Import to this Mac');
       confirm.className = 'primary';
-      const hasAdditions = !!(result.addedDays || result.updatedDays || result.addedEvents);
+      const hasAdditions = !!(result.addedDays || result.updatedDays || result.addedEvents || result.addedSessions);
       let choice;
       confirm.disabled = !hasAdditions || result.changes.length > 0;
       const cancel = button('Cancel');
       const actions = element('div', undefined, 'actions');
       actions.append(confirm, cancel);
       preview.append(title, counts, range, list);
+      sessionDetails(preview, incoming.strongSessions || []);
       const noChange = element('p', 'Keeping the saved readings would make no changes.');
       noChange.hidden = true;
       if (result.changes.length) {
         const changes = element('ul', undefined, 'samples');
-        const labels = {sleepMinutes: ['Sleep', ' min'], steps: ['Steps', ' steps'], workouts: ['Workouts', ' workouts']};
         for (const change of result.changes) {
-          const [label, unit] = labels[change.field];
-          changes.append(element('li', `${dateLabel(change.date)} · ${label} · saved ${number(change.saved)}${unit} · phone ${number(change.phone)}${unit}`));
+          if (change.field === 'strongSessions') {
+            const item = element('li', `${change.date} · Strong session`);
+            item.append(element('p', `Saved: ${sessionSummary(change.saved)}`), element('p', `Phone: ${sessionSummary(change.phone)}`));
+            changes.append(item);
+          } else {
+            const definition = metrics[change.field];
+            const unit = definition.unit === 'count' ? '' : ` ${definition.unit}`;
+            changes.append(element('li', `${dateLabel(change.date)} · ${definition.label} · saved ${number(change.saved)}${unit} · phone ${number(change.phone)}${unit}`));
+          }
         }
         const fieldset = element('fieldset', undefined, 'changes');
         fieldset.append(element('legend', 'Choose which readings to keep'), changes,
-          element('p', 'Both choices include new events, new days and added readings.'));
+          element('p', 'Both choices include new events, new days, added readings and new Strong sessions.'));
         for (const [value, text] of [['keep', 'Keep saved readings'], ['phone', 'Use phone updates']]) {
           const label = element('label');
           const radio = element('input');
@@ -208,5 +265,5 @@ export function mount(host, ctx) {
       status.focus();
     }
   });
-  return () => { alive = false; ++generation; draft = null; };
+  return () => { window.removeEventListener('pacefold-transfer-updated', refresh); alive = false; ++generation; draft = null; };
 }

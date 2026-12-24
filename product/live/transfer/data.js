@@ -1,9 +1,21 @@
+import catalog from './metrics.json' with {type:'json'};
+
+export const METRICS = catalog;
+export function formatReading(field, value) {
+  const metric = METRICS[field];
+  if (!metric) return String(value);
+  return `${metric.label} ${Number(value).toLocaleString()}${metric.unit && metric.unit !== 'count' ? ` ${metric.unit}` : ''}`;
+}
+
 const LIMIT = 2 * 1024 * 1024;
-const DAY_FIELDS = ['sleepMinutes', 'steps', 'workouts'];
+const ORIGINAL_FIELDS = ['sleepMinutes', 'steps', 'workouts'];
+const EXTRA_FIELDS = ['restingHeartRateBpm', 'hrvSDNNMs', 'activeEnergyKcal', 'weightKg'];
+const DAY_FIELDS = Object.keys(METRICS);
 const EVENT_FIELDS = ['id', 'at', 'kind', 'trigger', 'intensity', 'count'];
 const own = (object, key) => Object.hasOwn(object, key);
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const integer = (value, min, max = Number.MAX_SAFE_INTEGER) => Number.isSafeInteger(value) && value >= min && value <= max;
+const finite = (value, positive = false) => typeof value === 'number' && Number.isFinite(value) && (positive ? value > 0 : value >= 0);
 
 function allowed(value, fields) {
   return object(value) && Object.keys(value).every(key => fields.includes(key));
@@ -24,16 +36,45 @@ function validTimestamp(value) {
     (match[5] === 'Z' || (+match[6] <= 23 && +match[7] <= 59)) && Number.isFinite(Date.parse(value));
 }
 
+function validSession(session) {
+  if (!allowed(session, ['start', 'sets']) || typeof session.start !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(session.start) ||
+      !validDate(session.start.slice(0, 10)) || +session.start.slice(11,13) > 23 ||
+      +session.start.slice(14,16) > 59 || +session.start.slice(17,19) > 59 ||
+      !Array.isArray(session.sets) || !session.sets.length) return false;
+  return session.sets.every(set => allowed(set, ['exercise','reps','load']) &&
+    own(set, 'exercise') && own(set, 'reps') && own(set, 'load') &&
+    typeof set.exercise === 'string' && set.exercise === set.exercise.trim() &&
+    set.exercise.length > 0 && new TextEncoder().encode(set.exercise).length <= 200 &&
+    !/[\x00-\x1f\x7f-\x9f]/.test(set.exercise) &&
+    (set.reps === null || integer(set.reps, 1)) &&
+    (set.load === null || (finite(set.load) && set.load <= Number.MAX_SAFE_INTEGER)));
+}
+
+function validMetric(field, value) {
+  const meta = METRICS[field];
+  return !!meta && (meta.integer ? integer(value, meta.positive ? 1 : 0) : finite(value, meta.positive)) &&
+    value <= Number.MAX_SAFE_INTEGER && (meta.max === null || meta.max === undefined || value <= meta.max);
+}
+
 function validate(data, emptyAllowed) {
-  if (!allowed(data, ['version', 'days', 'events']) || data.version !== 1 || !Array.isArray(data.days) || !Array.isArray(data.events)) {
-    throw new Error('Expected a version 1 file with days and events arrays.');
+  if (!allowed(data, data?.version === 3 ? ['version', 'days', 'events', 'strongSessions'] : ['version', 'days', 'events']) ||
+      ![1, 2, 3].includes(data.version) || !Array.isArray(data.days) || !Array.isArray(data.events) ||
+      (own(data, 'strongSessions') && !Array.isArray(data.strongSessions))) {
+    throw new Error('Expected a supported transfer with days and events arrays.');
   }
-  if (!emptyAllowed && data.days.length === 0 && data.events.length === 0) throw new Error('The file has no days or events.');
+  if (!emptyAllowed && data.days.length === 0 && data.events.length === 0 && !data.strongSessions?.length) throw new Error('The file has no days or events.');
   for (let i = 0; i < data.days.length; i++) {
     const day = data.days[i];
-    if (!allowed(day, ['date', ...DAY_FIELDS]) || !validDate(day.date) ||
+    const fields = data.version === 1 ? ORIGINAL_FIELDS : data.version === 2 ? [...ORIGINAL_FIELDS, ...EXTRA_FIELDS] : DAY_FIELDS;
+    if (!allowed(day, ['date', ...fields]) || !validDate(day.date) ||
       (own(day, 'sleepMinutes') && !integer(day.sleepMinutes, 0, 1440)) ||
-      (own(day, 'steps') && !integer(day.steps, 0)) || (own(day, 'workouts') && !integer(day.workouts, 0))) {
+      (own(day, 'steps') && !integer(day.steps, 0)) || (own(day, 'workouts') && !integer(day.workouts, 0)) ||
+      (own(day, 'restingHeartRateBpm') && !finite(day.restingHeartRateBpm, true)) ||
+      (own(day, 'hrvSDNNMs') && !finite(day.hrvSDNNMs)) ||
+      (own(day, 'activeEnergyKcal') && !finite(day.activeEnergyKcal)) ||
+      (own(day, 'weightKg') && !finite(day.weightKg, true)) ||
+      (data.version === 3 && fields.some(field => own(day, field) && !validMetric(field, day[field])))) {
       throw new Error(`Invalid day at position ${i + 1}. Check its date, fields and values.`);
     }
   }
@@ -46,6 +87,26 @@ function validate(data, emptyAllowed) {
       throw new Error(`Invalid event at position ${i + 1}. Check its ID, timestamp, fields and values.`);
     }
   }
+  const sessionStarts = new Set();
+  for (const session of data.strongSessions || []) {
+    if (!validSession(session) || sessionStarts.has(session.start)) throw new Error('Invalid or duplicate Strong session.');
+    sessionStarts.add(session.start);
+  }
+}
+
+export function mergeStrongHistory(historyStrong, transfer) {
+  const history = object(historyStrong) ? historyStrong : {};
+  const sessions = new Map();
+  for (const session of Array.isArray(history.sessions) ? history.sessions : []) {
+    if (typeof session?.start !== 'string') continue;
+    if (!sessions.has(session.start)) sessions.set(session.start, []);
+    sessions.get(session.start).push(structuredClone(session));
+  }
+  for (const session of Array.isArray(transfer?.strongSessions) ? transfer.strongSessions : []) {
+    const matches = sessions.get(session.start);
+    if (!matches || matches.length === 1) sessions.set(session.start, [structuredClone(session)]);
+  }
+  return {...history, sessions: [...sessions.values()].flat().sort((a,b) => a.start.localeCompare(b.start))};
 }
 
 function sameEvent(a, b) {
@@ -67,7 +128,7 @@ export async function previewFile(file, stored) {
   validate(incoming, false);
   const existing = object(stored) && Object.keys(stored).length === 0 ? {version: 1, days: [], events: []} : stored;
   try { validate(existing, true); } catch { throw new Error('Saved transfer data is invalid. No changes were made.'); }
-  const days = new Map(), events = new Map();
+  const days = new Map(), events = new Map(), sessions = new Map();
   for (const day of existing.days) {
     if (days.has(day.date)) throw new Error('Saved transfer data contains duplicate days. No changes were made.');
     days.set(day.date, {...day});
@@ -77,6 +138,7 @@ export async function previewFile(file, stored) {
     if (events.has(key)) throw new Error('Saved transfer data contains duplicate events. No changes were made.');
     events.set(key, {...event});
   }
+  for (const session of existing.strongSessions || []) sessions.set(session.start, structuredClone(session));
   const seenDays = new Map();
   for (const day of incoming.days) {
     const seen = seenDays.get(day.date) || {};
@@ -88,7 +150,7 @@ export async function previewFile(file, stored) {
     seenDays.set(day.date, seen);
   }
   const addedDates = new Set(), updatedDates = new Set(), changesByDate = new Map();
-  let addedEvents = 0, duplicates = 0;
+  let addedEvents = 0, addedSessions = 0, duplicates = 0;
   for (const day of incoming.days) {
     const previous = days.get(day.date);
     if (!previous) { days.set(day.date, {...day}); addedDates.add(day.date); continue; }
@@ -112,7 +174,20 @@ export async function previewFile(file, stored) {
     duplicates++;
   }
   const changes = [...changesByDate.values()].flatMap(fields => [...fields.values()]);
-  const result = {merged: {version: 1, days: [...days.values()], events: [...events.values()]}, addedDays: addedDates.size, updatedDays: updatedDates.size, addedEvents, duplicates, incoming, changes};
+  for (const session of incoming.strongSessions || []) {
+    const prior = sessions.get(session.start);
+    if (!prior) { sessions.set(session.start, structuredClone(session)); addedSessions++; continue; }
+    const same = prior.sets.length === session.sets.length && prior.sets.every((set, i) =>
+      ['exercise','reps','load'].every(field => set[field] === session.sets[i][field]));
+    if (!same) changes.push({field:'strongSessions', date:session.start, saved:structuredClone(prior.sets), phone:structuredClone(session.sets)});
+    else duplicates++;
+  }
+  const mergedDays = [...days.values()];
+  const version = existing.version === 3 || incoming.version === 3 ? 3 :
+    mergedDays.some(day => EXTRA_FIELDS.some(field => own(day, field))) || changes.some(change => EXTRA_FIELDS.includes(change.field)) ? 2 : 1;
+  const merged = {version, days: mergedDays, events: [...events.values()]};
+  if (version === 3 && sessions.size) merged.strongSessions = [...sessions.values()];
+  const result = {merged, addedDays: addedDates.size, updatedDays: updatedDates.size, addedEvents, addedSessions, duplicates, incoming, changes};
   for (const choice of changes.length ? ['keep', 'phone'] : ['keep']) {
     const encoded = JSON.stringify(resolvePreview(result, choice));
     if (new TextEncoder().encode(encoded).length + 64 > 8 * 1024 * 1024) {
@@ -129,11 +204,19 @@ export function resolvePreview(result, choice) {
   }
   const days = result.merged.days.map(day => ({...day}));
   const events = result.merged.events.map(event => ({...event}));
+  const sessions = (result.merged.strongSessions || []).map(session => structuredClone(session));
   if (choice === 'phone') {
     const byDate = new Map(days.map(day => [day.date, day]));
-    for (const change of result.changes) byDate.get(change.date)[change.field] = change.phone;
+    const byStart = new Map(sessions.map(session => [session.start, session]));
+    for (const change of result.changes) {
+      if (change.field === 'strongSessions') byStart.get(change.date).sets = structuredClone(change.phone);
+      else byDate.get(change.date)[change.field] = change.phone;
+    }
   }
-  return {version: 1, days, events};
+  const version = result.merged.version === 3 ? 3 : days.some(day => EXTRA_FIELDS.some(field => own(day, field))) ? 2 : 1;
+  const output = {version, days, events};
+  if (version === 3 && sessions.length) output.strongSessions = sessions;
+  return output;
 }
 
 export function summarize(ctx) {
@@ -145,7 +228,7 @@ export function summarize(ctx) {
   const result = {recordedDays: new Set(days.map(day => day.date)).size, eventCount: data.events.length,
     cravingEvents: 0, resistedEvents: 0, smokedEvents: 0};
   for (const event of data.events) result[`${event.kind}Events`]++;
-  for (const [field, dateField] of [['sleepMinutes', 'sleepDate'], ['steps', 'stepsDate'], ['workouts', 'workoutsDate']]) {
+  for (const [field, dateField] of [['sleepMinutes', 'sleepDate'], ['steps', 'stepsDate'], ['workouts', 'workoutsDate'], ['restingHeartRateBpm', 'restingHeartRateDate'], ['hrvSDNNMs', 'hrvDate'], ['activeEnergyKcal', 'activeEnergyDate'], ['weightKg', 'weightDate']]) {
     const latest = days.filter(day => own(day, field)).sort((a, b) => b.date.localeCompare(a.date))[0];
     if (latest) { result[field] = latest[field]; result[dateField] = latest.date; }
   }

@@ -1,11 +1,94 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {previewFile, resolvePreview, summarize} from '../../live/transfer/data.js';
+import {previewFile, resolvePreview, summarize, mergeStrongHistory, formatReading} from '../../live/transfer/data.js';
 
 const id = '123e4567-e89b-42d3-a456-426614174000';
 const event = {id, at: '2026-12-20T09:00:00+05:30', kind: 'smoked', count: 1};
 const file = value => new File([JSON.stringify(value)], 'phone.json');
 const payload = (days = [], events = []) => ({version: 1, days, events});
+
+test('v3 imports preserve prior readings and require review for changed Strong sessions', async () => {
+  const session = {start:'2026-12-20 08:00:00',sets:[{exercise:'Squat',reps:5,load:20}]};
+  const old = {version:3,days:[{date:'2026-12-20',steps:5000,sleepMinutes:420}],events:[],strongSessions:[session]};
+  const incoming = {version:3,days:[{date:'2026-12-20',steps:6000,walkingRunningKm:2}],events:[],strongSessions:[{...session,sets:[{exercise:'Squat',reps:6,load:20}]}]};
+  const draft = await previewFile(file(incoming), old);
+  assert.equal(draft.changes.length,2);
+  assert.deepEqual(resolvePreview(draft,'keep').strongSessions,[session]);
+  const updated = resolvePreview(draft,'phone');
+  assert.equal(updated.days[0].sleepMinutes,420);
+  assert.equal(updated.days[0].steps,6000);
+  assert.equal(updated.strongSessions[0].sets[0].reps,6);
+  assert.equal(updated.version,3);
+  assert.equal((await previewFile(file(incoming),updated)).addedSessions,0);
+  assert.equal((await previewFile(file(payload([{date:'2026-12-21',steps:10}])), updated)).merged.version,3);
+});
+
+test('v3 rejects personal extra fields and malformed sessions without changing saved data', async () => {
+  const prior = payload([{date:'2026-12-20',steps:10}]);
+  const session = {start:'2026-12-20 08:00:00',sets:[{exercise:'Squat',reps:5,load:20}]};
+  for (const value of [
+    {version:3,days:[{date:'2026-12-20',notes:'private'}],events:[]},
+    {version:3,days:[],events:[],strongSessions:[{...session,notes:'private'}]},
+    {version:3,days:[],events:[],strongSessions:[session,session]},
+    {version:3,days:[],events:[],strongSessions:[{...session,sets:[{exercise:'Squat',reps:0,load:1}]}]},
+    {version:3,days:[{date:'2026-12-20',walkingRunningKm:-1}],events:[]},
+  ]) await assert.rejects(previewFile(file(value), prior));
+  assert.equal(prior.days[0].steps,10);
+});
+
+test('Strong journal sessions take precedence over an imported history without mutation', () => {
+  const external = {sessions:[{start:'2026-12-20 08:00:00',sets:[{exercise:'Squat',reps:1,load:10}]}]};
+  const transfer = {strongSessions:[{start:'2026-12-20 08:00:00',sets:[{exercise:'Squat',reps:2,load:20}]}]};
+  assert.equal(mergeStrongHistory(external,transfer).sessions[0].sets[0].reps,2);
+  assert.equal(external.sessions[0].sets[0].reps,1);
+  assert.match(formatReading('steps',10),/10/);
+});
+
+test('simultaneous external workouts remain visible when journal matching is ambiguous', () => {
+  const start = '2026-12-20 08:00:00';
+  const first = {start, sets:[{exercise:'Squat', reps:5, load:20}]};
+  const second = {start, sets:[{exercise:'Row', reps:8, load:10}]};
+  const different = {start:'2026-12-21 08:00:00',sets:[{exercise:'Press',reps:6,load:15}]};
+  const history = {sessions:[first, second, different]};
+  const noMatch = mergeStrongHistory(history,{strongSessions:[]});
+  assert.deepEqual(noMatch.sessions,[first,second,different]);
+  const ambiguous = mergeStrongHistory(history,{strongSessions:[{start,sets:[{exercise:'Squat',reps:7,load:20}]}]});
+  assert.deepEqual(ambiguous.sessions,[first,second,different]);
+  assert.deepEqual(history.sessions,[first,second,different]);
+});
+
+test('a Strong-only import is counted once and survives later legacy imports', async () => {
+  const session = {start:'2026-12-20 08:00:00',sets:[{exercise:'Row',reps:null,load:0}]};
+  const incoming = {version:3,days:[],events:[],strongSessions:[session]};
+  const first = await previewFile(file(incoming), {});
+  assert.equal(first.addedSessions,1);
+  const saved = resolvePreview(first,'keep');
+  assert.equal((await previewFile(file(incoming),saved)).duplicates,1);
+  const legacy = await previewFile(file(payload([{date:'2026-12-21',steps:9}])),saved);
+  assert.deepEqual(resolvePreview(legacy,'keep').strongSessions,[session]);
+});
+
+test('version 2 readings merge with v1 while preserving gaps and requiring a choice for changes', async () => {
+  const saved = payload([{date:'2026-12-20', steps:5000}]);
+  const incoming = {version:2, days:[{date:'2026-12-20', steps:6000, restingHeartRateBpm:63.5, hrvSDNNMs:0, activeEnergyKcal:0, weightKg:70.2}], events:[event]};
+  const preview = await previewFile(file(incoming), saved);
+  assert.equal(preview.changes.length, 1);
+  assert.throws(() => resolvePreview(preview), /conflict/i);
+  const kept = resolvePreview(preview, 'keep');
+  assert.equal(kept.version, 2);
+  assert.deepEqual(kept.days[0], {...incoming.days[0], steps:5000});
+  assert.deepEqual(kept.events, [event]);
+  assert.equal(resolvePreview(preview, 'phone').days[0].steps, 6000);
+  assert.deepEqual((await previewFile(file(payload([{date:'2026-12-20', workouts:0}])), kept)).merged.days[0], {...kept.days[0], workouts:0});
+  assert.equal(summarize({get:()=>kept}).hrvSDNNMs, 0);
+});
+
+test('v2 boundaries reject invalid readings and v1 rejects v2 fields', async () => {
+  for (const [field, value] of [['restingHeartRateBpm',0], ['hrvSDNNMs',-1], ['activeEnergyKcal',-1], ['weightKg',0], ['weightKg','70']]) {
+    await assert.rejects(previewFile(file({version:2, days:[{date:'2026-12-20',[field]:value}], events:[]}), {}), /invalid day/i);
+  }
+  await assert.rejects(previewFile(file(payload([{date:'2026-12-20',weightKg:70}])), {}), /invalid day/i);
+});
 
 test('a journal within the UTF-8 limit accepts a small import even with large Unicode text', async () => {
   const stored = payload([], [{...event, trigger: 'é'.repeat(1500000)}]);

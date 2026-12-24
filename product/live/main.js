@@ -16,6 +16,8 @@ const sidebarMenu = document.querySelector('#sidebar-menu');
 const heading = document.querySelector('#section-name');
 const mobileHeading = document.querySelector('#mobile-section-name');
 let state, currentCleanup, generation = 0, routing = false, pendingProfileOpen = false;
+let phoneSync, syncView, shortcutSync, shortcutView;
+let mergeStrongHistory;
 const loaded = new Map();
 const activeSummaries = new Set();
 const clone = value => structuredClone(value);
@@ -49,7 +51,7 @@ const navDescriptions = {
   journey: 'Compare two periods',
   insights: 'Find patterns to try',
   trends: 'Chart daily readings',
-  transfer: 'Load phone JSON in app'
+  transfer: 'Sync steps or import a file'
 };
 for (const [group, ids] of groups) {
   if (group) { const label = document.createElement('p'); label.className = 'nav-group'; label.textContent = group; nav.append(label); }
@@ -196,18 +198,35 @@ async function askCliCoach(owner, available, route, payload, signal) {
   }
   return {...await response.json(), requestId};
 }
-function context(owner) {
+function context(owner, withoutSharedTraining = false) {
+  let ownerRevision = state.modules[owner]?.revision ?? 0;
+  const coachBoundary = owner === 'coach' || withoutSharedTraining;
   return Object.freeze({
-    history: state.history,
+    get history() {
+      if (coachBoundary || typeof mergeStrongHistory !== 'function') return state.history;
+      return {...state.history, strong: mergeStrongHistory(state.history.strong, state.modules.transfer?.data)};
+    },
     today: localToday,
-    get(id) { return clone(state.modules[id]?.data ?? {}); },
+    get(id) {
+      const data = clone(state.modules[id]?.data ?? {});
+      if (coachBoundary && id === 'transfer' && data.version === 3) {
+        const allowed = ['date','steps','sleepMinutes','workouts','restingHeartRateBpm','hrvSDNNMs','activeEnergyKcal','weightKg'];
+        return {version:2, days:(data.days || []).map(day => Object.fromEntries(Object.entries(day).filter(([key]) => allowed.includes(key)))), events:data.events || []};
+      }
+      return data;
+    },
+    previewTransfer() {
+      if (owner !== 'transfer') throw Error('Not available');
+      ownerRevision = state.modules.transfer?.revision ?? 0;
+      return clone(state.modules.transfer?.data ?? {});
+    },
     async save(id, data) {
       if (id !== owner || id === 'journey' || !known(id) || !data || Array.isArray(data) || typeof data !== 'object' || !validData(data)) {
         showNotice('The entry contains invalid data. Your edit is still here.');
         throw Error('Invalid save.');
       }
       const savedData = clone(data);
-      const revision = state.modules[id]?.revision ?? 0;
+      const revision = id === 'transfer' ? ownerRevision : (state.modules[id]?.revision ?? 0);
       let response;
       try {
         response = await fetch('/api/save', {method:'POST', headers:{'Content-Type':'application/json','X-Pacefold-CSRF':state.csrf}, body: JSON.stringify({id, revision, data:savedData})});
@@ -223,6 +242,7 @@ function context(owner) {
       }
       const result = await response.json();
       state.modules[id] = {revision:result.revision, data:savedData};
+      ownerRevision = result.revision;
       notice.hidden = true;
     },
     go(id) { if (known(id)) location.hash = id; },
@@ -232,7 +252,7 @@ function context(owner) {
       if (typeof mod?.summarize !== 'function') return null;
       activeSummaries.add(id);
       try {
-        const result = mod.summarize(context(id));
+        const result = mod.summarize(context(id, withoutSharedTraining || owner === 'coach'));
         return result != null && validSummary(result) ? clone(result) : null;
       } catch { return null; } finally { activeSummaries.delete(id); }
     },
@@ -289,12 +309,12 @@ function renderHistory() {
     const instructions = document.createElement('p');
     instructions.textContent = 'On iPhone, open Health, tap your picture and choose Export All Health Data. Unzip the export to get export.xml. In Strong, open Settings and choose Export Strong Data for a CSV.';
     const phoneNote = document.createElement('p');
-    phoneNote.textContent = 'For a phone JSON export, use Phone import in the Data section to preview and add it inside this app. You can keep using the journal without exports.';
+    phoneNote.textContent = 'Open Phone import to set up step sync with Apple Shortcuts or preview a file from your iPhone. You can keep using the journal without exports.';
     guidance.append(guidanceHeading, launch, instructions, phoneNote);
     historyPanel.append(title, intro, dl, guidance);
   } else {
     const phoneNote = document.createElement('p');
-    phoneNote.textContent = 'For a phone JSON export, use Phone import in the Data section.';
+    phoneNote.textContent = 'Open Phone import to sync steps with Apple Shortcuts or add an iPhone export.';
     historyPanel.append(title, intro, dl, phoneNote);
   }
   const actions = document.createElement('div');
@@ -386,6 +406,10 @@ async function route(moveFocus = false) {
     const cleanup = await mod.mount(feature, context(selected));
     if (turn !== generation) { if (typeof cleanup === 'function') cleanup(); return; }
     if (typeof cleanup === 'function') currentCleanup = cleanup;
+    if (selected === 'transfer' && shortcutSync) shortcutView = shortcutSync.mount(feature);
+    else shortcutView = null;
+    if (selected === 'transfer' && phoneSync) syncView = phoneSync.mount(feature);
+    else syncView = null;
     routing = false;
     syncHistoryEmpty();
     if (selected === 'today' && pendingProfileOpen) {
@@ -410,6 +434,9 @@ async function start() {
     state = await response.json();
     state.modules ||= {}; state.history = freeze(state.history || {apple:{},strong:{}});
     const assets = new Set(state.assets || []);
+    if (assets.has('/transfer/data.js')) {
+      try { ({mergeStrongHistory} = await import('/transfer/data.js')); } catch { /* Existing views remain available. */ }
+    }
     await Promise.all(sections.map(async ([id]) => {
       const css = '/' + id + '/style.css', js = '/' + id + '/index.js';
       if (assets.has(css)) { const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = css; document.head.append(link); }
@@ -421,6 +448,50 @@ async function start() {
       finish.href = '/finish.css';
       document.head.append(finish);
     }
+    async function startSync(shortcut) {
+      try {
+        const {createSync, createShortcutSync, mountSync} = await import('/phone-sync.js');
+        const mount = shortcut ? (await import('/shortcut-setup.js')).mountShortcutSetup : mountSync;
+        let syncRevision = 0;
+        const controller = (shortcut ? createShortcutSync : createSync)({
+          async control(request) {
+            const response = await fetch(shortcut ? '/api/shortcut-sync' : '/api/phone-sync', {method:'POST', headers:{'Content-Type':'application/json', 'X-Pacefold-CSRF':state.csrf}, body:JSON.stringify(request)});
+            if (!response.ok) { const error = Error('Phone sync unavailable'); error.status = response.status; throw error; }
+            return response.json();
+          },
+          async load() {
+            const response = await fetch('/api/bootstrap', {headers:{'X-Pacefold':'1'}});
+            if (!response.ok) throw Error('Journal unavailable');
+            const latest = await response.json();
+            const entry = latest.modules?.transfer;
+            syncRevision = entry?.revision ?? 0;
+            const previousRevision = state.modules.transfer?.revision ?? 0;
+            if (syncRevision >= previousRevision) {
+              if (entry) state.modules.transfer = entry;
+              else delete state.modules.transfer;
+              if (syncRevision !== previousRevision) window.dispatchEvent(new Event('pacefold-transfer-updated'));
+            }
+            return clone(entry?.data ?? {});
+          },
+          async save(data) {
+            const response = await fetch('/api/save', {method:'POST', headers:{'Content-Type':'application/json','X-Pacefold-CSRF':state.csrf}, body:JSON.stringify({id:'transfer',revision:syncRevision,data})});
+            if (!response.ok) throw Error('Phone save failed');
+            const result = await response.json();
+            if (result.revision >= (state.modules.transfer?.revision ?? 0)) {
+              state.modules.transfer = {revision:result.revision,data:clone(data)};
+              window.dispatchEvent(new Event('pacefold-transfer-updated'));
+            }
+          },
+          update(value) { if (shortcut) shortcutView?.(value); else syncView?.(value); }
+        });
+        const mounted = {mount(host) { const render = mount(host, controller); render(controller.state); return render; }};
+        if (shortcut) shortcutSync = mounted; else phoneSync = mounted;
+        await controller.poll();
+        setInterval(() => controller.poll(), shortcut ? 3000 : 15000);
+      } catch { showNotice('Phone sync could not start. Manual import remains available.'); }
+    }
+    if (state.phoneSync === true) await startSync(false);
+    if (state.shortcutSync === true) await startSync(true);
     renderHistory(); window.addEventListener('hashchange', () => route(true)); await route();
   } catch {
     showNotice('Pacefold could not connect to its local service. Check that it is running, then reload this page.');

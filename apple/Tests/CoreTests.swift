@@ -21,6 +21,31 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(day.summary(asleep: times, steps: nil, workoutStarts: [])?.sleepMinutes, 90)
         XCTAssertNil(day.summary(asleep: times, steps: nil, workoutStarts: [])?.steps)
     }
+    func testNewMetricsAndVersions() throws {
+        let day = HealthWindow(now: date("2026-12-20T18:00:00Z"), timeZone: TimeZone(secondsFromGMT: 0)!).days.last!
+        let summary = day.summary(asleep: [], steps: nil, workoutStarts: [], restingHeartRates: [60, 70], hrvValues: [20, 40, 30], activeEnergyKcal: 150.5, weightsKg: [70, 70, 72])!
+        XCTAssertEqual(summary.restingHeartRateBpm, 65)
+        XCTAssertEqual(summary.hrvSDNNMs, 30)
+        XCTAssertEqual(summary.activeEnergyKcal, 150.5)
+        XCTAssertEqual(summary.weightKg, 71)
+        XCTAssertNil(day.summary(asleep: [], steps: nil, workoutStarts: [], weightsKg: [70, 72.1]))
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("journal.json")
+        var journal = try Journal.load(from: file)
+        try journal.replaceDays([summary], at: file)
+        XCTAssertEqual(try Journal.load(from: file).version, 2)
+        XCTAssertEqual(try Journal.load(from: file).days, [summary])
+        try Data(#"{"version":1,"days":[{"date":"2026-12-20","weightKg":70}],"events":[]}"#.utf8).write(to: file)
+        XCTAssertThrowsError(try Journal.load(from: file))
+        try Data(#"{"version":1,"days":[{"date":"2026-12-20","weightKg":null}],"events":[]}"#.utf8).write(to: file)
+        XCTAssertThrowsError(try Journal.load(from: file))
+        try Data(#"{"version":2,"days":[{"date":"2026-12-20","weightKg":-1}],"events":[]}"#.utf8).write(to: file)
+        XCTAssertThrowsError(try Journal.load(from: file))
+        try Data(#"{"version":3,"days":[],"events":[]}"#.utf8).write(to: file)
+        XCTAssertThrowsError(try Journal.load(from: file))
+    }
     func testDaylightSavingCalendarBoundaries() {
         let window = HealthWindow(now: date("2026-03-09T23:00:00Z"), timeZone: TimeZone(identifier: "America/New_York")!)
         XCTAssertEqual(window.days.count, 7)
@@ -83,6 +108,7 @@ final class CoreTests: XCTestCase {
     static func main() throws {
         let tests = CoreTests()
         try tests.testSleepUnionAndMissing()
+        try tests.testNewMetricsAndVersions()
         tests.testDaylightSavingCalendarBoundaries()
         try tests.testDurabilityDuplicateAndFailures()
         try tests.testFictionalInteroperability()

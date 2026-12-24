@@ -2,6 +2,11 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readings, summarize} from '../../live/today/evidence.js';
 const context = history => ({today:()=> '2024-03-10', history, get:()=>({days:[]})});
+test('phone observations retain new measurements including recorded zero',()=>{
+ const day={date:'2024-03-10',restingHeartRateBpm:61.5,hrvSDNNMs:0,activeEnergyKcal:0,weightKg:70.2};
+ const ctx={today:()=> '2024-03-10',history:{},get:()=>({version:2,days:[day],events:[]})};
+ assert.deepEqual(readings(ctx).phone,[day]);
+});
 test('stale observations keep dates and overlapping devices remain separate',()=>{
  const ctx=context({apple:{sleep:[{date:'2024-03-01',minutes:0},{date:'2024-03-03',minutes:400},{date:'2024-03-05',minutes:500},{date:'2024-03-11',minutes:700}],steps:[{date:'2024-03-01',source:'Watch',count:0},{date:'2024-03-03',source:'Watch',count:100},{date:'2024-03-05',source:'Watch',count:200},{date:'2024-03-05',source:'Phone',count:9000}]},strong:{sessions:[]}});
  const r=readings(ctx);
@@ -27,4 +32,8 @@ test('the last weight recorded on the same date leads the briefing and summary',
 test('summary contains only numeric measurements and observation dates',()=>{
  const ctx=context({apple:{sleep:[{date:'2024-03-09',minutes:420}],steps:[{date:'2024-03-09',count:42,source:'Private source'}],mass:[{date:'2024-03-01',value:70,unit:'kg'}]},strong:{sessions:[]}});
  assert.deepEqual(summarize(ctx),{sleepMinutes:420,sleepDate:'2024-03-09',steps:42,stepsDate:'2024-03-09',weightKg:70,weightDate:'2024-03-01'});
+});
+test('expanded phone readings retain known fields and zero without inventing missing values',()=>{
+ const ctx={today:()=> '2024-03-10',history:{},get:()=>({version:3,days:[{date:'2024-03-10',walkingRunningKm:1.5,proteinG:0,heartRateBpm:65,oxygenPercent:-1,unknownPrivate:55}],events:[]})};
+ assert.deepEqual(readings(ctx).phone,[{date:'2024-03-10',walkingRunningKm:1.5,proteinG:0,heartRateBpm:65}]);
 });

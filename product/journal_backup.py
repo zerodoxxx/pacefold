@@ -103,8 +103,14 @@ def validate(db):
         data = json.loads(raw, parse_constant=reject_constant, parse_float=finite_float)
         if (name not in IDS or type(version) is not int or version != 1
                 or type(revision) is not int or revision < 1 or not isinstance(data, dict)
-                or ('version' in data and (type(data['version']) is not int or data['version'] != 1))):
+                or ('version' in data and (type(data['version']) is not int
+                    or data['version'] not in ((1, 2, 3) if name == 'transfer' else (1,))))):
             raise ValueError('Unsupported journal record')
+        if name == 'transfer' and data.get('version') == 3:
+            # Version 3 can include private workout details. Reject extra fields
+            # and duplicate JSON keys before copying them to another journal.
+            from phone_validation import _object, validate_transfer
+            validate_transfer(json.loads(raw, object_pairs_hook=_object, parse_constant=reject_constant, parse_float=finite_float))
 
 
 def source_db(path):

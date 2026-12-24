@@ -8,6 +8,28 @@ from coach_journal import journal_series, strength_summary
 
 
 class JournalTest(unittest.TestCase):
+    def test_transfer_v3_retains_existing_event_counts_without_sharing_health_or_sets(self):
+        data = {'version': 3, 'days': [{'date': '2025-01-01', 'steps': 98765}],
+                'events': [{'id': 'PRIVATE_ID', 'at': '2025-01-01T12:00:00Z', 'kind': 'smoked', 'count': 2}],
+                'strongSessions': [{'start': '2025-01-01 12:00:00', 'sets': [{'exercise': 'PRIVATE_LIFT', 'reps': 4, 'load': 99}]}]}
+        result = journal_series({'transfer': {'data': data}}, '2025-12-31')
+        self.assertEqual(result['quit']['2025-01-01']['cigarettes'], 2)
+        self.assertNotIn('PRIVATE_', json.dumps(result))
+        self.assertNotIn('98765', json.dumps(result))
+
+    def test_transfer_v2_keeps_event_counts_without_exposing_new_metrics(self):
+        data = {'version': 2, 'days': [{'date': '2025-01-01', 'weightKg': 72,
+                                      'restingHeartRateBpm': 61, 'hrvSDNNMs': 44,
+                                      'activeEnergyKcal': 300}],
+                'events': [{'id': 'PRIVATE_ID', 'at': '2025-01-01T12:00:00Z',
+                            'kind': 'smoked', 'count': 2, 'trigger': 'PRIVATE_TRIGGER'}]}
+        result = journal_series({'transfer': {'data': data}}, '2025-12-31')
+        self.assertEqual(result['quit']['2025-01-01']['cigarettes'], 2)
+        self.assertEqual(result['weight'], {})
+        self.assertNotIn('PRIVATE_', json.dumps(result))
+        self.assertNotIn('restingHeartRateBpm', json.dumps(result))
+        self.assertNotIn('activeEnergyKcal', json.dumps(result))
+
     def test_whitelisted_journal_values_and_deduplicated_events(self):
         modules = {
             'today': {'data': {'days': {'2025-01-01': {'energy': 'High', 'plan': 'PRIVATE_NOTE'}, '2028-01-01': {'energy': 'Low'}}}},

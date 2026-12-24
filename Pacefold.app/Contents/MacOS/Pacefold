@@ -1,0 +1,30 @@
+#!/bin/zsh -f
+
+export PATH="/opt/homebrew/Caskroom/miniconda/base/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
+root=${0:A:h:h:h:h}
+message='Pacefold could not start. Check access to the project folder and try again.'
+if cd -- "$root"; then
+  output=$(python3 -B product/launcher.py start 2>&1)
+  result=$?
+  if (( result == 0 )); then
+    exit 0
+  fi
+  case "$output" in
+    *'Pacefold is already running in Terminal.'*)
+      message='Pacefold is already running in Terminal. Stop it with Control-C first.' ;;
+    *'Could not open the journal.'*)
+      message='Could not open the journal. Check its location, permissions and contents, and keep a backup.' ;;
+    *'Pacefold is still starting.'*)
+      message='Pacefold is still starting. Open Pacefold again in a moment.' ;;
+    *'Could not open the browser.'*)
+      message='Could not open the browser.'
+      for line in "${(@f)output}"; do
+        if [[ "$line" =~ '^http://127\.0\.0\.1:([0-9]{1,5})/$' ]] && (( match[1] >= 1 && match[1] <= 65535 )); then
+          message="Could not open the browser. Open this address manually: $line"
+          break
+        fi
+      done ;;
+  esac
+fi
+/usr/bin/osascript -e 'on run argv' -e 'display alert "Pacefold" message (item 1 of argv) as warning' -e 'end run' "$message"
+exit 1

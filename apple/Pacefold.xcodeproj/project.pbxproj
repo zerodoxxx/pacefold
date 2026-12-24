@@ -12,6 +12,10 @@
   A00000000000000000000006 = {isa = PBXBuildFile; fileRef = B00000000000000000000004; };
   A00000000000000000000007 = {isa = PBXBuildFile; fileRef = B00000000000000000000005; };
   A00000000000000000000008 = {isa = PBXBuildFile; fileRef = B00000000000000000000007; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+  A00000000000000000000009 = {isa = PBXBuildFile; fileRef = B0000000000000000000000B; };
+  A0000000000000000000000A = {isa = PBXBuildFile; fileRef = B0000000000000000000000C; };
+  B0000000000000000000000B = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Phone/PhoneSync.swift; sourceTree = "<group>"; };
+  B0000000000000000000000C = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Phone/PairScanner.swift; sourceTree = "<group>"; };
   B00000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Phone/PhoneApp.swift; sourceTree = "<group>"; };
   B00000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Phone/HealthReader.swift; sourceTree = "<group>"; };
   B00000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/Core.swift; sourceTree = "<group>"; };
@@ -22,9 +26,9 @@
   B00000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Phone/Info.plist; sourceTree = "<group>"; };
   B00000000000000000000009 = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Phone/Pacefold.entitlements; sourceTree = "<group>"; };
   B0000000000000000000000A = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Watch/Info.plist; sourceTree = "<group>"; };
-  C00000000000000000000001 = {isa = PBXGroup; children = (B00000000000000000000001, B00000000000000000000002, B00000000000000000000003, B00000000000000000000004, B00000000000000000000005, B00000000000000000000008, B00000000000000000000009, B0000000000000000000000A, C00000000000000000000002, ); sourceTree = "<group>"; };
+  C00000000000000000000001 = {isa = PBXGroup; children = (B0000000000000000000000B, B0000000000000000000000C, B00000000000000000000001, B00000000000000000000002, B00000000000000000000003, B00000000000000000000004, B00000000000000000000005, B00000000000000000000008, B00000000000000000000009, B0000000000000000000000A, C00000000000000000000002, ); sourceTree = "<group>"; };
   C00000000000000000000002 = {isa = PBXGroup; children = (B00000000000000000000006, B00000000000000000000007, ); name = Products; sourceTree = "<group>"; };
-  D00000000000000000000001 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000001, A00000000000000000000002, A00000000000000000000003, A00000000000000000000004, ); runOnlyForDeploymentPostprocessing = 0; };
+  D00000000000000000000001 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000009, A0000000000000000000000A, A00000000000000000000001, A00000000000000000000002, A00000000000000000000003, A00000000000000000000004, ); runOnlyForDeploymentPostprocessing = 0; };
   D00000000000000000000002 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000005, A00000000000000000000006, A00000000000000000000007, ); runOnlyForDeploymentPostprocessing = 0; };
   D00000000000000000000003 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
   D00000000000000000000004 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };

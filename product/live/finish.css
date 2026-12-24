@@ -26,3 +26,19 @@ html { scrollbar-gutter: stable; }
   outline: 3px solid var(--pf-focus);
   outline-offset: 2px;
 }
+
+#feature.pf-transfer .shortcut-options { border-top: 1px solid #dddde6; margin-top: 1.2rem; padding-top: 1rem; }
+#feature.pf-transfer .shortcut-health-coverage { border-top: 1px solid #dddde6; margin-top: 1.2rem; padding-top: 1rem; }
+#feature.pf-transfer .shortcut-health-coverage summary { cursor: pointer; font-weight: 650; min-height: 44px; }
+#feature.pf-transfer .shortcut-health-coverage h4 { margin: .8rem 0 .25rem; }
+#feature.pf-transfer .shortcut-health-coverage p { margin: .25rem 0 .8rem; }
+#feature.pf-transfer .shortcut-options summary { cursor: pointer; font-weight: 650; min-height: 44px; }
+#feature.pf-transfer .shortcut-option-links, #feature.pf-transfer .shortcut-page-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+#feature.pf-transfer .shortcut-option-links .shortcut-download { background: white; border: 1px solid #a6a6b4; color: var(--pf-ink); }
+#feature.pf-transfer .shortcut-measurements { margin-top: .75rem; }
+#feature.pf-transfer .shortcut-measurements-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .5rem; border: 0; padding: 0; margin: 1rem 0; }
+#feature.pf-transfer .shortcut-measurements-list legend { font-weight: 650; margin-bottom: .6rem; }
+#feature.pf-transfer .shortcut-measurements-list label { display: flex; align-items: center; gap: .5rem; min-height: 2.5rem; }
+#feature.pf-transfer .shortcut-measurements textarea { display: block; width: 100%; margin: .5rem 0; }
+#feature.pf-transfer .shortcut-session-preview { max-height: 25rem; overflow-y: auto; width: 100%; }
+#feature.pf-transfer .shortcut-session-preview li { margin-block: .4rem; overflow-wrap: anywhere; }

@@ -107,6 +107,42 @@ class BackupTest(unittest.TestCase):
         self.success('backup', self.source, self.copy)
         self.success('verify', self.copy)
 
+    def test_transfer_v2_survives_backup_and_restore(self):
+        transfer = {'version': 2, 'days': [{'date': '2025-01-01', 'weightKg': 70.5,
+                                           'restingHeartRateBpm': 60, 'hrvSDNNMs': 0,
+                                           'activeEnergyKcal': 120}], 'events': []}
+        db = self.journal([('transfer', 1, 3, json.dumps(transfer))])
+        db.close()
+        self.success('backup', self.source, self.copy)
+        self.success('verify', self.copy)
+        self.success('restore', self.copy, self.restored)
+        with closing(sqlite3.connect(self.restored)) as restored:
+            revision, raw = restored.execute("SELECT revision, data FROM modules WHERE id='transfer'").fetchone()
+        self.assertEqual(revision, 3)
+        self.assertEqual(json.loads(raw), transfer)
+
+    def test_other_module_v2_remains_rejected(self):
+        db = self.journal([('today', 1, 1, '{"version":2}')])
+        db.close()
+        self.rejected(self.source)
+
+    def test_transfer_v3_roundtrip_and_reject_private_fields(self):
+        transfer = {'version': 3, 'days': [{'date': '2025-01-01', 'steps': 42}], 'events': [],
+                    'strongSessions': [{'start': '2025-01-01 08:00:00',
+                                        'sets': [{'exercise': 'Squat', 'reps': 5, 'load': 20}]}]}
+        db = self.journal([('transfer', 1, 3, json.dumps(transfer))])
+        db.close()
+        self.success('backup', self.source, self.copy)
+        self.success('restore', self.copy, self.restored)
+        with closing(sqlite3.connect(self.restored)) as restored:
+            raw = restored.execute("SELECT data FROM modules WHERE id='transfer'").fetchone()[0]
+        self.assertEqual(json.loads(raw), transfer)
+        with closing(sqlite3.connect(self.source)) as source:
+            transfer['strongSessions'][0]['notes'] = 'fictional-secret'
+            source.execute("UPDATE modules SET data=? WHERE id='transfer'", (json.dumps(transfer),))
+            source.commit()
+        self.rejected(self.source, self.directory / 'rejected.sqlite3')
+
     def test_saved_journey_record_is_rejected_without_changing_source(self):
         db = self.journal([('today', 1, 1, '{}'),
                            ('journey', 1, 1, '{"fictional-secret":"entry"}')])

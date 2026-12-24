@@ -118,7 +118,10 @@ def _data(modules, name):
         return {}
     wrapper = modules.get(name)
     value = wrapper.get('data') if isinstance(wrapper, dict) else None
-    return value if isinstance(value, dict) and value.get('version', 1) == 1 else {}
+    if not isinstance(value, dict):
+        return {}
+    version = value.get('version', 1)
+    return value if type(version) is int and version in ((1, 2, 3) if name == 'transfer' else (1,)) else {}
 
 
 def _dict(value):

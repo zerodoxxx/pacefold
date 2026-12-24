@@ -385,18 +385,33 @@ export function mount(host, ctx) {
     primary.append(plan, links, checkin);
     const setup = host.querySelector('.setup');
     if (setup) primary.append(setup);
-    const evidenceSection = renderEvidence(ctx);
-    if (evidence.sleep || evidence.steps || evidence.sessions.length || evidence.mass.length) {
-      evidenceSection.append(button('Compare periods', () => ctx.go('journey'), 'text-button'));
-    }
+    const evidenceSection = makeEvidence();
     secondary.append(weekly, evidenceSection, history);
     layout.append(primary, secondary);
     host.append(layout);
     updateControls();
     if (focusKey) { const target = [...host.querySelectorAll('[data-focus], [name]')].find(node => (node.dataset.focus || node.name) === focusKey && (node.type !== 'radio' || node.checked)); target?.focus(); }
   }
+  function makeEvidence() {
+    const section = renderEvidence(ctx);
+    if (evidence.sleep || evidence.steps || evidence.sessions.length || evidence.mass.length) {
+      section.append(button('Compare periods', () => ctx.go('journey'), 'text-button'));
+    }
+    return section;
+  }
+  function refreshEvidence() {
+    const current = host.querySelector('.today-secondary .evidence');
+    if (current) {
+      const compareFocused = current.contains(document.activeElement) && document.activeElement.textContent === 'Compare periods';
+      const replacement = makeEvidence();
+      current.replaceWith(replacement);
+      if (compareFocused) [...replacement.querySelectorAll('button')].find(node => node.textContent === 'Compare periods')?.focus();
+    }
+  }
+  window.addEventListener('pacefold-transfer-updated', refreshEvidence);
   render();
   return () => {
+    window.removeEventListener('pacefold-transfer-updated', refreshEvidence);
     const profileChanged = JSON.stringify(profileDraft) !== JSON.stringify(journal.profile);
     if (dayChanged() || profileChanged) pendingDraft = {date, day: structuredClone(draft), profile: structuredClone(profileDraft)};
     else if (pendingDraft?.date === date) pendingDraft = null;
