@@ -13,9 +13,9 @@ test('historical question does not attribute current snapshot or send private in
  assert.doesNotMatch(r.text,/987|SECRET_PRIVATE/); assert.match(r.text,/historical|unavailable/i); assert.equal(requests(),0);
 });
 test('follow-up keeps date and topic until date controls change or reset',()=>{
- const {c}=fixture(); assert.match(ask(c,'sleep yesterday').text,/2024-02-06.*480/);
- assert.match(ask(c,'why?').text,/2024-02-06.*480/);
- c.setDates(); assert.match(ask(c,'why?',{from:'2024-02-05',to:'2024-02-05'}).text,/2024-02-05.*420/);
+ const {c}=fixture(); assert.match(ask(c,'sleep yesterday').text,/2024-02-06.*Median sleep 8 h /);
+ assert.match(ask(c,'why?').text,/2024-02-06.*Median sleep 8 h /);
+ c.setDates(); assert.match(ask(c,'why?',{from:'2024-02-05',to:'2024-02-05'}).text,/2024-02-05.*Median sleep 7 h /);
  c.reset(); assert.match(ask(c,'why?').text,/try asking/i);
 });
 test('new questions use selected dates while follow-ups keep their effective period',()=>{
@@ -46,7 +46,7 @@ test('coaching examples use dated evidence and approved preferences',()=>{
  const ctx={today:()=> '2024-02-07',history:{apple:{sleep:[{date:'2024-02-06',minutes:480}]},strong:{sessions:[]}},get:()=>({profile:{goals:'SECRET',preferences:{focus:'Nutrition',availability:'5 minutes'}}}),summary:id=>({training:{asOf:'2024-02-06',comparableLifts:3,improvingLifts:1,decliningLifts:1,weightDeltaKg:2},insights:{from:'2024-02-01',to:'2024-02-07',energyDays:2,supportedPatterns:1},quit:{interventionAttempts:4,knownOutcomes:3,helpedOutcomes:2},nutrition:{todayProteinG:55}}[id] || null)};
  const c=createConversation(ctx), training=ask(c,'Am I getting stronger?');
  assert.match(training.text,/1 improving.*1 declining.*3 comparable/); assert.match(training.text,/body composition/);
- const energy=ask(c,'How are my sleep and energy?'); assert.match(energy.text,/2 of 7 days/); assert.match(energy.text,/480 minutes/);
+ const energy=ask(c,'How are my sleep and energy?'); assert.match(energy.text,/2 of 7 days/); assert.match(energy.text,/Median sleep 8 h /);
  assert.match(ask(c,'What helped with cravings?').text,/2 helped out of 3 known outcomes across 4 attempts/);
  const nutrition=ask(c,'How is my protein intake?'); assert.match(nutrition.text,/55 g/);
  const plan=ask(c,'What should I focus on this morning?'); assert.equal(plan.target,'nutrition'); assert.match(plan.action,/5 minutes/); assert.doesNotMatch(plan.action,/SECRET/);
@@ -60,14 +60,14 @@ test('bad rows and broken collections do not hide valid measurements', () => {
   const history = {apple:{sleep:[null,{date:'2024-02-05',minutes:415}],steps:{}},
     strong:{sessions:[null,{start:123},{start:'2024-02-05T12:00'}]}};
   const c = createConversation({today:()=> '2024-02-07',history});
-  assert.match(ask(c,'sleep').text,/415/);
+  assert.match(ask(c,'sleep').text,/Median sleep 6 h 55 m /);
   assert.match(ask(c,'steps').text,/Step records are unavailable/);
   assert.match(ask(c,'workouts').text,/1 recorded workout/);
 });
 test('explanations retain combined evidence and decline unrelated questions and unknown dates', () => {
   const {c}=fixture();
   ask(c,'sleep and energy yesterday');
-  assert.match(ask(c,'Why?').text,/480.*(middle|median|cause)/i);
+  assert.match(ask(c,'Why?').text,/8 h .*(middle|median|cause)/i);
   assert.match(ask(c,'why is the sky blue?').text,/try asking/i);
   assert.equal(ask(c,'sleep and energy last 14 days').range.span,14);
   assert.match(ask(c,'what about last week?').text,/2024-01-29 to 2024-02-04.*energy.*sleep/i);
@@ -78,7 +78,7 @@ test('recap connects dated observations with a local goal without leaking its te
     get:()=>({profile:{goals:'Eat more protein PRIVATE'}}),
     summary:id=>id==='nutrition'?{todayProteinG:53}:null});
   const result=ask(c,'weekly recap');
-  assert.match(result.text,new RegExp(`415.*${formatDay('2024-02-07')}.*53 g`));
+  assert.match(result.text,new RegExp(`6 h 55 m.*${formatDay('2024-02-07')}.*53 g`));
   assert.equal(result.target,'nutrition');
   assert.doesNotMatch(JSON.stringify(result),/PRIVATE/);
   assert.doesNotMatch(ask(c,'what about last week?').text,/53 g/);

@@ -9,17 +9,24 @@ try {
   const moduleUrl = pathToFileURL(resolve('product/live/coach/index.js')).href;
   const cssUrl = pathToFileURL(resolve('product/live/coach/style.css')).href;
   const shared = ['base.css', 'ui.css'].map(name => `<link rel="stylesheet" href="${pathToFileURL(resolve('product/live', name)).href}">`).join('');
-  const html = `<!doctype html>${shared}<link rel="stylesheet" href="${cssUrl}"><meta name="viewport" content="width=device-width"><div class="pf-coach"></div><output id="result">waiting</output><script type="module">
+  const html = `<!doctype html>${shared}<link rel="stylesheet" href="${cssUrl}"><meta name="viewport" content="width=device-width"><style>body{margin:0;padding:68px 16px 0}</style><div class="pf-coach"></div><output id="result">waiting</output><script type="module">
 import {mount} from ${JSON.stringify(moduleUrl)};
+// Each query string is a separate module instance, so it starts a new page session with no remembered destination.
+import {mount as freshMount} from ${JSON.stringify(moduleUrl + '?session=codex')};
+import {mount as claudeMount} from ${JSON.stringify(moduleUrl + '?session=claude')};
+import {mount as onlyMount} from ${JSON.stringify(moduleUrl + '?session=only')};
 const requests=[]; let pendingResolve, pending = false, failure = false; const host=document.querySelector('.pf-coach');
 mount(host,{today:()=> '2024-02-07', history:{apple:{sleep:[{date:'2024-02-05',minutes:420},{date:'2024-02-06',minutes:480}],steps:[{source:"A",date:"2024-02-05",count:500},{source:"Phone",date:"2024-02-05",count:0},{source:"Phone",date:"2024-02-06",count:20}]},strong:{sessions:[{start:'2024-02-05T10:00',notes:'SECRET_NOTE'},{start:'2024-02-06T10:00'}]}},summary:()=>null,aiAvailable:true,ask:async payload=>{requests.push(payload); if (failure) throw Object.assign(Error('private failure'),{requestId:'1111111111111111'}); if (pending) return await new Promise(resolve => pendingResolve = resolve); return {answer:'Test answer',requestId:'abcdef0123456789'}}});
 try {
-const $=s=>host.querySelector(s); const click=s=>$(s).click(); const change=(s,v)=>{const e=$(s);e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));};
+const $=s=>host.querySelector(s); const click=s=>$(s).click(); const pick=id=>click('[name=destination][value='+id+']'); const chosen=()=>$('[name=destination]:checked').value; const change=(s,v)=>{const e=$(s);e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));};
+if(chosen()!=='local' || host.querySelector('[name=destination][value=codex]')) throw Error('default without Codex');
 change('[name=question]','What are my steps?');click('[data-action=local]');
 if(!host.textContent.includes('Phone') || !host.textContent.includes('2 recorded')) throw Error('automatic source selection');
 change('[name=question]','How was sleep? SECRET_TRANSCRIPT');click('[data-action=local]');
-if(!host.textContent.includes('450')||!host.textContent.includes('2 recorded')) throw Error('local evidence');
-change('[name=onlineQuestion]','How can I fit strength training around short sleep?');click('[name=shareSleep]');click('[name=shareWorkouts]');
+if(!host.textContent.includes('Median sleep 7 h 30 m')||!host.textContent.includes('2 recorded')) throw Error('local evidence');
+pick('openai');
+change('[name=onlineQuestion]','How can I fit strength training around short sleep?');
+$('[name=onlineQuestion]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));if(!$('.preview').hidden || requests.length) throw Error('Enter acted on the OpenAI field');click('[name=shareSleep]');click('[name=shareWorkouts]');
 // Opening the review may scroll to it, so compare the trigger's place in the document, not in the viewport.
 const pageTop=()=>$('[data-action=preview]').getBoundingClientRect().top+window.scrollY;
 const onScreen=s=>{const r=$(s).getBoundingClientRect();return r.top>=0 && r.bottom<=innerHeight;};
@@ -48,14 +55,15 @@ let shown = JSON.parse(host.querySelector('.preview pre').textContent);
 if(!$('.preview-summary').textContent.includes('median 450 minutes') || !$('.preview-summary').textContent.includes('2 sessions')) throw Error('human-readable preview');
 click('[name=consent]');click('[name=shareWorkouts]');if(!$('[data-action=send]').disabled || $('[name=consent]').checked) throw Error('stale consent');
 click('[name=shareWorkouts]');click('[data-action=preview]');
-if(!host.textContent.includes('450')||!host.textContent.includes('How can I fit')) throw Error('preview missing');
+if(!$('.preview-summary').textContent.includes('450')||!host.textContent.includes('How can I fit')) throw Error('preview missing');
 click('[name=consent]');
-// The review is already open and in view; sending and answering must leave the page where it is.
-const sendTop=$('[data-action=preview]').getBoundingClientRect().top, sendScroll=window.scrollY;
+// Someone reading further up is not moved when the answer arrives.
+window.scrollTo(0,0);if(document.documentElement.scrollHeight-innerHeight<=80) throw Error('page too short to prove no jump');
+const sendTop=$('.turn').getBoundingClientRect().top, sendScroll=window.scrollY, turnsBefore=host.querySelectorAll('.turn').length;
 click('[data-action=send]');await Promise.resolve();
-if(Math.abs($('[data-action=preview]').getBoundingClientRect().top-sendTop)>1 || window.scrollY!==sendScroll || !$('.preview').hidden) throw Error('Online answer moved page');
+if(host.querySelectorAll('.turn').length!==turnsBefore+1 || Math.abs($('.turn').getBoundingClientRect().top-sendTop)>1 || window.scrollY!==sendScroll || !$('.preview').hidden) throw Error('Online answer moved page');
 if(!host.textContent.includes('Request ID abcdef0123456789')) throw Error('OpenAI success ID missing');
-if(document.activeElement.textContent !== 'OpenAI Test answer') throw Error('OpenAI answer lost focus');
+if(document.activeElement!==$('[name=onlineQuestion]') || !host.textContent.includes('Test answer') || [...host.querySelectorAll('.msg-provider')].at(-1).textContent.trim()!=='OpenAI') throw Error('OpenAI answer focus');
 if(JSON.stringify(shown)!==JSON.stringify({question:requests[0].question,summary:requests[0].summary})) throw Error('preview differs from request');
 if(requests.length!==1||JSON.stringify(requests).includes('SECRET_')||requests[0].summary.sleepDays!==2||requests[0].summary.workoutDays!==2) throw Error('payload privacy');
 change('[name=onlineQuestion]','What changed on 2024-02-05?');click('[data-action=preview]');
@@ -72,6 +80,7 @@ if(!host.querySelector('.preview').hidden || !host.querySelector('[role=status]'
 click('[data-action=reset]');if(host.textContent.includes('SECRET_TRANSCRIPT') || $('[data-action=send]').disabled!==true || host.querySelector('.preview pre').textContent) throw Error('reset');
 if(host.textContent.includes('abcdef0123456789')) throw Error('OpenAI ID survived reset');
 // A transcript must retain each question's actual period after later date changes.
+pick('local');
 change('[name=from]','2024-01-01');change('[name=to]','2024-02-07');
 change('[name=question]','sleep last 7 days');click('[data-action=local]');
 const labels=()=>[...host.querySelectorAll('.question-range')];
@@ -102,14 +111,15 @@ change('[name=question]','Phone steps on 2024-02-05');click('[data-action=local]
 if(!host.textContent.includes('Median steps for Phone: 0')) throw Error('zero steps');
 change('[name=question]','Phone steps last 7 days');click('[data-action=local]');
 const fixed=[...host.querySelectorAll('[data-action=fixed]')].at(-1); fixed.click();
+if(chosen()!=='openai') throw Error('rephrased question did not open OpenAI');
 if($('[name=onlineQuestion]').value!=='What can I learn from my recorded steps during this period?' || !$('[name=shareSteps]').checked) throw Error('fixed question');
 click('[data-action=preview]');if(host.querySelector('.preview').hidden) throw Error('fixed preview');click('[data-action=cancel]');
 if(!host.querySelector('.preview').hidden || requests.length!==3) throw Error('cancel sent');
-change('[name=question]','sleep from 2024-02-30 to 2024-03-01');click('[data-action=local]');
+pick('local');change('[name=question]','sleep from 2024-02-30 to 2024-03-01');click('[data-action=local]');
 if(!host.textContent.includes('period is invalid or unsupported')) throw Error('invalid date');
 change('[name=question]','nutrition');click('[data-action=local]');
 if(!host.textContent.includes('nutrition summary is unavailable')) throw Error('unavailable summary');
-change('[name=onlineQuestion]','How is my sleep?');click('[name=shareSleep]');click('[data-action=preview]');click('[name=consent]');failure=true;click('[data-action=send]');await Promise.resolve();
+pick('openai');change('[name=onlineQuestion]','How is my sleep?');click('[name=shareSleep]');click('[data-action=preview]');click('[name=consent]');failure=true;click('[data-action=send]');await Promise.resolve();
 if(!host.querySelector('[role=status]').textContent.includes('could not be completed') || host.textContent.includes('private failure')) throw Error('failure handling');failure=false;
 if(!host.querySelector('[role=status]').textContent.includes('Request ID 1111111111111111')) throw Error('OpenAI failure ID missing');
 pending=true; change('[name=onlineQuestion]','First question');click('[data-action=preview]');click('[name=consent]');click('[data-action=send]');
@@ -124,29 +134,33 @@ newResolve({answer:'New answer'});await Promise.resolve();await Promise.resolve(
 if($('[data-action=send]').disabled) throw Error('fresh consent not enabled');pending=false;
 if(document.documentElement.scrollWidth>innerWidth) throw Error('narrow overflow');
 const cleanup = mount(host,{today:()=> '2024-02-07', history:{apple:{sleep:[{date:'2024-02-05',minutes:420}]},strong:{}},summary:()=>null,aiAvailable:false});
-change('[name=question]','sleep');click('[data-action=local]');if(!host.textContent.includes('420') || !host.textContent.includes('unavailable without a server key')) throw Error('offline answer');
+pick('local');change('[name=question]','sleep');click('[data-action=local]');if(!host.textContent.includes('Median sleep 7 h ')) throw Error('offline answer');
+pick('openai');if(!host.textContent.includes('unavailable without a server key') || $('.online-status').getClientRects().length===0 || $('[data-action=preview]').getClientRects().length) throw Error('offline OpenAI notice');
 if(!$('[name=onlineQuestion]').closest('div').hidden) throw Error('unavailable form visible');click('[data-action=reset]');if(!host.textContent.includes('unavailable without a server key')) throw Error('unavailable reset');cleanup();if(host.childElementCount) throw Error('cleanup');
 let codexCalls=[], release, rejectRequest;
-const codexCleanup=mount(host,{today:()=> '2024-02-07',history:{apple:{},strong:{}},aiAvailable:false,codexAvailable:true,askCodex:(payload,signal)=>{codexCalls.push({payload,signal});return new Promise((resolve,reject)=>{release=resolve;rejectRequest=reject;});}});
-if(codexCalls.length || !host.textContent.includes('calculated summaries') || !$('[data-action=codex]') || !$('details.legacy')) throw Error('Codex intro');
+const codexCleanup=freshMount(host,{today:()=> '2024-02-07',history:{apple:{},strong:{}},aiAvailable:false,codexAvailable:true,askCodex:(payload,signal)=>{codexCalls.push({payload,signal});return new Promise((resolve,reject)=>{release=resolve;rejectRequest=reject;});}});
+if(codexCalls.length || !host.textContent.includes('calculated summaries') || !$('[data-action=codex]') || chosen()!=='codex') throw Error('Codex intro');
 if(host.textContent.includes('Answers and conversation stay on this Mac unless') || !host.textContent.includes('follow-up questions')) throw Error('Codex intro wording');
-if($('details.legacy').open || !$('[name=from]').closest('details')) throw Error('Codex controls exposed');
-if(!$('[data-action=codex-stop]').hidden || !$('[data-action=codex-reset]').hidden) throw Error('unexpected empty actions');
+if($('[name=from]').getClientRects().length || $('[name=onlineQuestion]').getClientRects().length || $('[data-action=local]').getClientRects().length || !$('[name=from]').closest('details')) throw Error('Codex controls exposed');
+if(!$('[data-action=codex-stop]').hidden || !$('[data-action=reset]').hidden) throw Error('unexpected empty actions');
 change('[name=codexQuestion]','How many workouts\\nin January\\t2024?');
-const composerTop=$('.codex-composer').getBoundingClientRect().top, composerScroll=window.scrollY;
+const composerTop=$('.composer').getBoundingClientRect().top, composerScroll=window.scrollY;
 click('[data-action=codex]');
-if(Math.abs($('.codex-composer').getBoundingClientRect().top-composerTop)>1 || window.scrollY!==composerScroll) throw Error('Codex pending moved composer');
+if(Math.abs($('.composer').getBoundingClientRect().top-composerTop)>1 || window.scrollY!==composerScroll) throw Error('Codex pending moved composer');
 if(codexCalls.length!==1 || codexCalls[0].payload.question!=='How many workouts in January 2024?' || codexCalls[0].payload.confirmed!==true || codexCalls[0].payload.context!==null || !$('[data-action=codex]').disabled) throw Error('Codex request');
 click('[data-action=codex]');if(codexCalls.length!==1) throw Error('duplicate request');
 release({answer:'<img src=x> Fictional answer',evidence:['January evidence'],context:{metrics:['workouts']},requestId:'abcdef0123456789'}); await Promise.resolve();await Promise.resolve();
 if(!host.textContent.includes('Fictional answer') || host.querySelector('img') || !host.textContent.includes('January evidence')) throw Error('Codex answer');
-if(Math.abs($('.codex-composer').getBoundingClientRect().top-composerTop)>1 || window.scrollY!==composerScroll) throw Error('Codex answer moved composer');
+// The person was at the bottom, so the page may follow the answer, but the composer stays where it is.
+const turnTop=$('.turn').getBoundingClientRect().top;
+if(Math.abs($('.composer').getBoundingClientRect().top-composerTop)>1 || turnTop<0 || turnTop>=composerTop) throw Error('Codex answer moved composer or is out of view');
+if(document.activeElement!==$('[name=codexQuestion]')) throw Error('Codex answer did not return focus');
 if(!host.textContent.includes('Request ID abcdef0123456789')) throw Error('Codex request ID');
-if($('[name=codexQuestion]').value || $('[data-action=codex-reset]').hidden) throw Error('Codex answer placement');
+if($('[name=codexQuestion]').value || $('[data-action=reset]').hidden) throw Error('Codex answer placement');
 change('[name=codexQuestion]','What about February?');click('[data-action=codex]');
 if(codexCalls[1].payload.context.metrics[0]!=='workouts') throw Error('Codex follow-up');
 click('[data-action=codex-stop]');if(!codexCalls[1].signal.aborted || $('[name=codexQuestion]').value!=='What about February?') throw Error('Codex stop preserves draft');
-click('[data-action=codex-reset]');
+click('[data-action=reset]');
 release({answer:'Stale answer',evidence:[],context:null});await Promise.resolve();await Promise.resolve();
 if(host.textContent.includes('Stale answer') || host.textContent.includes('Fictional answer')) throw Error('Codex stale answer');
 change('[name=codexQuestion]','My sleep?');click('[data-action=codex]');rejectRequest(Object.assign(new Error('x'),{code:'login',requestId:'1234567890abcdef'}));await Promise.resolve();await Promise.resolve();
@@ -155,38 +169,69 @@ if(!host.textContent.includes('Request ID 1234567890abcdef') || JSON.stringify(c
 change('[name=codexQuestion]','\\n\\t');click('[data-action=codex]');if(codexCalls.length!==3 || $('[name=codexQuestion]').value!=='\\n\\t') throw Error('Codex empty draft');
 change('[name=codexQuestion]','First question');click('[data-action=codex]');release({answer:'Earlier response',evidence:[],context:null});await Promise.resolve();await Promise.resolve();
 change('[name=codexQuestion]','Second question');click('[data-action=codex]');change('[name=codexQuestion]','A draft in progress');release({answer:'Newer response',evidence:[],context:null});await Promise.resolve();await Promise.resolve();
-if($('[name=codexQuestion]').value!=='A draft in progress' || !$('.codex-turn').textContent.includes('Earlier response') || ![...host.querySelectorAll('.codex-turn')].at(-1).textContent.includes('Newer response') || !$('.codex-conversation').textContent.includes('Earlier response')) throw Error('Codex newest response or draft');
+if($('[name=codexQuestion]').value!=='A draft in progress' || !$('.turn').textContent.includes('Earlier response') || ![...host.querySelectorAll('.turn')].at(-1).textContent.includes('Newer response') || !$('.thread').textContent.includes('Earlier response')) throw Error('Codex newest response or draft');
+// An answer keeps the newest turn in view for someone at or near the bottom, and leaves everyone else alone.
+const answerWith=async text=>{release({answer:text,evidence:[],context:null});await Promise.resolve();await Promise.resolve();};
+const askNow=text=>{change('[name=codexQuestion]',text);click('[data-action=codex]');};
+const fromBottom=()=>document.documentElement.scrollHeight-innerHeight-window.scrollY;
+const newestShown=()=>{const r=[...host.querySelectorAll('.turn')].at(-1).getBoundingClientRect();return r.top>=0 && r.top<$('.composer').getBoundingClientRect().top;};
+for (const distance of [0,60]) {
+  askNow('Long question');await answerWith('Fictional line\\n'.repeat(12));
+  askNow('Next question');window.scrollTo(0,document.documentElement.scrollHeight);window.scrollBy(0,-distance);
+  await answerWith('Followed answer\\n'.repeat(6));
+  if(!newestShown() || document.documentElement.scrollHeight<=innerHeight) throw Error('newest answer not followed from '+distance+'px');
+}
+window.scrollTo(0,0);askNow('Another question');if(fromBottom()<=80) throw Error('page too short to prove no jump');
+await answerWith('Unfollowed answer\\n'.repeat(6));
+if(window.scrollY!==0 || newestShown()) throw Error('answer moved a reader away from the bottom');
 if(document.documentElement.scrollWidth>innerWidth) throw Error('Codex narrow overflow');
 codexCleanup();if(host.childElementCount) throw Error('Codex cleanup');
-const unavailableCleanup=mount(host,{today:()=> '2024-02-07',history:{apple:{},strong:{}},codexAvailable:false});
-if(!$('[data-action=claude]').disabled || !host.textContent.includes('Claude CLI is unavailable')) throw Error('Claude unavailable');
-if(!$('[data-action=codex]').disabled || !host.textContent.includes('Codex CLI is unavailable') || !$('details.legacy').open) throw Error('Codex unavailable');
-if($('details.legacy').compareDocumentPosition($('.codex')) & Node.DOCUMENT_POSITION_PRECEDING) throw Error('offline composer appears after disabled Codex');
-$('details.legacy').open=true;change('[name=question]','sleep');$('[name=question]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));if(!host.textContent.includes('Sleep is unavailable')) throw Error('Codex local fallback');
+const unavailableCleanup=freshMount(host,{today:()=> '2024-02-07',history:{apple:{},strong:{}},codexAvailable:false});
+if(host.querySelector('[name=destination][value=claude]') || !$('[data-action=claude]').disabled || !host.textContent.includes('Claude CLI is unavailable')) throw Error('Claude unavailable');
+if(host.querySelector('[name=destination][value=codex]') || !$('[data-action=codex]').disabled || !host.textContent.includes('Codex CLI is unavailable') || chosen()!=='local') throw Error('Codex unavailable');
+change('[name=question]','sleep');$('[name=question]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));if(!host.textContent.includes('Sleep is unavailable')) throw Error('Codex local fallback');
 unavailableCleanup();
 let claudeCalls=[], codexOnlyCalls=[], resolveClaude, rejectClaude;
-const claudeCleanup=mount(host,{today:()=> '2024-02-07',history:{apple:{},strong:{}},codexAvailable:true,claudeAvailable:true,askCodex:payload=>{codexOnlyCalls.push(payload);return Promise.resolve({answer:'Codex reply',evidence:[],context:{metrics:['sleep']}});},askClaude:(payload,signal)=>{claudeCalls.push({payload,signal});return new Promise((resolve,reject)=>{resolveClaude=resolve;rejectClaude=reject;});}});
-if(!$('[data-action=claude]') || !host.textContent.includes('Enter sends to Codex') || !host.textContent.includes('structured follow-up context')) throw Error('Claude action and disclosure');
+const claudeCleanup=claudeMount(host,{today:()=> '2024-02-07',history:{apple:{},strong:{}},codexAvailable:true,claudeAvailable:true,askCodex:payload=>{codexOnlyCalls.push(payload);return Promise.resolve({answer:'Codex reply',evidence:[],context:{metrics:['sleep']}});},askClaude:(payload,signal)=>{claudeCalls.push({payload,signal});return new Promise((resolve,reject)=>{resolveClaude=resolve;rejectClaude=reject;});}});
+if([...host.querySelectorAll('[name=destination]')].map(x=>x.value).join()!=='codex,claude,local,openai' || !host.textContent.includes('Enter sends to Codex') || !host.textContent.includes('structured follow-up context')) throw Error('Claude action and disclosure');
 change('[name=codexQuestion]','My sleep');if(!$('.preview').hidden) throw Error('review open before Codex');$('[name=codexQuestion]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));await Promise.resolve();await Promise.resolve();
 if(codexOnlyCalls.length!==1 || claudeCalls.length || !$('.preview').hidden) throw Error('Enter must select Codex and open no review');
-change('[name=codexQuestion]','Follow up');click('[data-action=claude]');
+// Text typed for this Mac must never reach an online provider, and each draft comes back with its destination.
+const visibleBoxes=()=>[...host.querySelectorAll('textarea')].filter(e=>e.getClientRects().length);
+const enter=(extra={})=>visibleBoxes()[0].dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,...extra}));
+pick('local');change('[name=question]','LOCAL_ONLY_TEXT');
+for (const id of ['codex','claude']) { pick(id); if(visibleBoxes().length!==1 || visibleBoxes()[0].value) throw Error('local draft carried to '+id); enter(); click('[data-action='+id+']'); }
+if(claudeCalls.length || codexOnlyCalls.length!==1) throw Error('local draft was sent online');
+change('[name=codexQuestion]','Follow up');pick('local');
+if(visibleBoxes()[0].value!=='LOCAL_ONLY_TEXT') throw Error('local draft lost');
+pick('openai');if($('[name=onlineQuestion]').value) throw Error('a draft reached the OpenAI field');
+pick('codex');if(visibleBoxes()[0].value!=='Follow up') throw Error('online draft lost');
+pick('claude');
+if(visibleBoxes()[0].value!=='Follow up' || !host.textContent.includes('Enter sends to Claude') || claudeCalls.length || codexOnlyCalls.length!==1) throw Error('Codex and Claude share one draft and switching sends nothing');
+enter({shiftKey:true});if(claudeCalls.length) throw Error('Shift+Enter sent');
+$('[name=codexQuestion]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+if(JSON.stringify(claudeCalls[0]?.payload)!==JSON.stringify({question:'Follow up',confirmed:true,context:{metrics:['sleep']}})) throw Error('Claude Enter payload');
 if(claudeCalls.length!==1 || claudeCalls[0].payload.context.metrics[0]!=='sleep' || codexOnlyCalls.length!==1 || !$('[data-action=codex]').disabled) throw Error('Claude request and shared context');
 click('[data-action=claude]');if(claudeCalls.length!==1) throw Error('Claude duplicate request');
-resolveClaude({answer:'Claude reply',evidence:[],context:null});await Promise.resolve();await Promise.resolve();
-if(!host.textContent.includes('Claude reply') || !host.textContent.includes('Claude')) throw Error('Claude answer');
-click('[data-action=codex-reset]');if(host.textContent.includes('Claude reply')) throw Error('Claude clear');
+resolveClaude({answer:'Claude reply',evidence:['Fictional line'],context:{metrics:['sleep'],periods:[{from:'2024-02-05',to:'2024-02-06'}]}});await Promise.resolve();await Promise.resolve();
+if(!host.textContent.includes('Claude reply') || [...host.querySelectorAll('.msg-meta')].at(-1).querySelector('.msg-provider').textContent.trim()!=='Claude' || ![...host.querySelectorAll('.msg-meta')].at(-1).querySelector('.range')?.textContent.includes('Feb')) throw Error('Claude answer');
+click('[data-action=reset]');if(host.textContent.includes('Claude reply')) throw Error('Claude clear');
 change('[name=codexQuestion]','Failed Claude question');click('[data-action=claude]');rejectClaude(Object.assign(new Error('secret'),{code:'login'}));await Promise.resolve();await Promise.resolve();
 if(!host.textContent.includes('sign in to Claude') || $('[name=codexQuestion]').value!=='Failed Claude question' || codexOnlyCalls.length!==1) throw Error('Claude failure preserves draft without fallback');
 click('[data-action=claude]');click('[data-action=codex-stop]');
 if(!claudeCalls.at(-1).signal.aborted || $('[name=codexQuestion]').value!=='Failed Claude question' || codexOnlyCalls.length!==1) throw Error('Claude stop preserves draft without fallback');
 resolveClaude({answer:'Stale Claude',evidence:[],context:null});await Promise.resolve();await Promise.resolve();if(host.textContent.includes('Stale Claude')) throw Error('Claude stop stale result');
-if($('[data-action=codex]').getBoundingClientRect().left > $('[data-action=claude]').getBoundingClientRect().left && $('[data-action=codex]').getBoundingClientRect().top >= $('[data-action=claude]').getBoundingClientRect().top) throw Error('Codex visual order');
+const sent=[codexOnlyCalls.length, claudeCalls.length].join();
+pick('local');change('[name=question]','sleep this week');$('[name=question]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));click('[data-action=local]');await Promise.resolve();
+if([codexOnlyCalls.length, claudeCalls.length].join()!==sent || !$('.thread').textContent.includes('On this Mac')) throw Error('local mode sent off the Mac');
 
 claudeCleanup();
-const onlyClaude=mount(host,{today:()=> '2024-02-07',history:{apple:{},strong:{}},codexAvailable:false,claudeAvailable:true,askClaude:()=>Promise.resolve({answer:'Claude only',evidence:[],context:null})});
-if(!$('[data-action=codex]').disabled || $('[data-action=claude]').disabled || !$('details.legacy').open) throw Error('Claude works without Codex and local stays open');
-change('[name=codexQuestion]','Question');click('[data-action=claude]');await Promise.resolve();await Promise.resolve();if(!host.textContent.includes('Claude only')) throw Error('Claude unavailable Codex');
+const onlyClaude=onlyMount(host,{today:()=> '2024-02-07',history:{apple:{},strong:{}},codexAvailable:false,claudeAvailable:true,askClaude:()=>Promise.resolve({answer:'Claude only',evidence:[],context:null})});
+if(!$('[data-action=codex]').disabled || $('[data-action=claude]').disabled || chosen()!=='local') throw Error('Claude works without Codex and local stays the default');
+pick('claude');change('[name=codexQuestion]','Question');click('[data-action=claude]');await Promise.resolve();await Promise.resolve();if(!host.textContent.includes('Claude only')) throw Error('Claude unavailable Codex');
 onlyClaude();
+const again=onlyMount(host,{today:()=> '2024-02-07',history:{apple:{},strong:{}},codexAvailable:true,claudeAvailable:true,askClaude:()=>Promise.resolve({}),askCodex:()=>Promise.resolve({})});
+if(chosen()!=='claude') throw Error('destination choice lost within the session');again();
 document.querySelector('#result').textContent='PASS';
 } catch(e) {document.querySelector('#result').textContent='FAIL '+e.message;}
 </script>`;

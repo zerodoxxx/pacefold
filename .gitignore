@@ -224,3 +224,4 @@
 !/product/live/today/fold-strip.js
 !/product/live/palette.js
 !/product/testing/runtime/ui-format.test.mjs
+!/docs/adr/0025-coach-destinations.html

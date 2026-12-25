@@ -12,6 +12,13 @@ export const median = values => {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 };
 export const rounded = n => Math.round(n * 100) / 100;
+// Same rule as `duration` in transfer/index.js, copied so Coach does not load another feature's module.
+const duration = value => {
+  const minutes = Math.round(value);
+  if (minutes < 60) return `${minutes} m`;
+  const rest = minutes % 60;
+  return rest ? `${Math.floor(minutes / 60)} h ${rest} m` : `${Math.floor(minutes / 60)} h`;
+};
 const MONTHS = ['january','february','march','april','may','june','july','august','september','october','november','december'];
 const explicitPeriod = q => /\b(?:\d{4}-\d{2}-\d{2}|today|yesterday|tomorrow|(?:last|past|this|next)\s+(?:week|month|year|\d+\s+(?:days?|weeks?|months?))|(?:january|february|march|april|may|june|july|august|september|october|november|december)\b)/i.test(q);
 export function bounds(q, from, to, today) {
@@ -210,7 +217,7 @@ export function createConversation(ctx, {includeDatePrefix = true} = {}) {
     const e=evidence(ctx.history,range,source); source=e.source; const prefix=`${range.from} to ${range.to} (${range.span} ${range.span === 1 ? 'day' : 'days'}). `;
     let text='', target='', action='', share;
     const shareFor = (key, days) => days>=2 ? {question:`What can I learn from my recorded ${key.toLowerCase()} during this period?`,keys:[key]} : undefined;
-    if(topic==='sleep') { text=e.sleepDays?`Median sleep ${rounded(median(e.sleep.map(x=>x.minutes)))} minutes across ${e.sleepDays} recorded ${e.sleepDays === 1 ? 'day' : 'days'}.`:'Sleep is unavailable for this period.'; target='today'; action='Review a recorded sleep day.'; share=shareFor('Sleep',e.sleepDays); }
+    if(topic==='sleep') { text=e.sleepDays?`Median sleep ${duration(median(e.sleep.map(x=>x.minutes)))} across ${e.sleepDays} recorded ${e.sleepDays === 1 ? 'day' : 'days'}.`:'Sleep is unavailable for this period.'; target='today'; action='Review a recorded sleep day.'; share=shareFor('Sleep',e.sleepDays); }
     if(topic==='steps') { text=!source?'Step records are unavailable for this period.':e.stepDays?`Median steps for ${source}: ${rounded(median(e.steps.map(x=>x.count)))} across ${e.stepDays} recorded ${e.stepDays === 1 ? 'day' : 'days'}.`:`Steps for ${source} are unavailable for this period.`; target='insights'; action='Review step coverage in Insights.'; share=shareFor('Steps',e.stepDays); }
     if (topic === 'workouts') {
       const sessions = e.workouts.length;
@@ -298,7 +305,7 @@ export function createConversation(ctx, {includeDatePrefix = true} = {}) {
       action='Review energy coverage in Insights.';
       text=energyCoverage(summary('insights'),range,ctx.today());
       if (topic==='sleepEnergy') {
-        text+=e.sleepDays ? ` Median sleep ${rounded(median(e.sleep.map(x=>x.minutes)))} minutes across ${e.sleepDays} recorded days in the requested period.` : ' Sleep is unavailable for this period.';
+        text+=e.sleepDays ? ` Median sleep ${duration(median(e.sleep.map(x=>x.minutes)))} across ${e.sleepDays} recorded days in the requested period.` : ' Sleep is unavailable for this period.';
         if (!explain) text+=' These totals alone cannot establish a connection.';
       }
     }
@@ -318,7 +325,7 @@ export function createConversation(ctx, {includeDatePrefix = true} = {}) {
       const plan = planFor(profile,topic==='recap');
       target = plan.target;
       action = plan.action;
-      const sleep = e.sleepDays ? `Median sleep ${rounded(median(e.sleep.map(x=>x.minutes)))} minutes (${e.sleepDays} of ${range.span} days).` : 'Sleep evidence is unavailable.';
+      const sleep = e.sleepDays ? `Median sleep ${duration(median(e.sleep.map(x=>x.minutes)))} (${e.sleepDays} of ${range.span} days).` : 'Sleep evidence is unavailable.';
       const workouts = e.workoutDays ? `${e.workouts.length} workouts recorded on ${e.workoutDays} of ${range.span} days.` : 'Workout evidence is unavailable.';
       const detail = snapshot(summary,plan.focus,range,ctx.today());
       const headline = topic==='recap' ? 'Recap' : 'Morning plan';
