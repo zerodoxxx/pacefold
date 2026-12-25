@@ -108,23 +108,18 @@ async function click(label) {
     el.click();
   }, label);
 }
-async function confirmClick(label) {
-  const old = socket.onmessage;
-  const dialog = new Promise((resolveDialog, reject) => {
-    socket.onmessage = (event) => {
-      const msg = JSON.parse(event.data);
-      if (msg.method === "Page.javascriptDialogOpening") {
-        socket.onmessage = old;
-        send("Page.handleJavaScriptDialog", { accept: true }).then(
-          resolveDialog,
-          reject,
-        );
-      }
-      old(event);
-    };
-  });
-  await click(label);
-  await dialog;
+// An action that cannot be undone asks in a row in the page.
+async function answer(label) {
+  await evaluate((label) => {
+    const el = [...document.querySelectorAll(".pf-confirm button")].find((x) => x.textContent.trim() === label);
+    if (!el) throw Error("missing confirm button " + label);
+    el.click();
+  }, label);
+}
+async function escape() {
+  const key = { key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 };
+  await send("Input.dispatchKeyEvent", { type: "keyDown", ...key });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", ...key });
 }
 function phone(action, data) {
   return new Promise((ok, fail) => {
@@ -286,7 +281,9 @@ try {
   });
   assert.equal(pairingUnavailable.expanded, 'true');
   assert.match(pairingUnavailable.text, /sync-address/);
-  await evaluate(() => document.querySelector('[data-phone-setup]').close());
+  await escape();
+  assert.deepEqual(await evaluate(() => ({hidden: document.querySelector('[data-phone-setup]').hidden, focus: document.activeElement.textContent, expanded: document.activeElement.getAttribute('aria-expanded')})),
+    {hidden: true, focus: 'Pair your iPhone', expanded: 'false'}, 'Escape closes pairing steps and returns focus');
   const pairingActive = await evaluate(async () => {
     const {mountSync} = await import('/phone-sync.js');
     const host = document.createElement('div');
@@ -302,34 +299,58 @@ try {
     return result;
   });
   assert.deepEqual(pairingActive, {action:'pair', placeholders:0});
+  // A wrong bulk action or a stale list would send the wrong Health measurements to the iPhone.
+  await click('Choose Health measurements');
   const selectionChecks = await evaluate(() => {
     const panel = document.querySelector('.shortcut-measurements');
-    panel.open = true;
     const output = panel.querySelector('textarea');
-    const button = [...panel.querySelectorAll('button')].find(item => item.textContent === 'Copy selection');
-    const initial = output.value;
-    const set = (name, checked) => {
-      const label = [...panel.querySelectorAll('label')].find(item => item.textContent === name);
-      const box = label.querySelector('input'); box.checked = checked;
-      box.dispatchEvent(new Event('change', {bubbles: true}));
+    const named = text => [...panel.querySelectorAll('button')].find(item => item.textContent === text);
+    const filter = panel.querySelector('input[type=search]');
+    const state = () => ({count: panel.querySelector('.pf-checklist__count').textContent, text: output.value, disabled: named('Copy selection').disabled});
+    const opened = {dialogs: document.querySelectorAll('dialog').length, visible: panel.checkVisibility(), focused: document.activeElement === filter};
+    const total = panel.querySelectorAll('input[type=checkbox]').length;
+    const initial = state();
+    named('Select all').click();
+    const all = state();
+    named('Clear').click();
+    const none = state();
+    named('Defaults').click();
+    const restored = state();
+    const toggle = name => {
+      [...panel.querySelectorAll('label')].find(item => item.textContent === name).querySelector('input').click();
+      return state();
     };
-    set('Swimming Distance', true); set('Sleep', true);
-    const added = output.value;
-    set('Swimming Distance', false); set('Sleep', false);
-    const removed = output.value;
-    for (const input of panel.querySelectorAll('input')) input.checked = false;
-    panel.querySelector('fieldset').dispatchEvent(new Event('change', {bubbles: true}));
-    const empty = {text: output.value, disabled: button.disabled};
-    panel.open = false;
-    return {initial, added, removed, empty};
+    const single = ['Swimming Distance', 'Sleep', 'Swimming Distance', 'Sleep'].map(toggle);
+    filter.value = 'swim'; filter.dispatchEvent(new Event('input', {bubbles: true}));
+    named('Select all').click();
+    const filtered = state();
+    return {opened, total, initial, all, none, restored, single, filtered};
   });
-  assert.equal(selectionChecks.initial, 'Steps, Resting Heart Rate, Heart Rate Variability, Active Calories, Walking + Running Distance');
-  assert.match(selectionChecks.added, /Swimming Distance/);
-  assert.match(selectionChecks.added, /Sleep/);
-  assert.equal(selectionChecks.removed, selectionChecks.initial);
-  assert.deepEqual(selectionChecks.empty, {text: '', disabled: true});
+  const defaultSelection = 'Steps, Resting Heart Rate, Heart Rate Variability, Active Calories, Walking + Running Distance';
+  const {total} = selectionChecks;
+  assert.deepEqual(selectionChecks.opened, {dialogs: 0, visible: true, focused: true});
+  assert.deepEqual(selectionChecks.initial, {count: `5 of ${total} selected`, text: defaultSelection, disabled: false});
+  assert.equal(selectionChecks.all.count, `${total} of ${total} selected`);
+  assert.equal(selectionChecks.all.text.split(', ').length, total);
+  assert.deepEqual(selectionChecks.none, {count: `0 of ${total} selected`, text: '', disabled: true});
+  assert.deepEqual(selectionChecks.restored, selectionChecks.initial);
+  // Ticking two single measurements, then unticking each, changes only that entry.
+  assert.deepEqual(selectionChecks.single, [
+    {count: `6 of ${total} selected`, text: `${defaultSelection}, Swimming Distance`, disabled: false},
+    {count: `7 of ${total} selected`, text: `${defaultSelection}, Swimming Distance, Sleep`, disabled: false},
+    {count: `6 of ${total} selected`, text: `${defaultSelection}, Sleep`, disabled: false},
+    selectionChecks.initial,
+  ]);
+  assert.match(selectionChecks.filtered.text, /Swimming Distance/);
+  assert(Number.parseInt(selectionChecks.filtered.count, 10) < total, 'Select all acts on the filtered choices only');
+  // The first Escape empties the filter, the second closes the panel.
+  await escape();
+  await escape();
+  assert.deepEqual(await evaluate(() => ({hidden: document.querySelector('.shortcut-measurements').hidden, focus: document.activeElement.textContent})),
+    {hidden: true, focus: 'Choose Health measurements'}, 'Escape closes the measurements and returns focus');
   if (process.env.PACEFOLD_TEST_SCREENSHOTS === '1') {
-    await evaluate(() => { const panel = document.querySelector('.shortcut-measurements'); panel.open = true; panel.scrollIntoView(); });
+    await click('Choose Health measurements');
+    await evaluate(() => document.querySelector('.shortcut-measurements').scrollIntoView());
     await writeFile('/tmp/pf-health-picker-narrow.png', Buffer.from((await send('Page.captureScreenshot', {format:'png'})).data, 'base64'));
     await send('Emulation.setDeviceMetricsOverride', {width:1280,height:880,deviceScaleFactor:1,mobile:false});
     await evaluate(() => document.querySelector('.shortcut-measurements').scrollIntoView());
@@ -338,7 +359,7 @@ try {
   }
   await send('Page.reload');
   await until(() => document.querySelector('.shortcut-measurements textarea'), 'measurement reset');
-  assert.equal(await evaluate(() => document.querySelector('.shortcut-measurements textarea').value), selectionChecks.initial);
+  assert.equal(await evaluate(() => document.querySelector('.shortcut-measurements textarea').value), selectionChecks.initial.text);
   const pageBeforeSetup = await evaluate(() => {
     document.querySelector('.shortcut-setup button').scrollIntoView({block:'center'});
     return {scroll:window.scrollY, guide:document.querySelector('.shortcut-guide').getBoundingClientRect().top};
@@ -357,6 +378,10 @@ try {
   await click("Close setup");
   const pageAfterSetup = await evaluate(() => ({scroll:window.scrollY, guide:document.querySelector('.shortcut-guide').getBoundingClientRect().top}));
   assert.deepEqual(pageAfterSetup, pageBeforeSetup, "Closing setup leaves the page in place");
+  await click("Set up iPhone sync");
+  await escape();
+  assert.deepEqual(await evaluate(() => ({hidden: document.querySelector('.shortcut-wizard').hidden, focus: document.activeElement.textContent})),
+    {hidden: true, focus: 'Set up iPhone sync'}, 'Escape closes setup and returns focus');
   await until(
     () =>
       [...document.querySelectorAll("button")].some((e) =>
@@ -480,7 +505,11 @@ try {
     return (await r.json()).modules.transfer || null;
   });
   assert.equal(before, null, "first reading waits for confirmation");
-  await confirmClick("Discard reading");
+  await click("Discard reading");
+  await answer("Cancel");
+  assert.equal(await evaluate(() => !document.querySelector('.pf-confirm') && document.querySelector('.shortcut-review').innerText.includes('Check your first reading')), true, "Cancel keeps the pending reading");
+  await click("Discard reading");
+  await answer("Discard");
   await until(
     () => !document.body.innerText.includes("Check your first reading"),
     "discard completed",
@@ -689,7 +718,8 @@ try {
     true,
     "keyboard focus",
   );
-  await confirmClick("Remove iPhone connection");
+  await click("Remove iPhone connection");
+  await answer("Remove connection");
   await until(
     () => document.body.innerText.includes("Set up iPhone sync"),
     "revoke",
