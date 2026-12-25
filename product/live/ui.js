@@ -54,7 +54,8 @@ export function toast(message, {actionLabel, onAction, timeout} = {}) {
     const action = document.createElement('button');
     action.type = 'button';
     action.textContent = actionLabel;
-    action.addEventListener('click', () => { dismiss(); onAction?.(); });
+    // A second click during the leave transition must not run the action twice.
+    action.addEventListener('click', () => { if (done) return; dismiss(); onAction?.(); });
     const close = document.createElement('button');
     close.type = 'button';
     close.className = 'pf-toast__close';
