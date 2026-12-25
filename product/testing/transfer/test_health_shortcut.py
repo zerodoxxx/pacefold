@@ -12,6 +12,87 @@ ACTIVITY = ROOT / 'apple/Shortcuts/Sync Pacefold Activity.shortcut'
 
 
 class HealthShortcutTests(unittest.TestCase):
+    def test_exercise_and_sleep_queries_follow_selected_recent_sample_checks(self):
+        spec = importlib.util.spec_from_file_location('build_health', ROOT / 'apple/Shortcuts/build_health.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        catalog = json.loads((ROOT / 'product/live/transfer/metrics.json').read_text())
+        for shortcut in (SHORTCUT, ACTIVITY):
+            with self.subTest(shortcut=shortcut.name):
+                actions = plistlib.loads(shortcut.read_bytes())['WFWorkflowActions']
+                by_uuid = {a['WFWorkflowActionParameters']['UUID']: (i, a['WFWorkflowActionParameters'])
+                           for i, a in enumerate(actions)}
+                fields = [field for field, metric in catalog.items()
+                          if metric.get('picker') and metric['kind'] in ('total', 'median')
+                          and (shortcut == SHORTCUT or metric.get('observed'))] + ['sleep']
+                for field in fields:
+                    recent_index, recent = by_uuid[module.ident(field + ':recent:find')]
+                    selection_index, selection = by_uuid[module.ident(field + ':selected:if')]
+                    present_index, present = by_uuid[module.ident(field + ':recent:if')]
+                    start_index, start = by_uuid[module.ident(field + ':recent-start')]
+                    checked_index, checked = by_uuid[module.ident(field + ':recent-date:if')]
+                    daily_index, daily = by_uuid[module.ident(field + ':find')]
+                    checked_end_index, checked_end = by_uuid[module.ident(field + ':recent-date:end')]
+                    present_end_index, present_end = by_uuid[module.ident(field + ':recent:end')]
+                    end_index, end = by_uuid[module.ident(field + ':selected:end')]
+                    self.assertLess(selection_index, recent_index)
+                    self.assertLess(recent_index, present_index)
+                    self.assertLess(present_index, start_index)
+                    self.assertLess(start_index, checked_index)
+                    self.assertLess(checked_index, daily_index)
+                    self.assertLess(daily_index, checked_end_index)
+                    self.assertLess(checked_end_index, present_end_index)
+                    self.assertLess(present_end_index, end_index)
+                    self.assertLess(daily_index, end_index)
+                    self.assertEqual(selection['GroupingIdentifier'], end['GroupingIdentifier'])
+                    self.assertEqual(present['GroupingIdentifier'], present_end['GroupingIdentifier'])
+                    self.assertEqual(checked['GroupingIdentifier'], checked_end['GroupingIdentifier'])
+                    self.assertEqual(present['WFInput']['Variable']['Value']['OutputUUID'], recent['UUID'])
+                    self.assertEqual(start['WFContentItemPropertyName'], 'Start Date')
+                    self.assertEqual(start['WFInput']['Value']['OutputUUID'], recent['UUID'])
+                    date_filter = recent['WFContentItemFilter']['Value']['WFActionParameterFilterTemplates'][1]
+                    self.assertEqual((date_filter['Operator'], date_filter['Values']['Number'], date_filter['Values']['Unit']),
+                                     (1001, '365', 16))
+                    self.assertEqual(recent['WFContentItemSortProperty'], 'Start Date')
+                    self.assertEqual(recent['WFContentItemSortOrder'], 'Latest First')
+                    self.assertTrue(recent['WFContentItemLimitEnabled'])
+                    self.assertEqual(recent['WFContentItemLimitNumber'], 1)
+                    self.assertNotIn('WFHKSampleFilteringGroupBy', recent)
+                    if field != 'sleep':
+                        self.assertEqual(checked['WFCondition'], 4)
+                        formatted = by_uuid[module.ident(field + ':recent-date')][1]
+                        self.assertEqual(formatted['WFDate']['Value']['attachmentsByRange']['{0, 1}']['OutputUUID'], start['UUID'])
+                        self.assertEqual(checked['WFInput']['Variable']['Value']['OutputUUID'], formatted['UUID'])
+                        self.assertEqual(checked['WFConditionalActionString']['Value']['attachmentsByRange']['{0, 1}']['OutputUUID'],
+                                         by_uuid[module.ident('header')][1]['WFTextActionText']['Value']['attachmentsByRange']['{18, 1}']['OutputUUID'])
+                        if catalog[field]['kind'] == 'total':
+                            self.assertEqual(daily['WFHKSampleFilteringGroupBy'], 'Day')
+                            self.assertFalse(daily['WFHKSampleFilteringFillMissing'])
+                        if field == 'exerciseMinutes':
+                            pattern = by_uuid[module.ident(field + ':numeric')][1]['WFMatchTextPattern']
+                            self.assertIsNotNone(re.fullmatch(pattern, '0'))
+                    else:
+                        self.assertEqual(checked['WFCondition'], 1001)
+                        self.assertEqual(checked['WFDuration']['Value'], {'Magnitude': 2, 'Unit': 'days'})
+                        self.assertEqual(checked['WFInput']['Variable']['Value']['OutputUUID'], start['UUID'])
+                self.assertEqual(by_uuid[module.ident('lines-if')][1]['WFNumberValue'], '1')
+
+    def test_activity_selection_can_skip_an_unavailable_measurement(self):
+        spec = importlib.util.spec_from_file_location('build_health', ROOT / 'apple/Shortcuts/build_health.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        actions = plistlib.loads(ACTIVITY.read_bytes())['WFWorkflowActions']
+        self.assertEqual(actions[0]['WFWorkflowActionParameters']['WFTextActionText']['Value']['string'],
+                         'Steps, Active Calories, Walking + Running Distance, Exercise Minutes, Sleep')
+        by_uuid = {a['WFWorkflowActionParameters']['UUID']: a['WFWorkflowActionParameters'] for a in actions}
+        for field, picker in (('exerciseMinutes', 'Exercise Minutes'), ('sleep', 'Sleep')):
+            match = by_uuid[module.ident(field + ':selected-match')]
+            pattern = re.compile(match['WFMatchTextPattern'], re.IGNORECASE)
+            self.assertIsNotNone(pattern.search('steps, ' + picker.lower() + '\nActive Calories'))
+            self.assertIsNone(pattern.search('Steps, Active Calories'))
+            self.assertEqual(match['text']['Value']['attachmentsByRange']['{0, 1}']['OutputUUID'],
+                             actions[0]['WFWorkflowActionParameters']['UUID'])
+
     def test_generic_health_transfer_has_guarded_data_flow(self):
         workflow = plistlib.loads(SHORTCUT.read_bytes())
         actions = workflow['WFWorkflowActions']
@@ -35,6 +116,9 @@ class HealthShortcutTests(unittest.TestCase):
     def test_each_metric_has_its_own_health_query_and_guarded_emission(self):
         workflow = plistlib.loads(SHORTCUT.read_bytes())
         actions = workflow['WFWorkflowActions']
+        spec = importlib.util.spec_from_file_location('build_health', ROOT / 'apple/Shortcuts/build_health.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
         catalog = json.loads((ROOT / 'product/live/transfer/metrics.json').read_text())
         for field, metric in catalog.items():
             if not metric.get('picker') or metric['kind'] not in ('total', 'median'):
@@ -42,7 +126,8 @@ class HealthShortcutTests(unittest.TestCase):
             lines = [a for a in actions if a['WFWorkflowActionIdentifier'] == 'is.workflow.actions.gettext'
                      and a['WFWorkflowActionParameters'].get('WFTextActionText', {}).get('Value', {}).get('string', '').startswith(field + '|')]
             self.assertEqual(len(lines), 1, field)
-            find = next(a for a in actions if a['WFWorkflowActionIdentifier'] == 'is.workflow.actions.filter.health.quantity'
+            find = next(a for a in actions if a['WFWorkflowActionParameters']['UUID'] == module.ident(field + ':find')
+                        and a['WFWorkflowActionIdentifier'] == 'is.workflow.actions.filter.health.quantity'
                         and any(p.get('Values', {}).get('Enumeration', {}).get('Value') == metric['picker']
                                 for p in a['WFWorkflowActionParameters']['WFContentItemFilter']['Value']['WFActionParameterFilterTemplates']))
             if metric['kind'] == 'total':

@@ -7,6 +7,7 @@
 /app/
 /tests/
 /docs/adr/*
+!/docs/adr/0026-health-sample-check.html
 **/xcuserdata/
 **/DerivedData/
 **/.build/
