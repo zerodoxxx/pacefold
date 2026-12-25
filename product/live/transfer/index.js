@@ -1,4 +1,5 @@
 import {previewFile, resolvePreview} from './data.js';
+import {renderShortcutGuide} from '../shortcut-setup.js';
 import metrics from './metrics.json' with {type:'json'};
 export {summarize} from './data.js';
 
@@ -116,13 +117,35 @@ function coverage(ctx) {
 export function mount(host, ctx) {
   let alive = true, generation = 0, draft = null, saving = false;
   const heading = element('h1', 'Phone import');
+  const pairing = element('section', undefined, 'phone-pairing');
+  pairing.dataset.phonePairing = '';
+  const pair = button('Pair your iPhone');
+  pair.className = 'secondary';
+  pair.setAttribute('aria-expanded', 'false');
+  pair.setAttribute('aria-controls', 'phone-setup');
+  const setup = element('dialog', undefined, 'phone-setup-dialog');
+  setup.id = 'phone-setup'; setup.dataset.phoneSetup = '';
+  setup.append(element('p', 'Local pairing is off. Install the Pacefold iPhone app with Xcode and your Apple signing team using the Apple companion instructions in the Pacefold documentation. Connect your Mac and iPhone to the same local network.'),
+    element('p', 'Find your Mac’s private IPv4 address in Wi-Fi settings. In Terminal, open the Pacefold project folder and run this command with your address:'));
+  setup.append(element('code', 'python3 -B product/serve.py --open --sync-address 192.168.1.20 --sync-port 8743'));
+  setup.append(element('p', 'Replace 192.168.1.20 with your Mac’s address. Open Phone import in the new app window and choose Pair your iPhone. On your iPhone, open Pacefold, then Local sync and Scan Mac pairing code.'),
+    element('p', 'Shortcuts works without pairing the Pacefold iPhone app.'));
+  const closeSetup = button('Close');
+  closeSetup.addEventListener('click', () => setup.close());
+  setup.append(closeSetup);
+  setup.addEventListener('close', () => {
+    if (!setup.open) { pair.setAttribute('aria-expanded', 'false'); pair.focus({preventScroll:true}); }
+  });
+  pair.addEventListener('click', () => { setup.showModal(); pair.setAttribute('aria-expanded', 'true'); });
+  pairing.append(element('h2', 'Pacefold iPhone app'), element('p', 'Connect the Pacefold iPhone app using local sync.'), pair, setup);
   const manualHeading = element('h2', 'Import a file instead');
-  const intro = element('p', 'You can also choose a JSON export from your iPhone. Review the contents before adding them to this Mac.');
-  const shortcuts = document.createElement('details');
+  const intro = element('p', 'Choose a JSON export from your iPhone. You can review it before importing.');
+  const guide = renderShortcutGuide();
+  const shortcuts = element('section', undefined, 'shortcut-setup');
   shortcuts.dataset.shortcuts = '';
-  const shortcutsTitle = element('summary', 'Use Apple Shortcuts without the Pacefold app');
-  const shortcutsSteps = element('p', 'Run Pacefold Steps on your iPhone and compare the count with Health. Share the JSON file by AirDrop to your Mac. Choose the .json file below, review it and confirm the import. No QR code is needed. This transfer is not automatic.');
-  shortcuts.append(shortcutsTitle, shortcutsSteps);
+  shortcuts.append(element('h2', 'Connect to this Mac'),
+    element('p', 'The Shortcuts receiver is unavailable in this session. Open Pacefold.app on your Mac, then open Phone import in the new window and choose Set up iPhone sync.'));
+  guide.insertBefore(shortcuts, guide.querySelector('h3'));
   const other = button('Apple Health and Strong instructions');
   other.dataset.openHistory = '';
   const label = element('label', 'Choose a JSON file', 'file-label');
@@ -135,7 +158,8 @@ export function mount(host, ctx) {
   status.setAttribute('role', 'status');
   status.setAttribute('aria-live', 'polite');
   status.tabIndex = -1;
-  const preview = element('section', undefined, 'preview');
+  const preview = element('dialog', undefined, 'preview');
+  preview.setAttribute('aria-label', 'Review this import');
   const current = element('div');
   const links = element('div', undefined, 'links');
   const insights = button('View insights');
@@ -143,10 +167,14 @@ export function mount(host, ctx) {
   insights.addEventListener('click', () => ctx.go('insights'));
   quit.addEventListener('click', () => ctx.go('quit'));
   links.append(insights, quit);
-  host.replaceChildren(heading, shortcuts, manualHeading, intro, label, hint, other, status, preview, current, links);
+  host.replaceChildren(heading, guide, pairing, manualHeading, intro, label, hint, other, status, preview, current, links);
   const refresh = () => current.replaceChildren(coverage(ctx));
-  const clear = () => { draft = null; preview.replaceChildren(); input.value = ''; };
+  const clear = () => { draft = null; if (preview.open) preview.close(); preview.replaceChildren(); input.value = ''; };
   const message = text => {status.textContent = text;};
+  preview.addEventListener('cancel', event => {
+    event.preventDefault();
+    if (!saving) { ++generation; clear(); message('Import cancelled.'); input.focus({preventScroll:true}); }
+  });
   refresh();
   window.addEventListener('pacefold-transfer-updated', refresh);
 
@@ -228,8 +256,9 @@ export function mount(host, ctx) {
       if (incoming.days.length > 3 || incoming.events.length > 3) preview.insertBefore(element('p', 'Showing up to three days and three events from the file.'), list);
       if (!hasAdditions && !result.changes.length) preview.append(element('p', 'Everything in this file is already imported.'));
       message('Review the preview before importing.');
-      title.focus();
-      cancel.addEventListener('click', () => { ++generation; clear(); message('Import cancelled.'); input.focus(); });
+      preview.showModal();
+      title.focus({preventScroll:true});
+      cancel.addEventListener('click', () => { ++generation; clear(); message('Import cancelled.'); input.focus({preventScroll:true}); });
       confirm.addEventListener('click', async () => {
         if (saving || !draft || !alive) return;
         saving = true;
@@ -255,14 +284,14 @@ export function mount(host, ctx) {
         } finally {
           saving = false;
           input.disabled = false;
-          if (alive) status.focus();
+          if (alive) input.focus({preventScroll:true});
         }
       });
     } catch (error) {
       if (!alive || token !== generation) return;
       clear();
       message(error instanceof Error ? error.message : 'Could not read this file. Choose another JSON file.');
-      status.focus();
+      status.focus({preventScroll:true});
     }
   });
   return () => { window.removeEventListener('pacefold-transfer-updated', refresh); alive = false; ++generation; draft = null; };

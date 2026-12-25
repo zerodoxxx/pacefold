@@ -8,12 +8,27 @@ div#feature.pf-nutrition { padding: 36px 0 48px; }
 .pf-nutrition h3 { font-size: 1rem; margin: 18px 0 10px; }
 .pf-nutrition .nutrition-head { margin-bottom: 16px; }
 .pf-nutrition .nutrition-head .muted { margin-top: 6px; }
-.pf-nutrition .nutrition-shortcuts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.pf-nutrition .nutrition-shortcuts { display: flex; flex-wrap: wrap; gap: 0 8px; margin: 0 0 4px -8px; }
 .pf-nutrition .nutrition-shortcuts button { min-height: 44px; }
 .pf-nutrition .eyebrow { color: var(--pf-accent, #5146dd); font-size: .7rem; font-weight: 700; letter-spacing: .12em; margin-bottom: 12px; }
 .pf-nutrition .muted, .pf-nutrition small { color: var(--pf-muted, #5c6274); font-size: .88rem; }
 .pf-nutrition .status { color: var(--pf-accent-ink, #3930a9); min-height: 1.5em; margin-bottom: 10px; }
 .pf-nutrition .status:empty { min-height: 0; margin-bottom: 0; }
+.pf-nutrition > .status:not(:empty) {
+  position: fixed; right: 16px; bottom: 16px; z-index: 30;
+  max-width: min(28rem, calc(100vw - 32px)); padding: 12px 16px;
+  color: var(--pf-ink); background: var(--pf-surface); border: 1px solid var(--pf-line-strong);
+  border-radius: 8px; box-shadow: 0 6px 24px #0004;
+}
+.pf-nutrition .nutrition-dialog, .pf-nutrition .suggestion-panel {
+  position: fixed; inset: 0; margin: auto; width: min(46rem, calc(100vw - 32px));
+  max-height: min(85vh, 55rem); overflow: auto; padding: 20px;
+  color: var(--pf-ink); background: var(--pf-surface); border: 1px solid var(--pf-line-strong); border-radius: 12px;
+}
+.pf-nutrition :is(.nutrition-dialog, .suggestion-panel)::backdrop { background: #0008; }
+.pf-nutrition .nutrition-dialog-close { display: block; margin-left: auto; }
+.pf-nutrition .nutrition-dialog .food-details > summary { display: none; }
+.pf-nutrition .nutrition-dialog-status:not(:empty) { color: var(--pf-ink); padding: 8px 0; }
 .pf-nutrition .date-row { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-bottom: 16px; }
 .pf-nutrition .date-row .field { min-width: 0; flex: 1 1 180px; max-width: 260px; }
 .pf-nutrition .date-row button { min-height: 44px; white-space: nowrap; }
@@ -88,3 +103,73 @@ div#feature.pf-nutrition { padding: 36px 0 48px; }
 .pf-nutrition .food-form > fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 
 .pf-nutrition .muted.completed { color: var(--pf-completion, #973f31); font-weight: 650; }
+
+/* Let the day's record and entry work read as one quiet, continuous page. */
+.pf-nutrition .nutrition-head { margin-bottom: 24px; }
+.pf-nutrition .date-row { margin-bottom: 24px; }
+.pf-nutrition .overview { background: var(--pf-tint); border: 0; padding: 24px; margin: 0 0 12px; }
+.pf-nutrition section.panel { background: transparent; border: 0; border-bottom: 1px solid var(--pf-line); border-radius: 0; padding: 24px 0; margin: 0; }
+.pf-nutrition details.panel { background: transparent; border: 0; border-bottom: 1px solid var(--pf-line); border-radius: 0; padding: 0; margin: 0; }
+.pf-nutrition details.panel > summary { display: list-item; padding: 18px 0; }
+.pf-nutrition details.panel > :not(summary) { margin-bottom: 18px; }
+.pf-nutrition .food-form .fields { margin-top: 0; }
+.pf-nutrition .history-details > section.panel:last-child { border-bottom: 0; }
+
+/* Compact, labelled controls keep weight and goals easy to review. */
+.pf-nutrition .nutrition-settings { max-width: 54rem; }
+.pf-nutrition .nutrition-settings > h2 { margin-bottom: 18px; }
+.pf-nutrition .nutrition-settings > form + form { border-top: 1px solid var(--pf-line); margin-top: 24px; padding-top: 4px; }
+.pf-nutrition .nutrition-settings h3 { margin: 0 0 8px; }
+.pf-nutrition .settings-row { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.pf-nutrition .settings-row .field { flex: 0 1 13rem; min-width: 0; }
+.pf-nutrition .goals-form .fields { grid-template-columns: repeat(2, minmax(0, 13rem)); gap: 12px; margin: 14px 0 8px; }
+.pf-nutrition .goals-form > button { margin-top: 12px; }
+.pf-nutrition .goal-suggestions { margin-top: 18px; }
+.pf-nutrition .nutrition-settings input,
+.pf-nutrition .suggestion-form input,
+.pf-nutrition .suggestion-form select { background: var(--pf-subtle); border-color: transparent; }
+.pf-nutrition .nutrition-settings input:hover,
+.pf-nutrition .suggestion-form :is(input, select):hover { border-color: var(--pf-line-strong); }
+.pf-nutrition input[type=number] { appearance: textfield; -moz-appearance: textfield; }
+.pf-nutrition input[type=number]::-webkit-inner-spin-button,
+.pf-nutrition input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.pf-nutrition .nutrition-settings button.secondary,
+.pf-nutrition .date-row button.secondary { border-color: transparent; }
+.pf-nutrition .suggestion-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 14px; }
+.pf-nutrition .suggestion-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.pf-nutrition .suggestion-form, .pf-nutrition .suggestion-preview, .pf-nutrition .suggestion-result { max-width: 52rem; }
+.pf-nutrition .suggestion-form > * + *, .pf-nutrition .suggestion-preview > * + *, .pf-nutrition .suggestion-result > * + * { margin-top: 12px; }
+.pf-nutrition .suggestion-form select { width: 100%; min-height: 44px; padding: 8px 10px; color: var(--pf-ink); border: 1px solid transparent; border-radius: 8px; font: inherit; }
+@media (max-width: 480px) {
+  .pf-nutrition .goals-form .fields { grid-template-columns: minmax(0, 1fr); }
+  .pf-nutrition .settings-row .field { flex-basis: 100%; max-width: 18rem; }
+}
+.pf-nutrition .nutrition-suggestions { padding: 0; }
+.pf-nutrition .suggestion-launch { color: var(--pf-on-accent); background: var(--pf-accent); }
+.pf-nutrition .suggestion-launch:hover:not(:disabled) { background: var(--pf-accent-hover); }
+.pf-nutrition .suggestion-panel { margin-top: 18px; padding: 20px; border-radius: 12px; background: var(--pf-subtle); }
+.pf-nutrition .suggestion-panel > p { color: var(--pf-muted); margin-top: 8px; }
+.pf-nutrition .suggestion-panel .suggestion-form { margin-top: 18px; }
+.pf-nutrition .suggestion-field { display: flex; flex-direction: column; gap: 5px; color: var(--pf-ink); font-size: .86rem; font-weight: 600; min-width: 0; }
+.pf-nutrition .suggestion-form :is(input:not([type=checkbox]), select) { background: var(--pf-surface); }
+.pf-nutrition .suggestion-scope { display: flex; gap: 10px; align-items: flex-start; color: var(--pf-ink); }
+.pf-nutrition .suggestion-scope input { flex: none; width: 20px; height: 20px; min-height: 20px; margin: 2px 0 0; accent-color: var(--pf-accent); }
+.pf-nutrition .suggestion-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--pf-surface); color: var(--pf-ink); padding: 14px; border-radius: 8px; }
+.pf-nutrition .suggestion-status { color: var(--pf-muted); }
+.pf-nutrition .quick-add .field { max-width: 34rem; }
+.pf-nutrition .suggestion-summary { margin: 12px 0; display: grid; gap: 0; }
+.pf-nutrition .suggestion-summary > div { display: grid; grid-template-columns: minmax(10rem, 1fr) minmax(0, 1.25fr); gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--pf-line); }
+.pf-nutrition .suggestion-summary dt { color: var(--pf-muted); font-weight: 500; }
+.pf-nutrition .suggestion-summary dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.pf-nutrition .suggestion-preview, .pf-nutrition .suggestion-result { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--pf-line); }
+.pf-nutrition .suggestion-preview:empty, .pf-nutrition .suggestion-result:empty { display: none; }
+.pf-nutrition .suggestion-preview summary { min-height: 44px; cursor: pointer; }
+.pf-nutrition .suggestion-preview h4 { scroll-margin-top: 5rem; }
+@media (max-width: 480px) {
+  .pf-nutrition .suggestion-panel { padding: 16px; }
+  .pf-nutrition .suggestion-summary > div { grid-template-columns: 1fr; gap: 2px; }
+}
+.pf-nutrition .goal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.pf-nutrition .goal-suggestions { margin-top: 0; }
+.pf-nutrition .suggestion-preview .suggestion-actions { margin-top: 16px; }
+.pf-nutrition .suggestion-status:not(:empty) { margin-top: 12px; }

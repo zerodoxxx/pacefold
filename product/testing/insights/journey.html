@@ -106,6 +106,17 @@ try {
   set('Comparison', 'eveningWalk|energy');
   check(host.textContent.includes('Low 0, Steady 0, High 6') && host.textContent.includes('Low 6, Steady 0, High 0'), 'following-day energy comparison missing');
   check(host.textContent.includes('6 paired days'), 'explicit habit answers were not paired');
+  const explore = [...host.querySelectorAll('button')].find(node => node.textContent === 'Explore an experiment');
+  explore.focus({preventScroll:true});
+  const scrollBefore = window.scrollY;
+  explore.click();
+  const dialog = host.querySelector('dialog[open]');
+  check(dialog && dialog.querySelector('.ins-experiment'), 'experiment editor did not open in a dialog');
+  check(window.scrollY === scrollBefore, 'opening the experiment moved the page');
+  const closed = new Promise(resolve => dialog.addEventListener('close', resolve, {once:true}));
+  dialog.close();
+  await closed;
+  check(window.scrollY === scrollBefore && document.activeElement === explore, 'closing the experiment moved the page or lost focus');
   click('Open Today');
   check(navigated === 'today', 'Today navigation missing');
   set('From', day(13)); set('To', day(1));

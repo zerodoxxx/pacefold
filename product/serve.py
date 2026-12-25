@@ -27,7 +27,7 @@ ASSETS.update({f'/{path}': path for path in (
     'insights/model.js', 'insights/analysis.js', 'trends/analysis.js', 'today/evidence.js',
     'quit/model.js', 'transfer/data.js', 'today/daily.js', 'nutrition/model.js',
     'journey/compare.js', 'training/analysis.js', 'insights/discovery.js',
-    'nutrition/templates.js', 'today/priorities.js', 'coach/context.js', 'quit/patterns.js', 'phone-sync.js', 'shortcut-setup.js', 'transfer/metrics.json',
+    'nutrition/templates.js', 'nutrition/suggestions.js', 'today/priorities.js', 'coach/context.js', 'quit/patterns.js', 'phone-sync.js', 'shortcut-setup.js', 'transfer/metrics.json',
 )})
 SHORTCUTS = {
     '/sync-pacefold.shortcut': 'Sync Pacefold.shortcut',
@@ -213,9 +213,9 @@ class Handler(BaseHTTPRequestHandler):
                 or len(self.headers.get_all('X-Pacefold-CSRF', [])) != 1
                 or not token.isascii() or not secrets.compare_digest(token, self.server.csrf)):
             return self.send_json(403, {'error': 'Request refused'})
-        if self.path not in ('/api/save', '/api/phone-sync', '/api/shortcut-sync', '/api/coach', '/api/coach/codex', '/api/coach/claude'):
+        if self.path not in ('/api/save', '/api/phone-sync', '/api/shortcut-sync', '/api/nutrition/suggest', '/api/coach', '/api/coach/codex', '/api/coach/claude'):
             return self.send_json(404, {'error': 'Not found'})
-        if self.path in ('/api/save', '/api/phone-sync', '/api/shortcut-sync'):
+        if self.path in ('/api/save', '/api/phone-sync', '/api/shortcut-sync', '/api/nutrition/suggest'):
             return self.post_allowed()
         provider = self.path.rsplit('/', 1)[-1] if self.path != '/api/coach' else 'openai'
         with self.server.coach_log.request(provider) as trace:
@@ -231,7 +231,7 @@ class Handler(BaseHTTPRequestHandler):
                     or len(self.headers.get_all('Content-Length', [])) != 1):
                 raise ValueError('Invalid body')
             length = int(self.headers.get('Content-Length', '-1'))
-            limit = SAVE_LIMIT if self.path == '/api/save' else 4096 if self.path in ('/api/phone-sync', '/api/shortcut-sync') else CODEX_LIMIT if self.path in ('/api/coach/codex', '/api/coach/claude') else COACH_LIMIT
+            limit = SAVE_LIMIT if self.path == '/api/save' else 4096 if self.path in ('/api/phone-sync', '/api/shortcut-sync', '/api/nutrition/suggest') else CODEX_LIMIT if self.path in ('/api/coach/codex', '/api/coach/claude') else COACH_LIMIT
             if length < 0 or length > limit:
                 raise ValueError('Invalid body')
             payload = decode(self.rfile.read(length))
@@ -241,6 +241,24 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             self.coach_error = 'invalid_input'
             return self.send_json(400, {'error': 'invalid_input' if self.path in ('/api/coach/codex', '/api/coach/claude') else 'Invalid input'})
+        if self.path == '/api/nutrition/suggest':
+            if payload.get('confirmed') is not True:
+                return self.send_json(400, {'error': 'invalid_input'})
+            if not self.server.codex_lock.acquire(blocking=False):
+                return self.send_json(429, {'error': 'busy'})
+            try:
+                result = importlib.import_module('nutrition_suggest').suggest(payload)
+                if (not isinstance(result, dict) or set(result) != {'kcal', 'proteinG', 'rationale', 'provider'}
+                        or type(result['kcal']) is not int or type(result['proteinG']) is not int
+                        or not isinstance(result['rationale'], str) or result['provider'] not in ('openai', 'codex')):
+                    raise RuntimeError('Invalid response')
+                return self.send_json(200, result)
+            except ValueError:
+                return self.send_json(400, {'error': 'invalid_input'})
+            except Exception:
+                return self.send_json(503, {'error': 'unavailable'})
+            finally:
+                self.server.codex_lock.release()
         if self.path in ('/api/phone-sync', '/api/shortcut-sync'):
             sync = getattr(self.server, 'phone_sync' if self.path == '/api/phone-sync' else 'shortcut_sync', None)
             if sync is None:

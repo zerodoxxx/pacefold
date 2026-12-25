@@ -19,17 +19,28 @@
 .pf-quit button.secondary:hover,.pf-quit button.choice:hover {border-color:var(--violet)}
 .pf-quit .quick-buttons,.pf-quit .actions,.pf-quit .choices {display:flex; flex-wrap:wrap; gap:9px; margin-top:16px}
 .pf-quit .quick-buttons button {min-width:120px}
-.pf-quit .status {font-size:.9rem; color:var(--ink); line-height:1.5; margin:0 0 14px; padding:10px 14px; border-left:3px solid var(--violet); background:var(--pf-tint, #e8f3e9)}
+.pf-quit .status {position:fixed; z-index:30; right:16px; bottom:16px; max-width:min(28rem,calc(100vw - 32px)); font-size:.9rem; color:var(--ink); line-height:1.5; margin:0; padding:10px 90px 10px 14px; border-left:3px solid var(--violet); border-radius:6px; background:var(--pf-tint, #e8f3e9); box-shadow:0 4px 18px #0003; pointer-events:none}
 .pf-quit .status:empty {display:none}
+.pf-quit .status.status-quiet {position:absolute; width:1px; height:1px; padding:0; margin:-1px; border:0; overflow:hidden; clip-path:inset(50%); box-shadow:none}
+.pf-quit button.status-dismiss {display:none; position:fixed; z-index:31; right:20px; bottom:17px; min-height:42px; color:var(--pf-accent-ink); padding:8px}
+.pf-quit .status:not(:empty):not(.status-quiet) + button.status-dismiss {display:block}
 .pf-quit .daily-workspace {display:grid; grid-template-columns:minmax(0,1fr) minmax(0,.85fr); grid-template-areas:"quick support" "history support"; column-gap:24px; align-items:start}
 .pf-quit .daily-workspace .quick {grid-area:quick}
 .pf-quit .daily-workspace .support {grid-area:support; background:var(--pf-surface, #fff); border:1px solid var(--pf-line, #dde1eb); border-radius:12px; padding:22px}
 .pf-quit .daily-workspace [data-history] {grid-area:history}
+.pf-quit > .disclosure {border-top:1px solid var(--pf-line, #dde1eb)}
+.pf-quit > .disclosure > summary {cursor:pointer; padding:18px 0; font-size:1.05rem; font-weight:650; line-height:1.5}
+.pf-quit > .disclosure > .section {border-top:0; padding:0 0 24px}
+.pf-quit .disclosure > summary:focus-visible {outline:3px solid var(--pf-focus, #176749); outline-offset:2px}
 .pf-quit .timer-row {display:flex; align-items:center; gap:18px; margin-top:16px}
 .pf-quit .timer {font-variant-numeric:tabular-nums; font-size:2rem; letter-spacing:-.04em; min-width:4.4ch}
+.pf-quit [data-timer-button] {min-width:8.5rem}
 .pf-quit button.choice {border-color:var(--pf-line-strong, #c8cddc); background:var(--pf-surface, #fff); border-radius:100px; font-size:.9rem}
 .pf-quit button.choice[aria-pressed="true"] {background:var(--pf-tint, #e8f3e9); color:var(--pf-accent-ink, #165d42); border-color:var(--violet)}
 .pf-quit .inline-form {display:flex; flex-wrap:wrap; align-items:end; gap:12px; margin-top:16px}
+.pf-quit .check-in {margin-top:26px; padding:20px; border-radius:12px; background:var(--pf-subtle, #f4f5fa)}
+.pf-quit .check-in .inline-form {margin-top:14px}
+.pf-quit .check-in input,.pf-quit .section > .inline-form input {width:min(100%, 13rem)}
 .pf-quit .field {display:flex; flex-direction:column; gap:7px; font-size:.9rem; font-weight:600; min-width:0}
 .pf-quit input,.pf-quit select {border:1px solid var(--pf-line-strong, #c8cddc); border-radius:7px; background:var(--pf-surface, #fff); color:var(--ink); padding:10px; min-height:42px; max-width:100%; width:100%}
 .pf-quit .check-list,.pf-quit .history-list,.pf-quit .pattern-list {list-style:none; padding:0; margin:16px 0 0}
@@ -42,11 +53,14 @@
 .pf-quit .bar span {display:block; height:100%; background:var(--pf-accent, #176749); border-radius:4px}
 .pf-quit .history-item {padding:16px 12px; border-top:1px solid var(--pf-line, #dde1eb); border-radius:8px}
 .pf-quit .history-item:focus,.pf-quit [data-history]:focus {outline:3px solid var(--pf-focus, #176749); outline-offset:3px}
-.pf-quit [data-history] {padding-inline:12px}
+.pf-quit [data-history] {padding-inline:0}
 .pf-quit .history-top {display:flex; justify-content:space-between; gap:10px; align-items:baseline}
 .pf-quit .source {font-size:.8rem; color:var(--muted)}
 .pf-quit .history-item .actions {margin-top:7px}
 .pf-quit .edit-form {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; background:var(--pf-subtle, #f4f5fa); padding:16px; border-radius:9px; margin-top:14px}
+.pf-quit .quit-editor {width:min(38rem,calc(100vw - 32px)); max-height:calc(100dvh - 32px); overflow:auto; border:1px solid var(--pf-line-strong); border-radius:12px; background:var(--pf-surface); color:var(--ink); padding:14px}
+.pf-quit .quit-editor::backdrop {background:#0009}
+.pf-quit .quit-editor .edit-form {margin:0}
 .pf-quit .edit-form .actions {grid-column:1/-1; margin-top:0}
 .pf-quit .empty {color:var(--muted); margin-top:16px; line-height:1.5}
 .pf-quit .warning {color:var(--pf-warning, #75461b); margin-top:12px; line-height:1.5}

@@ -213,21 +213,25 @@
 @media (max-width: 420px) { .pf-workout-periods { grid-template-columns: 1fr; } }
 
 /* Keep the comparison visible without making the date controls the main event. */
-.pf-training-head { margin-bottom: .8rem; }
+.pf-training-head { margin-bottom: 1.25rem; }
 .pf-training-head h1 { margin-bottom: 0; }
-.pf-training-panel[data-training-area="periods"] { padding: 0 0 .5rem; margin: 0; }
+.pf-training-panel[data-training-area="periods"] { border: 0; padding: 0 0 .75rem; margin: 0 0 1.35rem; }
 .pf-training-switch-bar { gap: .4rem .75rem; margin-bottom: .25rem; }
 .pf-training-shortcuts { margin-left: 0; }
 .pf-training-shortcuts button { min-height: 36px; padding: .3rem .65rem; font-size: .84rem; }
 .pf-training-manual { border: 0; padding: 0; }
 .pf-training-manual summary { min-height: 36px; padding: .4rem 0; font-size: .88rem; }
 .pf-training-status:empty { display: none; }
+.pf-training-status:not(:empty) { position:fixed; z-index:30; right:1rem; bottom:1rem; width:min(26rem, calc(100vw - 2rem)); margin:0; padding:.75rem 1rem; border:1px solid var(--pf-line-strong); border-radius:8px; background:var(--pf-surface); color:var(--pf-ink); box-shadow:0 4px 18px #0003; }
+.pf-training-inspect-dialog { position:fixed; inset:0; margin:auto; width:min(46rem, calc(100% - 2rem)); max-height:calc(100% - 2rem); overflow:auto; border:1px solid var(--pf-line-strong); border-radius:12px; background:var(--pf-surface); color:var(--pf-ink); padding:1.25rem; }
+.pf-training-inspect-dialog::backdrop { background:#0009; }
+.pf-training-inspect-close { float:right; margin:0 0 .5rem 1rem; }
 .pf-workout-overview { border: 0; padding: .5rem 0 1rem; }
-.pf-workout-hero { background: radial-gradient(ellipse at 12% 10%, var(--pf-wisteria-tint, #f2edfc), transparent 65%), radial-gradient(ellipse at 90% 90%, var(--pf-lagoon-tint, #e6f4f3), transparent 65%), var(--pf-surface, #fff); border-radius: 12px; padding: 1rem 1.1rem; margin-bottom: 1.2rem; }
+.pf-workout-hero { background: radial-gradient(ellipse at 12% 10%, var(--pf-wisteria-tint, #f2edfc), transparent 65%), radial-gradient(ellipse at 90% 90%, var(--pf-lagoon-tint, #e6f4f3), transparent 65%), var(--pf-surface, #fff); border-radius: 12px; padding: 1.4rem 1.5rem; margin-bottom: 1.25rem; }
 .pf-workout-hero h2 { margin: 0 0 .15rem; }
 .pf-workout-date, .pf-workout-count, .pf-workout-previous { color: var(--pf-muted, #5c6274); font-size: .85rem; line-height: 1.4; margin: .25rem 0; }
-.pf-workout-rate { font-size: 1.5rem; margin: .35rem 0 .15rem; }
-.pf-workout-previous { border-top: 1px solid var(--pf-line, #dde1eb); padding-top: .55rem; margin-top: .55rem; }
+.pf-workout-rate { font-size: 1.65rem; letter-spacing: -.025em; margin: .55rem 0 .3rem; }
+.pf-workout-previous { border-top: 1px solid var(--pf-line, #dde1eb); padding-top: .8rem; margin-top: .8rem; }
 .pf-workout-movements h3 { margin-bottom: .4rem; }
 .pf-workout-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr); align-items: center; gap: .5rem; border-bottom: 1px solid var(--pf-line, #dde1eb); min-height: 38px; font-size: .92rem; }
 .pf-workout-labels { color: var(--pf-muted, #5c6274); font-size: .76rem; min-height: 28px; }
@@ -258,7 +262,7 @@
 .pf-workout-calendar { display: none; }
 @media (min-width: 900px) {
   .pf-workout-hero { position: relative; padding-right: 15rem; }
-  .pf-workout-calendar { display: block; position: absolute; right: 1.1rem; top: .9rem; color: var(--pf-muted, #5c6274); font-size: .72rem; }
+  .pf-workout-calendar { display: block; position: absolute; right: 1.5rem; top: 1.3rem; color: var(--pf-muted, #5c6274); font-size: .72rem; }
   .pf-workout-calendar p { margin: .2rem 0 .45rem; }
   .pf-workout-dots { display: grid; grid-template-columns: repeat(7, 11px); gap: 5px; }
   .pf-workout-dots span { width: 11px; height: 11px; border: 1px solid var(--pf-line-strong, #c8cddc); border-radius: 50%; }

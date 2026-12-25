@@ -24,11 +24,13 @@ try {
   const fixture = {apple:{vitals, sleep}, strong:{sessions}};
   const page = join(root, 'index.html');
   await writeFile(page, `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="./trends/style.css"></head><body style="margin:0"><main class="pf-trends"></main><script type="module">import {mount,summarize} from './trends/index.js'; window.fixture=${JSON.stringify(fixture).replaceAll('<', '\\u003c')}; window.summary=summarize({history:window.fixture}); mount(document.querySelector('main'),{history:window.fixture,today:()=> '2024-03-01'}); window.ready=true;</script></body></html>`);
-  chrome = spawn(process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
+  const chromeArgs = [
     ...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []),
     '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
     '--allow-file-access-from-files', '--remote-debugging-port=0', `--user-data-dir=${join(root, 'profile')}`, 'about:blank'
-  ], {stdio:['ignore','ignore','pipe']});
+  ];
+  if (process.platform === 'darwin' && (!chromeArgs.includes('--use-mock-keychain') || !chromeArgs.includes(`--user-data-dir=${join(root, 'profile')}`))) throw Error('Chrome requires a disposable profile and mock keychain');
+  chrome = spawn(process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', chromeArgs, {stdio:['ignore','ignore','pipe']});
   const endpoint = await new Promise((ok, fail) => {
     let output = ''; const timeout = setTimeout(() => fail(Error('Chrome did not announce DevTools')), 15000);
     chrome.on('error', fail); chrome.on('exit', code => fail(Error(`Chrome exited: ${code}`)));
@@ -55,6 +57,41 @@ try {
   await send('Emulation.setDeviceMetricsOverride', {width:360, height:800, deviceScaleFactor:1, mobile:true});
   await navigate(page);
   await check('Fictional Trends mounts at narrow width', () => window.ready && document.documentElement.scrollWidth <= innerWidth && !!document.querySelector('[data-trends="comparison"]') && !!document.querySelector('[data-trends="chart"] svg'));
+  // A longer comparison must not pull someone back to the date controls.
+  await evaluate(() => {
+    const metric = document.querySelector('[data-trends="metric"]');
+    metric.value = 'hrvSDNN'; metric.dispatchEvent(new Event('change', {bubbles:true}));
+    const extra = document.createElement('div'); extra.style.height = '1000px'; document.body.append(extra);
+    extra.id = 'scroll-test-space';
+    const action = document.querySelector('.trends-expand');
+    action.scrollIntoView({block:'center'}); action.focus({preventScroll:true});
+    window.beforeTryPeriod = scrollY;
+  });
+  await send('Input.dispatchKeyEvent', {type:'keyDown', key:' ', code:'Space', windowsVirtualKeyCode:32});
+  await send('Input.dispatchKeyEvent', {type:'keyUp', key:' ', code:'Space', windowsVirtualKeyCode:32});
+  await check('Trying a longer period keeps the reading position', async () => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const stable = Math.abs(scrollY - window.beforeTryPeriod) < 2 && document.querySelector('[data-trends="period"]').value === '14' &&
+      document.activeElement === document.querySelector('[data-trends="comparison"]');
+    document.querySelector('#scroll-test-space').remove();
+    const metric = document.querySelector('[data-trends="metric"]');
+    metric.value = 'restingHR'; metric.dispatchEvent(new Event('change', {bubbles:true}));
+    document.querySelector('[data-trends="reset"]').click();
+    return stable;
+  });
+  await check('Invalid date feedback keeps the chart heading in place', async () => {
+    scrollTo(0, 0);
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const heading = document.querySelector('.trends-section-head');
+    const before = heading.getBoundingClientRect().top;
+    const end = document.querySelector('[data-trends="end"]');
+    end.value = ''; end.dispatchEvent(new Event('change', {bubbles:true}));
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const stable = Math.abs(heading.getBoundingClientRect().top - before) < 2 &&
+      document.querySelector('.trends-error').textContent.includes('valid end date');
+    document.querySelector('[data-trends="reset"]').click();
+    return stable;
+  });
   await check('Default comparison reflects recorded days and dates', () => {
     const text = document.querySelector('[data-trends="comparison"]').innerText;
     return document.querySelector('[data-trends="period"]').value === '7' && document.querySelector('[data-trends="end"]').value === '2024-02-28' && text.includes('70') && text.includes('59.5') && !!document.querySelector('time[datetime="2024-02-15"]') && !!document.querySelector('time[datetime="2024-02-28"]') && text.includes('6 of 7') && text.includes('7 of 7');

@@ -57,6 +57,11 @@
 .pf-insights .ins-periods .ins-presets { margin:.25rem 0 .5rem; }
 .pf-insights .ins-presets button[aria-pressed="true"] { border-color:var(--pf-accent, #176749); color:var(--pf-accent-ink, #165d42); background:var(--pf-tint, #e8f3e9); }
 .pf-insights .ins-status:empty { display:none; }
+.pf-insights .ins-status:not(:empty) { position:fixed; z-index:30; right:1rem; bottom:1rem; width:min(26rem, calc(100vw - 2rem)); margin:0; padding:.75rem 1rem; border:1px solid var(--pf-line-strong); border-radius:8px; background:var(--pf-surface); color:var(--pf-ink); box-shadow:0 4px 18px #0003; }
+.pf-insights .ins-experiment-dialog { position:fixed; inset:0; margin:auto; width:min(42rem, calc(100% - 2rem)); max-height:calc(100% - 2rem); overflow:auto; border:1px solid var(--pf-line-strong); border-radius:12px; background:var(--pf-surface); color:var(--pf-ink); padding:1.25rem; }
+.pf-insights .ins-experiment-dialog::backdrop { background:#0009; }
+.pf-insights .ins-dialog-header { display:flex; justify-content:space-between; align-items:center; gap:1rem; }
+.pf-insights .ins-dialog-header h2 { margin:0; }
 .pf-insights .ins-overview { padding:1rem 0; }
 .pf-insights .ins-overview p { margin:.35rem 0; }
 .pf-insights .ins-finding { padding:1rem; margin:.5rem 0; }
@@ -67,3 +72,16 @@
 .pf-insights .ins-coverage summary { cursor:pointer; color:var(--pf-accent-ink, #165d42); font-weight:600; min-height:44px; display:flex; align-items:center; }
 .pf-insights .ins-coverage summary:focus-visible { outline:3px solid var(--pf-focus, #176749); outline-offset:2px; }
 @media (max-width:36rem) { .pf-insights .ins-presets { flex-wrap:nowrap; } .pf-insights .ins-presets button { flex:1; padding:.5rem .3rem; font-size:.9rem; white-space:nowrap; } }
+
+/* Give the finding the room to lead, with details available when needed. */
+.pf-insights .ins-discovery { padding-top:1.75rem; }
+.pf-insights .ins-discovery .ins-finding { max-width:44rem; margin:.75rem 0 1rem; padding:.25rem 0; background:transparent; border:0; border-radius:0; }
+.pf-insights .ins-discovery .ins-finding-title { font-size:clamp(1.25rem,2vw,1.55rem); line-height:1.3; }
+.pf-insights .ins-discovery .ins-finding-summary { font-weight:500; line-height:1.65; }
+.pf-insights .ins-discovery .ins-finding-details { margin-top:.5rem; }
+.pf-insights > .ins-adjustments { border-top:1px solid var(--pf-line, #dde1eb); padding:.6rem 0; }
+.pf-insights .ins-comparison-options summary, .pf-insights .ins-coverage summary { display:list-item; padding:.7rem 0; }
+.pf-insights .ins-discovery > .ins-finding-title { margin:1.4rem 0 .25rem; }
+.pf-insights .ins-discovery-groups { max-width:36rem; gap:.35rem; margin:1rem 0; }
+.pf-insights .ins-discovery-group { display:block; border:0; padding:.2rem 0; font-size:.9rem; }
+.pf-insights .ins-discovery-track { margin-top:.35rem; }

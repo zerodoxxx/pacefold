@@ -26,7 +26,7 @@
 .pf-trends .trends-advanced{margin-top:.15rem}
 .pf-trends .trends-advanced summary{color:var(--pf-accent-ink,#3930a9);font-size:.88rem;min-height:44px;display:flex;align-items:center;padding:.25rem 0}
 .pf-trends .trends-advanced .trends-fields{max-width:42rem;padding-bottom:.6rem}
-.pf-trends .trends-error{color:var(--pf-error,#a22e3c);font-weight:650;margin-top:.6rem}
+.pf-trends .trends-error{position:fixed;right:1rem;bottom:1rem;z-index:20;max-width:min(26rem,calc(100vw - 2rem));padding:.75rem 1rem;border:1px solid var(--pf-error,#a22e3c);border-radius:8px;background:var(--pf-error-tint,#fff0f1);color:var(--pf-error,#a22e3c);font-weight:650;box-shadow:0 4px 16px #0003}
 .pf-trends .trends-error:empty{display:none}
 .pf-trends .trends-comparison{display:grid;grid-template-columns:1fr 1fr;gap:0;margin-top:1rem;background:var(--pf-surface,#fff);border:1px solid var(--pf-line,#dde1eb);border-radius:12px;overflow:hidden}
 .pf-trends .trends-comparison:empty{display:none}
@@ -66,6 +66,21 @@
 .pf-trends .trends-empty{border-top:1px solid var(--pf-line,#dde1eb);padding:1.5rem 0}
 .pf-trends .trends-empty p{margin-top:.45rem;color:var(--pf-muted,#5c6274);max-width:60ch}
 .pf-trends .trends-empty button{margin-top:.85rem}
+
+/* Keep the chart and its comparison together, with extra context on request. */
+.pf-trends .trends-controls{border-top:0;border-bottom:0;padding:.55rem 0 0}
+.pf-trends .trends-active{margin-top:.75rem}
+.pf-trends .trends-section{padding:1.3rem 0 .5rem;border-bottom:0}
+.pf-trends .trends-chart{margin-top:1rem}
+.pf-trends .trends-comparison{margin-top:.6rem;border-radius:10px}
+.pf-trends .trends-period-label{letter-spacing:normal;text-transform:none;font-size:.85rem}
+.pf-trends .trends-change{border-left:0;font-weight:500}
+.pf-trends .trends-advanced{margin-top:1rem;border-top:1px solid var(--pf-line,#dde1eb)}
+.pf-trends .trends-advanced summary,.pf-trends .trends-history>summary,.pf-trends .trends-details summary,.pf-trends .trends-methodology>summary{display:list-item;padding:.7rem 0;line-height:1.5}
+.pf-trends .trends-history{padding:.1rem 0 1rem;border-top:1px solid var(--pf-line,#dde1eb)}
+.pf-trends .trends-history>summary,.pf-trends .trends-methodology>summary{color:var(--pf-accent-ink,#3930a9)}
+.pf-trends .trends-relations article{border:0;border-radius:0;border-top:1px solid var(--pf-line,#dde1eb);background:transparent;padding:.9rem 0}
+.pf-trends .trends-relations article + article{border-top-color:var(--pf-line,#dde1eb)}
 @media(max-width:700px){
   .pf-trends .trends-fields{grid-template-columns:1fr}
   .pf-trends .trends-relations{grid-template-columns:1fr}

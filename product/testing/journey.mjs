@@ -1,6 +1,6 @@
 // A phone entry must appear once in the quit log after reimport and restart.
 import {spawn} from 'node:child_process';
-import {mkdtemp, realpath, rm} from 'node:fs/promises';
+import {mkdtemp, realpath, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import assert from 'node:assert/strict';
@@ -43,8 +43,8 @@ function outputMatch(child, stream, expression, description) {
     child.once('exit', onExit);
   });
 }
-async function startServer() {
-  const child = spawn('python3', ['-B', resolve('product/serve.py'), '--port', '0', '--empty', '--state', journal], {env, stdio:['ignore','pipe','pipe']});
+async function startServer(sources = ['--empty']) {
+  const child = spawn('python3', ['-B', resolve('product/serve.py'), '--port', '0', ...sources, '--state', journal], {env, stdio:['ignore','pipe','pipe']});
   const url = await outputMatch(child, 'stdout', /http:\/\/127\.0\.0\.1:\d+\//, 'local app');
   return {child, url};
 }
@@ -130,6 +130,8 @@ try {
   await navigate(started.url);
   await waitFor(() => [...document.querySelectorAll('button,a')].some(el => el.textContent.trim() === 'Phone import'), 'navigation');
   await waitFor(() => !!document.querySelector('.pf-today input[name=energy][value=Steady]'), 'Today check-in');
+  await clickText('Today’s check-in', 'summary');
+  assert.equal(await evaluate(() => { const input = document.querySelector('.pf-today input[name=energy][value=Steady]'); return input.checkVisibility() && input.getBoundingClientRect().width > 0 && input.getBoundingClientRect().height > 0; }), true, 'Check-in input is visible');
   await evaluate(() => document.querySelector('.pf-today input[name=energy][value=Steady]').click());
   await evaluate(() => document.querySelector('#menu-toggle').click());
   assert.equal(await evaluate(() => document.querySelector('#menu-toggle').getAttribute('aria-expanded')), 'true');
@@ -159,6 +161,40 @@ try {
   assert.equal(await background(), darkBackground, 'System follows the dark system preference');
   assert.equal(await evaluate(() => document.querySelector('.pf-today input[name=energy][value=Steady]')?.checked), true, 'Appearance changes preserve the unsaved check-in');
   await clickText('Phone import', 'button, a');
+  await waitFor(() => !!document.querySelector('.pf-transfer button[data-open-history]'), 'history instructions');
+  const beforeHistory = await evaluate(() => {
+    const trigger = document.querySelector('.pf-transfer button[data-open-history]');
+    trigger.scrollIntoView({block:'center'}); trigger.focus({preventScroll:true});
+    return {scroll:window.scrollY, title:document.querySelector('.pf-transfer h1').getBoundingClientRect().top, trigger:trigger.getBoundingClientRect().top};
+  });
+  await evaluate(() => document.querySelector('.pf-transfer button[data-open-history]').click());
+  const openedHistory = await evaluate(() => ({
+    modal:document.querySelector('#history-panel').matches(':modal'),
+    scroll:window.scrollY, title:document.querySelector('.pf-transfer h1').getBoundingClientRect().top,
+    trigger:document.querySelector('.pf-transfer button[data-open-history]').getBoundingClientRect().top,
+    text:document.querySelector('#history-panel').textContent
+  }));
+  assert.equal(openedHistory.modal, true, 'History instructions open as a dialog');
+  assert.equal(openedHistory.scroll, beforeHistory.scroll, 'Opening instructions preserves scroll');
+  assert.equal(openedHistory.title, beforeHistory.title, 'Opening instructions preserves page position');
+  assert.equal(openedHistory.trigger, beforeHistory.trigger, 'Opening instructions preserves the triggering button position');
+  assert.match(openedHistory.text, /Export All Health Data/);
+  await send('Input.dispatchKeyEvent', {type:'keyDown', key:'Tab', code:'Tab', windowsVirtualKeyCode:9});
+  await send('Input.dispatchKeyEvent', {type:'keyUp', key:'Tab', code:'Tab', windowsVirtualKeyCode:9});
+  assert.equal(await evaluate(() => document.querySelector('#history-panel').contains(document.activeElement)), true, 'Keyboard focus stays in the instructions');
+  await send('Input.dispatchKeyEvent', {type:'keyDown', key:'Escape', code:'Escape', windowsVirtualKeyCode:27});
+  await send('Input.dispatchKeyEvent', {type:'keyUp', key:'Escape', code:'Escape', windowsVirtualKeyCode:27});
+  assert.deepEqual(await evaluate(() => ({
+    open:document.querySelector('#history-panel').open, scroll:window.scrollY,
+    trigger:document.querySelector('.pf-transfer button[data-open-history]').getBoundingClientRect().top,
+    focused:document.activeElement === document.querySelector('.pf-transfer button[data-open-history]')
+  })), {open:false, scroll:beforeHistory.scroll, trigger:beforeHistory.trigger, focused:true}, 'Escape closes instructions and restores focus without moving the page');
+  await evaluate(() => document.querySelector('.pf-transfer button[data-open-history]').click());
+  await clickText('Close');
+  assert.deepEqual(await evaluate(() => ({
+    open:document.querySelector('#history-panel').open, scroll:window.scrollY,
+    focused:document.activeElement === document.querySelector('.pf-transfer button[data-open-history]')
+  })), {open:false, scroll:beforeHistory.scroll, focused:true}, 'Close preserves the page and restores focus');
   await choosePhoneFile();
   await clickText('Import to this Mac');
   await waitFor(() => document.querySelector('.pf-transfer .status[role=status]')?.textContent.includes('Import saved on this Mac.'), 'import saved');
@@ -187,6 +223,22 @@ try {
   assert.ok(saved.includes('From phone') && saved.includes('On this Mac'));
   await clickText('Today', 'button, a');
   await waitFor(() => !!document.querySelector('.pf-today h1'), 'Today after restart');
+  const apple = join(dir, 'fictional-health.xml'), strong = join(dir, 'fictional-strong.csv');
+  await writeFile(apple, '<HealthData></HealthData>');
+  await writeFile(strong, 'Date,Workout Name,Exercise Name,Weight,Reps\n');
+  await stop(server);
+  started = await startServer(['--apple', apple, '--strong', strong]);
+  server = started.child;
+  allowedOrigins.add(new URL(started.url).origin);
+  await navigate(started.url);
+  await waitFor(() => !!document.querySelector('.pf-today h1'), 'Today with loaded sources');
+  await clickText('Phone import', 'button, a');
+  await waitFor(() => !!document.querySelector('.pf-transfer button[data-open-history]'), 'history instructions with loaded sources');
+  await evaluate(() => document.querySelector('.pf-transfer button[data-open-history]').click());
+  assert.match(await evaluate(() => document.querySelector('#history-panel').textContent), /Export All Health Data/, 'Loaded sources still show export instructions');
+  assert.match(await evaluate(() => document.querySelector('#history-panel').textContent), /Choose Pacefold Exports.command/, 'Loaded sources still show launcher instructions');
+  assert.equal(await evaluate(() => document.querySelector('#history-panel .history-secondary').hidden), true, 'Phone import is not repeated on its own page');
+  await clickText('Close');
   const unexpected = requests.filter(url => url !== 'about:blank' && !url.startsWith('data:') && !allowedOrigins.has(new URL(url).origin));
   assert.deepEqual(unexpected.map(url => new URL(url).protocol), [], 'unexpected external request protocols');
   console.log('PASS phone import, deduplication, quit logging, restart and offline navigation');

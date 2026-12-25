@@ -6,7 +6,7 @@
   color: var(--today-ink);
   background: transparent;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  max-width: none;
+  max-width: 50rem;
   margin: 0 auto;
   padding: 0 0 32px;
   line-height: 1.5;
@@ -36,6 +36,22 @@
 .pf-today .hint, .pf-today .status, .pf-today .checkin > p, .pf-today .profile > p, .pf-today small { color: var(--today-muted); font-size: .9rem; }
 .pf-today .error { color: var(--pf-error, #9e2b32); }
 .pf-today .status:empty { display: none; }
+.pf-today .status:not(:empty) {
+  position: fixed; right: 1rem; bottom: 1rem; z-index: 20;
+  max-width: min(24rem, calc(100vw - 2rem)); padding: .75rem 1rem;
+  border: 1px solid var(--pf-line-strong); border-radius: 9px;
+  background: var(--pf-surface); color: var(--pf-ink); box-shadow: 0 4px 18px #0003;
+}
+.pf-today .status.error:not(:empty) { color: var(--pf-error); }
+.pf-today .today-dialog {
+  position: fixed; inset: 0; margin: auto; width: min(38rem, calc(100% - 2rem));
+  max-height: min(85dvh, 52rem); overflow: auto; padding: 1.5rem;
+  border: 1px solid var(--pf-line-strong); border-radius: 14px;
+  background: var(--pf-surface); color: var(--pf-ink);
+}
+.pf-today .today-dialog::backdrop { background: #0009; }
+.pf-today .today-dialog > * + * { margin-top: 1rem; }
+.pf-today .today-dialog .profile { border: 0; padding: 0; }
 .pf-today .choice-grid, .pf-today .profile form { display: grid; gap: 14px; }
 .pf-today .profile form .actions { margin-top: 4px; }
 .pf-today .text-button { color: var(--pf-accent-ink, #17694e); font-weight: 600; }
@@ -51,7 +67,8 @@
   .pf-today .daily-plan { border: 1px solid CanvasText; }
   .pf-today .choice-options input:checked + span, .pf-today .week-day[aria-pressed=true] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
-.pf-today .setup { background: var(--pf-tint, #e8f5eb); border: 0; border-radius: 8px; padding: 18px; margin-bottom: 20px; }
+.pf-today .setup { background: transparent; border: 0; border-top: 1px solid var(--today-line); border-radius: 0; padding: 16px 0; margin: 0; }
+.pf-today .setup summary { font-size: 1rem; font-weight: 600; min-height: 44px; padding: 8px 0; }
 .pf-today .personal-details { padding: 14px 0; }
 .pf-today .personal-fields { display: grid; gap: 14px; }
 @media (min-width: 620px) {
@@ -68,30 +85,30 @@
 .pf-today button.text-button { background: transparent; border-color: transparent; padding-inline: 6px; color: var(--pf-accent-ink, #17694e); }
 .pf-today button.text-button:hover { text-decoration: underline; text-underline-offset: 3px; }
 .pf-today .heading-row .text-button { color: var(--today-muted); font-weight: 500; }
-.pf-today .today-layout { display: grid; gap: 24px; align-items: start; }
+.pf-today .today-layout { display: grid; gap: 8px; align-items: start; }
 .pf-today .today-primary, .pf-today .today-secondary { min-width: 0; container-type: inline-size; }
 .pf-today .daily-plan {
   position: relative; isolation: isolate; padding: clamp(20px, 5cqi, 32px); border: 0; border-radius: 18px 0 18px 18px;
-  overflow-wrap: anywhere;
+  overflow-wrap: anywhere; min-height: 18rem;
 }
 .pf-today .daily-plan::after {
   content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
   clip-path: polygon(0 0, calc(100% - 42px) 0, 100% 42px, 100% 100%, 0 100%);
   background:
-    radial-gradient(ellipse at 82% 74%, light-dark(#4fc09888, #4fc09838), transparent 62%),
-    radial-gradient(ellipse at 54% 28%, light-dark(#96e0aa99, #96e0aa24), transparent 67%),
-    radial-gradient(ellipse at 8% 42%, light-dark(#e3f4a0aa, #cbe76c24), transparent 68%),
-    light-dark(#f2f9f0, #1d3026);
+    radial-gradient(ellipse at 82% 74%, light-dark(#4fc09888, var(--pfd-fold-1, #4fc09820)), transparent 62%),
+    radial-gradient(ellipse at 54% 28%, light-dark(#96e0aa99, var(--pfd-fold-2, #96e0aa12)), transparent 67%),
+    radial-gradient(ellipse at 8% 42%, light-dark(#e3f4a0aa, var(--pfd-fold-3, #cbe76c0d)), transparent 68%),
+    light-dark(#f2f9f0, var(--pfd-fold, #38524c));
   background-size: 120% 120%, 120% 120%, 120% 120%, 100% 100%;
   background-position: center, center, center, center;
   background-repeat: no-repeat;
 }
 .pf-today .daily-plan[data-state=done]::after {
   background:
-    radial-gradient(ellipse at 82% 74%, light-dark(#fb9d6a88, #87a8ff55), transparent 62%),
-    radial-gradient(ellipse at 54% 28%, light-dark(#fe9e8e88, #c6a8fc42), transparent 67%),
-    radial-gradient(ellipse at 8% 42%, light-dark(#ffabab99, #f7c2e430), transparent 68%),
-    light-dark(#fff4ef, #24233b);
+    radial-gradient(ellipse at 82% 74%, light-dark(#fb9d6a88, var(--pfd-done-1, #87a8ff55)), transparent 62%),
+    radial-gradient(ellipse at 54% 28%, light-dark(#fe9e8e88, var(--pfd-done-2, #c6a8fc42)), transparent 67%),
+    radial-gradient(ellipse at 8% 42%, light-dark(#ffabab99, var(--pfd-done-3, #f7c2e430)), transparent 68%),
+    light-dark(#fff4ef, var(--pfd-fold-done, #24233b));
   background-size: 120% 120%, 120% 120%, 120% 120%, 100% 100%;
   background-position: center, center, center, center;
   background-repeat: no-repeat;
@@ -105,27 +122,35 @@
 }
 .pf-today .daily-plan::before {
   content: ""; position: absolute; right: 0; top: 0; width: 42px; height: 42px;
-  background: linear-gradient(45deg, light-dark(#91cca5, #416e55), light-dark(#c6e9b2, #67866a) 50%, transparent 51%);
+  background: linear-gradient(45deg, light-dark(#91cca5, var(--pfd-fold-corner, #628476)), light-dark(#c6e9b2, color-mix(in srgb, var(--pf-accent) 82%, #ffffff)) 50%, transparent 51%);
   border-bottom-left-radius: 11px; filter: drop-shadow(-2px 4px 3px #173b291a);
 }
 .pf-today .daily-plan[data-state=done]::before { background: linear-gradient(45deg, light-dark(#f6aa90, #8970be), light-dark(#ffd1bb, #ceb3ff) 50%, transparent 51%); }
-.pf-today .plan-label { color: light-dark(#164f38, #c7f4d2); font-size: .88rem; font-weight: 650; }
+.pf-today .plan-label { color: light-dark(#164f38, #edf3f0); font-size: .88rem; font-weight: 650; }
 .pf-today .daily-plan[data-state=done] .plan-label { color: light-dark(#7e3025, #eadcff); }
 .pf-today .plan-title { font-size: clamp(1.6rem, 6cqi, 2.125rem); line-height: 1.12; letter-spacing: -.033em; margin-top: 9px; text-wrap: balance; }
 .pf-today .daily-plan[data-state=done] .plan-title { color: light-dark(var(--today-ink), #f3f0ff); }
-.pf-today .plan-reason, .pf-today .saved-preference, .pf-today .proposal p { font-size: .93rem; line-height: 1.5; color: light-dark(#33473d, #d9eae0); }
-.pf-today .daily-plan .status:not(.error) { color: light-dark(#33473d, #d9eae0); }
-.pf-today .daily-plan button.text-button { color: light-dark(#164f38, #c7f4d2); }
+.pf-today .plan-reason, .pf-today .saved-preference, .pf-today .proposal p { font-size: .93rem; line-height: 1.5; color: light-dark(#33473d, #e5eeeb); }
+.pf-today .daily-plan .status:not(.error) { color: light-dark(#33473d, #e5eeeb); }
+.pf-today .daily-plan button.text-button { color: light-dark(#164f38, #edf3f0); }
 .pf-today .daily-plan[data-state=done] button.text-button { color: light-dark(#164f38, #eadcff); }
 .pf-today .daily-plan[data-state=done] :is(.saved-preference, .proposal p, .status:not(.error)) { color: light-dark(#33473d, #e9e4f4); }
 .pf-today .daily-plan .actions { gap: 6px 12px; margin-top: 18px; }
+.pf-today button.plan-explanation { display: block; margin-top: 12px; padding-inline: 0; color: light-dark(#164f38, #edf3f0); }
 .pf-today .plan-editor, .pf-today .proposal { border-top: 1px solid var(--pf-line-strong, #a5b9ad); margin-top: 18px; padding-top: 18px; }
+.pf-today dialog.plan-editor { margin: auto; padding: 1.5rem; }
 .pf-today .plan-editor .actions { margin-top: 10px; }
 .pf-today .proposal p { margin-top: 6px; }
 .pf-today .next-steps { padding: 12px 0 20px; border: 0; }
 .pf-today .links { gap: 2px 18px; }
 .pf-today .next-steps p { color: var(--today-muted); font-size: .86rem; margin: 0 6px; }
-.pf-today .checkin { padding: 24px 0 30px; }
+.pf-today .checkin-section { padding: 24px 0; }
+.pf-today .checkin { border: 0; padding: 0; }
+.pf-today .checkin-summary { color: var(--today-muted); font-size: .9rem; margin: 0; min-height: 3em; }
+.pf-today .checkin[open] + .checkin-summary { display: none; }
+.pf-today .checkin > summary, .pf-today .readings-details > summary { min-height: 44px; display: list-item; padding: 8px 0; }
+.pf-today .readings-details { padding: 14px 0; }
+.pf-today .readings-details > .evidence { padding-top: 4px; }
 .pf-today .checkin > p { margin-top: 3px; }
 .pf-today .choice-grid { gap: 14px; margin: 20px 0; }
 .pf-today .choice-row { border: 0; min-width: 0; padding: 0; margin: 0; }
@@ -139,12 +164,12 @@
 .pf-today .choice-options input:checked + span { background: var(--today-accent); color: var(--pf-on-accent, #fff); }
 .pf-today .choice-options :is(input[value=""], input[value=unknown]):checked + span { color: var(--today-muted); background: var(--pf-surface, #fff); outline: 1px dashed color-mix(in srgb, var(--pf-line-strong, #a5b9ad) 70%, var(--pf-surface, #fff)); outline-offset: -1px; }
 .pf-today .choice-options label input[type=radio]:focus-visible + span { outline: 3px solid light-dark(#123f30, #e0f5e4); outline-offset: 2px; }
-.pf-today .week-review { background: var(--pf-surface, #fff); border: 1px solid var(--today-line); border-radius: 16px; padding: clamp(12px,5cqi,24px); }
+.pf-today .week-review { background: transparent; border: 0; border-top: 1px solid var(--today-line); border-radius: 0; padding: 24px 0; }
 .pf-today .week-review p, .pf-today .evidence p, .pf-today .reading small { color: var(--today-muted); font-size: .875rem; line-height: 1.45; margin-top: 5px; }
 .pf-today .week-strip { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); margin: 18px 0; gap: 4px; }
 .pf-today .week-day { min-width: 0; display: grid; align-items: center; justify-items: center; gap: 4px; padding: 9px 0; color: var(--today-muted); font-size: .74rem; font-weight: 500; background: var(--pf-subtle, #e8f0eb); border: 1px solid transparent; }
 .pf-today .week-day strong { color: var(--today-ink); font-size: 1.1rem; }
-.pf-today .week-day[data-state=blank] { background: transparent; border: 1px dashed color-mix(in srgb, var(--pf-line-strong, #a5b9ad) 70%, var(--pf-surface, #fff)); }
+.pf-today .week-day[data-state=blank] { background: transparent; border-color: transparent; }
 .pf-today .week-day[data-state=done] { background: var(--pf-completion-tint, #fff0eb); }
 .pf-today .week-mark { font-size: .88rem; line-height: 1.1; color: var(--pf-accent-ink, #17694e); font-weight: 650; }
 .pf-today .week-day[data-state=done] .week-mark { color: var(--pf-completion, #904938); }
@@ -152,7 +177,8 @@
 .pf-today .week-day[data-state=done][aria-pressed=true], .pf-today .week-day[data-state=done][aria-pressed=true] > * { color: var(--pf-on-accent, #fff); background: var(--pf-completion, #973f31); }
 .pf-today .week-day[aria-pressed=true]:focus-visible { outline-color: var(--pf-focus, #17694e); }
 .pf-today .day-detail { border-top: 1px solid var(--today-line); padding-top: 14px; }
-.pf-today .week-review .next-idea { margin-top: 12px; color: var(--today-muted); }
+.pf-today .week-review .next-idea { margin-top: 12px; color: var(--today-muted); min-height: 3em; }
+.pf-today .week-actions { min-height: 44px; }
 .pf-today .evidence { border: 0; padding-bottom: 14px; }
 .pf-today .reading { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,auto); gap: 0 8px; align-items: baseline; margin: 0; border-bottom: 1px solid var(--today-line); padding: 13px 0; overflow-wrap: anywhere; }
 .pf-today .reading strong { text-align: right; font-size: 1rem; }
@@ -161,9 +187,6 @@
 .pf-today .method, .pf-today .history { padding: 12px 0; margin: 0; }
 .pf-today .method { border: 0; }
 .pf-today .method summary, .pf-today .history summary { font-size: .94rem; font-weight: 550; }
-@media (min-width: 1040px) {
-  .pf-today .today-layout { grid-template-columns: minmax(0, 1.36fr) minmax(320px, 1fr); gap: clamp(28px, 3.3vw, 48px); }
-}
 @container (min-width: 490px) {
   .pf-today .choice-row legend { float: left; width: 31%; line-height: 50px; padding: 0; }
   .pf-today .choice-options { margin-left: 31%; }

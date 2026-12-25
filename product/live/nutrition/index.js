@@ -1,4 +1,5 @@
 import { read, shift, totals, estimate, saveTemplate, shortcut, prepareChange, appendBatch, undoBatch, proteinReference } from './model.js';
+import { mountSuggestions } from './suggestions.js';
 export { summarize } from './model.js';
 
 const el = (tag, text, className) => {
@@ -35,10 +36,11 @@ export function mount(host, ctx) {
     return;
   }
   let date = lastDate && lastDate <= ctx.today() ? lastDate : ctx.today(), editIndex = null, dirty = false, pending = false, active = true;
-  let status, preview = null, creatingTemplate = false;
+  let status, preview = null, creatingTemplate = false, foodOpen = false, cleanupSuggestions = null;
+  let activeDialog = null, dialogOpener = null, dialog = null, dialogTarget = null, placeholder = null;
   const draft = () => { if (!drafts.has(date)) drafts.set(date, {forms:{}}); return drafts.get(date); };
-  function saveView() { Object.assign(draft(), {editIndex, dirty, preview: structuredClone(preview), creatingTemplate}); lastDate = date; }
-  function loadView() { const d = draft(); editIndex = d.editIndex ?? null; dirty = !!d.dirty; preview = structuredClone(d.preview ?? null); creatingTemplate = !!d.creatingTemplate; }
+  function saveView() { Object.assign(draft(), {editIndex, dirty, preview: structuredClone(preview), creatingTemplate, foodOpen}); lastDate = date; }
+  function loadView() { const d = draft(); editIndex = d.editIndex ?? null; dirty = !!d.dirty; preview = structuredClone(d.preview ?? null); creatingTemplate = !!d.creatingTemplate; foodOpen = !!d.foodOpen || dirty || editIndex !== null; }
   loadView();
   function capture(event) {
     const form = event.target.closest('form[data-draft]');
@@ -52,7 +54,41 @@ export function mount(host, ctx) {
   const history = ctx.history?.apple?.mass || [];
   const dayOf = (s, d) => s.days[d] || { foods: [], complete: false };
   const current = () => dayOf(state, date);
-  function say(message) { if (active && status) status.textContent = message; }
+  function say(message) {
+    if (!active) return;
+    if (status) status.textContent = message;
+    const local = dialog?.querySelector('.nutrition-dialog-status');
+    if (local) local.textContent = message;
+  }
+  function closeEditor(restoreFocus = true) {
+    if (!dialog) return;
+    if (restoreFocus && activeDialog === 'food' && dialogTarget) dialogTarget.open = false;
+    if (placeholder?.isConnected && dialogTarget) placeholder.replaceWith(dialogTarget);
+    dialog.close(); dialog.remove(); dialog = dialogTarget = placeholder = null;
+    if (restoreFocus && dialogOpener?.isConnected) dialogOpener.focus({preventScroll:true});
+    if (restoreFocus) { activeDialog = null; dialogOpener = null; }
+  }
+  function openEditor(kind, opener, focusSelector) {
+    closeEditor(false);
+    const target = kind === 'food' ? host.querySelector('.food-details')
+      : kind === 'quick' ? host.querySelector('.quick-add')
+      : host.querySelector('.nutrition-settings');
+    if (!target) return;
+    activeDialog = kind; dialogOpener = opener;
+    placeholder = el('div');
+    placeholder.style.height = `${target.getBoundingClientRect().height}px`;
+    target.before(placeholder); dialogTarget = target;
+    dialog = el('dialog', undefined, 'nutrition-dialog');
+    dialog.setAttribute('aria-label', kind === 'food' ? 'Add food' : kind === 'quick' ? 'Quick add' : 'Weight and goals');
+    const close = el('button', 'Close', 'secondary nutrition-dialog-close');
+    close.type = 'button'; close.addEventListener('click', () => closeEditor());
+    const local = el('p', '', 'nutrition-dialog-status'); local.setAttribute('role', 'status');
+    dialog.append(close, local, target); host.append(dialog);
+    dialog.addEventListener('cancel', event => { event.preventDefault(); closeEditor(); });
+    dialog.showModal();
+    if (kind === 'food') { foodOpen = true; target.open = true; }
+    target.querySelector(focusSelector)?.focus({preventScroll:true});
+  }
   function inputField(container, label, type, value = '', options = {}) {
     const wrap = el('label', undefined, 'field');
     wrap.append(el('span', label));
@@ -89,10 +125,10 @@ export function mount(host, ctx) {
       saved = true;
       batches.set(saveDate, indices);
       if (draftKey) delete draft().forms[draftKey];
-      if (draftKey === 'food') { dirty = false; editIndex = null; }
+      if (draftKey === 'food') { dirty = false; editIndex = null; foodOpen = false; }
       if (onSuccess) onSuccess();
       saveView();
-      if (active) { render(); say(success || 'Saved.'); if (onSuccess) host.querySelector('[name=quick-command]')?.focus(); }
+      if (active) { render(); say(success || 'Saved.'); if (onSuccess) host.querySelector('[name=quick-command]')?.focus({preventScroll:true}); }
       return true;
     } catch {
       report('Could not save. Your entry is still here. Please try again.');
@@ -115,7 +151,7 @@ export function mount(host, ctx) {
   }
   function renderQuickAdd(day) {
     const panel = el('section', undefined, 'panel quick-add');
-    panel.append(el('h2', 'Quick add'));
+    panel.append(el('h2', 'Quick add'), el('p', 'Use a food you have recorded before.', 'muted'));
     const feedback = el('p', '', 'status'); feedback.setAttribute('role', 'status');
     const report = (message) => { feedback.textContent = message; };
     const shortcutForm = el('form'); shortcutForm.dataset.draft = 'shortcut';
@@ -123,7 +159,11 @@ export function mount(host, ctx) {
     const find = el('button', 'Preview food', 'secondary'); find.type = 'submit'; shortcutForm.append(find);
     shortcutForm.addEventListener('submit', (event) => {
       event.preventDefault(); if (!abandonDraft()) return;
-      try { preview = {label: 'Food', foods: [shortcut(state, command.value, ctx.today())]}; render(); host.querySelector('.preview input')?.focus(); }
+      if (!dialog) openEditor('quick', find, '[name=quick-command]');
+      try {
+        const match = shortcut(state, command.value, ctx.today());
+        preview = {label: 'Food', foods: [match]}; render(); host.querySelector('.preview input')?.focus({preventScroll:true});
+      }
       catch (error) { feedback.textContent = error.message; }
     });
     if (!preview && !creatingTemplate) panel.append(shortcutForm);
@@ -150,7 +190,7 @@ export function mount(host, ctx) {
       templates.append(el('h3', 'Saved templates'));
       state.templates.forEach((template) => {
         const row = el('div', undefined, 'favourite'); row.append(el('span', `${template.foods.length} foods`));
-        button(row, `Preview ${template.name}`, () => { if (!abandonDraft()) return; preview = {label: template.name, foods: template.foods.map((food) => ({...food}))}; render(); host.querySelector('.preview input')?.focus(); }, 'link-button');
+        button(row, `Preview ${template.name}`, event => { if (!abandonDraft()) return; if (!dialog) openEditor('quick', event.currentTarget, '[name=quick-command]'); preview = {label: template.name, foods: template.foods.map((food) => ({...food}))}; render(); host.querySelector('.preview input')?.focus({preventScroll:true}); }, 'link-button');
         templates.append(row);
       }); panel.append(templates);
     }
@@ -175,7 +215,7 @@ export function mount(host, ctx) {
       form.addEventListener('input', updateTotal); updateTotal();
       const actions = el('div', undefined, 'actions');
       const apply = el('button', 'Apply to this day', 'primary'); apply.type = 'submit'; actions.append(apply);
-      button(actions, 'Cancel preview', () => { preview = null; delete draft().forms.preview; saveView(); render(); host.querySelector('[name=quick-command]')?.focus(); }, 'secondary'); form.append(actions);
+      button(actions, 'Cancel preview', () => { preview = null; delete draft().forms.preview; saveView(); render(); host.querySelector('[name=quick-command]')?.focus({preventScroll:true}); }, 'secondary'); form.append(actions);
       form.addEventListener('submit', (event) => {
         event.preventDefault();
         try {
@@ -184,7 +224,7 @@ export function mount(host, ctx) {
         } catch (error) { feedback.textContent = error.message; }
       }); panel.append(form);
     }
-    if (day.foods.length && !preview && !creatingTemplate) button(panel, 'Save foods as a template', () => { if (!abandonDraft()) return; creatingTemplate = true; render(); host.querySelector('[name=template-name]')?.focus(); }, 'secondary');
+    if (day.foods.length && !preview && !creatingTemplate) button(panel, 'Save foods as a template', event => { if (!abandonDraft()) return; if (!dialog) openEditor('quick', event.currentTarget, '[name=quick-command]'); creatingTemplate = true; render(); host.querySelector('[name=template-name]')?.focus({preventScroll:true}); }, 'secondary');
     if (creatingTemplate) {
       const create = el('div'); create.append(el('h3', 'Save foods as a template'));
       const form = el('form'); form.dataset.draft = 'template'; const templateName = inputField(form, 'Template name', 'text', '', {required: true, name: 'template-name'});
@@ -194,7 +234,7 @@ export function mount(host, ctx) {
         label.append(input, document.createTextNode(`${food.name} · ${food.quantity} ${food.unit}`)); group.append(label); return input;
       }); form.append(group);
       const submit = el('button', 'Save template', 'secondary'); submit.type = 'submit'; form.append(submit);
-      button(form, 'Cancel template', () => { creatingTemplate = false; delete draft().forms.template; saveView(); render(); host.querySelector('[name=quick-command]')?.focus(); }, 'secondary');
+      button(form, 'Cancel template', () => { creatingTemplate = false; delete draft().forms.template; saveView(); render(); host.querySelector('[name=quick-command]')?.focus({preventScroll:true}); }, 'secondary');
       form.addEventListener('submit', (event) => {
         event.preventDefault();
         const selected = day.foods.filter((_, i) => checks[i].checked);
@@ -205,22 +245,13 @@ export function mount(host, ctx) {
   }
   function render() {
     if (!active) return;
+    const restoreDialog = activeDialog, opener = dialogOpener;
+    closeEditor(false);
+    cleanupSuggestions?.(); cleanupSuggestions = null;
     host.replaceChildren();
     const head = el('header', undefined, 'nutrition-head');
-    head.append(el('h1', 'Nutrition'), el('p', 'Food, weight and goals for the day.', 'muted'));
+    head.append(el('h1', 'Nutrition'));
     host.append(head);
-    const shortcuts = el('div', undefined, 'nutrition-shortcuts');
-    button(shortcuts, 'Add food', () => {
-      if (preview || creatingTemplate) {
-        say('Apply or cancel the quick add draft before adding a food.');
-        host.querySelector('.preview input, [name=template-name]')?.focus();
-        return;
-      }
-      host.querySelector('[name=food-name]')?.focus();
-    }, 'primary');
-    button(shortcuts, 'Quick add', () => host.querySelector('.preview input, [name=template-name], [name=quick-command]')?.focus(), 'secondary');
-    button(shortcuts, 'Record weight', () => { settings.open = true; kg.focus(); }, 'secondary');
-    host.append(shortcuts);
     status = el('p', '', 'status'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite'); host.append(status);
     const picker = el('div', undefined, 'date-row');
     const dateInput = inputField(picker, 'Date', 'date', date, { max: ctx.today(), required: true });
@@ -245,15 +276,39 @@ export function mount(host, ctx) {
     };
     numbers.append(card(total ? number(total.kcal) : '—', 'kcal', state.goals.kcal), card(total ? number(total.proteinG) : '—', 'g protein', state.goals.proteinG));
     overview.append(numbers); host.append(overview);
+    const shortcuts = el('div', undefined, 'nutrition-shortcuts');
+    button(shortcuts, 'Add food', event => {
+      if (preview || creatingTemplate) {
+        say('Apply or cancel the quick add draft before adding a food.');
+        openEditor('quick', event.currentTarget, '.preview input, [name=template-name]');
+        return;
+      }
+      openEditor('food', event.currentTarget, '[name=food-name]');
+    }, 'link-button');
+    button(shortcuts, 'Quick add', event => openEditor('quick', event.currentTarget, '.preview input, [name=template-name], [name=quick-command]'), 'link-button');
+    button(shortcuts, 'Record weight', event => openEditor('settings', event.currentTarget, 'form[data-draft=weight] input'), 'link-button');
+    const openSuggestions = event => {
+      if (!dialog || dialogTarget !== settings) openEditor('settings', event.currentTarget, 'form[data-draft=weight] input');
+      const entry = host.querySelector('[data-suggest-entry]');
+      if (entry?.getAttribute('aria-expanded') === 'true') host.querySelector('.suggestion-form [name=ageYears]')?.focus();
+      else entry?.click();
+    };
+    button(shortcuts, 'Suggest goals', openSuggestions, 'link-button');
+    host.append(shortcuts);
     const reference = proteinReference(state, history, date);
     const guidance = el('section', undefined, 'panel');
-    guidance.append(el('h2', 'Protein reference'));
-    if (reference) guidance.append(el('p', `General adult reference: ${number(reference.grams)} g/day, based on ${number(reference.kg)} kg from ${reference.date} (${reference.source}, recorded in ${reference.units}) at 0.83 g/kg/day.`));
+    const recordedProtein = total ? `${number(total.proteinG)} g recorded for ${date}.` : `No protein recorded for ${date}.`;
+    if (state.goals.proteinG !== undefined) guidance.append(el('p', `Your protein goal is ${number(state.goals.proteinG)} g/day. ${recordedProtein}`));
+    else {
+      guidance.append(el('p', `No personal protein goal yet. ${recordedProtein}`));
+      button(guidance, 'Suggest goals', openSuggestions, 'link-button');
+    }
+    guidance.append(el('h3', 'General adult reference'));
+    if (reference) guidance.append(el('p', `${number(reference.grams)} g/day at 0.83 g/kg/day.`),
+      el('p', `Based on ${number(reference.kg)} kg from ${reference.date} (${reference.source}, recorded in ${reference.units}).`, 'muted'));
     else guidance.append(el('p', 'No eligible weight in the seven days ending on this date. Record a weight to see a reference.', 'muted'));
     const source = el('a', 'EFSA adult population reference'); source.href = 'https://www.efsa.europa.eu/en/press/news/120209';
     const note = el('p', undefined, 'note'); note.append(source, document.createTextNode('. Individual needs vary. This is not a personal goal and does not cover pregnancy or lactation.')); guidance.append(note);
-    const nextAction = !day.foods.length ? 'Add one food to start this day.' : !day.complete ? 'Mark this day complete when you have finished recording.' : !reference ? 'Record a recent weight if you want a protein reference.' : 'Review your food record when you next eat.';
-    guidance.append(el('p', `Next action: ${nextAction}`, 'muted'));
     const section = el('section', undefined, 'panel');
     const row = el('div', undefined, 'section-title'); row.append(el('h2', 'Food'));
     button(row, 'Repeat yesterday', () => {
@@ -281,7 +336,7 @@ export function mount(host, ctx) {
       const detail = el('div'); detail.append(el('strong', food.name), el('p', `${food.quantity} ${food.unit} · ${number(food.kcal * food.quantity)} kcal · ${number(food.proteinG * food.quantity)} g protein`, 'muted'));
       if (food.repeated) detail.append(el('small', 'Repeated from yesterday'));
       const actions = el('div', undefined, 'actions');
-      button(actions, 'Edit', () => { if (!abandonDraft()) return; editIndex = index; render(); host.querySelector('[name="food-name"]')?.focus(); }, 'link-button');
+      button(actions, 'Edit', event => { if (!abandonDraft()) return; editIndex = index; openEditor('food', event.currentTarget, '[name=food-name]'); render(); host.querySelector('[name="food-name"]')?.focus({preventScroll:true}); }, 'link-button');
       button(actions, 'Remove', () => { if (!abandonDraft()) return; save((s) => { s.days[date].foods.splice(index, 1); s.days[date].complete = false; }, 'Food removed.'); }, 'link-button');
       button(actions, 'Save favourite', () => { if (!abandonDraft()) return; save((s) => { const { repeated, ...f } = food; s.favourites.push(f); }, 'Favourite saved.'); }, 'link-button');
       li.append(detail, actions); list.append(li);
@@ -293,9 +348,17 @@ export function mount(host, ctx) {
       save((s) => { s.days[date].complete = !s.days[date].complete; }, day.complete ? 'Day reopened.' : 'Day marked complete.');
     }, 'secondary');
     host.append(section);
-    const form = el('form', undefined, 'panel food-form'); form.dataset.draft = 'food';
+    const foodDetails = el('details', undefined, 'panel food-details');
+    foodDetails.open = foodOpen || dirty || editIndex !== null;
+    foodDetails.addEventListener('toggle', () => { if (foodDetails.isConnected) { foodOpen = foodDetails.open; saveView(); } });
+    const foodSummary = el('summary', editIndex === null ? 'Add food' : 'Edit food');
+    foodSummary.addEventListener('click', event => {
+      if (dialog) return;
+      event.preventDefault(); openEditor('food', foodSummary, '[name=food-name]');
+    });
+    foodDetails.append(foodSummary);
+    const form = el('form', undefined, 'food-form'); form.dataset.draft = 'food';
     const chosen = editIndex === null ? null : day.foods[editIndex];
-    form.append(el('h2', chosen ? 'Edit food' : 'Add food'));
     const grid = el('div', undefined, 'fields');
     const name = inputField(grid, 'Food name', 'text', chosen?.name || '', { required: true, name: 'food-name' });
     const unit = inputField(grid, 'Portion unit', 'text', chosen?.unit || '', { required: true, placeholder: 'e.g. cup' });
@@ -306,7 +369,7 @@ export function mount(host, ctx) {
     form.addEventListener('input', () => { dirty = true; });
     const formActions = el('div', undefined, 'actions');
     const submit = el('button', 'Save food', 'primary'); submit.type = 'submit'; formActions.append(submit);
-    button(formActions, 'Cancel', () => { dirty = false; editIndex = null; delete draft().forms.food; saveView(); render(); }, 'secondary');
+    button(formActions, 'Cancel', () => { dirty = false; editIndex = null; foodOpen = false; delete draft().forms.food; saveView(); render(); }, 'secondary');
     form.append(formActions);
     form.addEventListener('submit', (event) => {
       event.preventDefault();
@@ -318,9 +381,10 @@ export function mount(host, ctx) {
       } catch (error) { say(error.message); }
     });
     if (preview || creatingTemplate) { const disabled = el('fieldset'); disabled.disabled = true; while (form.firstChild) disabled.append(form.firstChild); form.append(disabled); }
-    host.insertBefore(form, section);
+    foodDetails.append(form);
+    host.insertBefore(foodDetails, section);
     renderQuickAdd(day);
-    host.insertBefore(host.querySelector('.quick-add'), form);
+    host.insertBefore(host.querySelector('.quick-add'), foodDetails);
     const referenceDetails = el('details', undefined, 'panel');
     referenceDetails.append(el('summary', 'Protein reference and guidance'), guidance);
     host.append(referenceDetails);
@@ -332,22 +396,32 @@ export function mount(host, ctx) {
         button(actions, 'Add favourite', () => { if (!abandonDraft()) return; save((s) => { const d = s.days[date] ||= { foods: [], complete: false }; d.foods.push({ ...food }); d.complete = false; }, 'Favourite added.'); }, 'link-button');
         button(actions, 'Remove favourite', () => { if (!abandonDraft()) return; save((s) => { s.favourites.splice(index, 1); }, 'Favourite removed.'); }, 'link-button');
         item.append(actions); fav.append(item);
-      }); host.insertBefore(fav, form);
+      }); host.insertBefore(fav, foodDetails);
     }
-    const settings = el('details', undefined, 'panel'); settings.append(el('summary', 'Weight and goals'));
-    const weight = el('form'); weight.dataset.draft = 'weight'; weight.append(el('h3', 'Weight for this date'));
-    const kg = inputField(weight, 'Weight (kg)', 'number', day.kg ?? '', { min: '0', step: 'any' });
-    const weightButton = el('button', 'Save weight', 'secondary'); weightButton.type = 'submit'; weight.append(weightButton);
+    const settings = el('section', undefined, 'panel nutrition-settings'); settings.append(el('h2', 'Weight and goals'));
+    const weight = el('form', undefined, 'weight-form'); weight.dataset.draft = 'weight'; weight.append(el('h3', 'Weight for this date'));
+    const weightRow = el('div', undefined, 'settings-row');
+    const kg = inputField(weightRow, 'Weight (kg)', 'number', day.kg ?? '', { min: '0', step: 'any', inputMode: 'decimal' });
+    const weightButton = el('button', 'Save weight', 'secondary'); weightButton.type = 'submit'; weightRow.append(weightButton); weight.append(weightRow);
     weight.addEventListener('submit', (event) => { event.preventDefault(); if (!abandonDraft()) return; try { const value = validNumber(kg, 'weight', true, true); save((s) => { const d = s.days[date] ||= { foods: [], complete: false }; if (value === undefined) delete d.kg; else d.kg = value; }, 'Weight saved.', null, say, 'weight'); } catch (e) { say(e.message); } });
     settings.append(weight);
-    const goals = el('form'); goals.dataset.draft = 'goals'; goals.append(el('h3', 'Optional daily goals'));
+    const goals = el('form', undefined, 'goals-form'); goals.dataset.draft = 'goals'; goals.append(el('h3', 'Optional daily goals'));
+    goals.append(el('p', 'Goals apply to every day. Review a suggestion or enter your own.', 'muted'));
     const goalGrid = el('div', undefined, 'fields');
-    const energyGoal = inputField(goalGrid, 'Energy goal (kcal)', 'number', state.goals.kcal ?? '', { min: '0', step: 'any' });
-    const proteinGoal = inputField(goalGrid, 'Protein goal (g)', 'number', state.goals.proteinG ?? '', { min: '0', step: 'any' });
+    const energyGoal = inputField(goalGrid, 'Energy goal (kcal)', 'number', state.goals.kcal ?? '', { min: '0', step: 'any', inputMode: 'decimal' });
+    const proteinGoal = inputField(goalGrid, 'Protein goal (g)', 'number', state.goals.proteinG ?? '', { min: '0', step: 'any', inputMode: 'decimal' });
     goals.append(goalGrid, el('p', 'Leave a goal blank to clear it.', 'muted'));
-    const goalButton = el('button', 'Save goals', 'secondary'); goalButton.type = 'submit'; goals.append(goalButton);
+    const goalActions = el('div', undefined, 'goal-actions');
+    const goalButton = el('button', 'Save goals', 'secondary'); goalButton.type = 'submit'; goalActions.append(goalButton); goals.append(goalActions);
     goals.addEventListener('submit', (event) => { event.preventDefault(); if (!abandonDraft()) return; try { const energy = validNumber(energyGoal, 'energy goal', false, true), proteinValue = validNumber(proteinGoal, 'protein goal', false, true); save((s) => { s.goals = {}; if (energy !== undefined) s.goals.kcal = energy; if (proteinValue !== undefined) s.goals.proteinG = proteinValue; }, 'Goals saved.', null, say, 'goals'); } catch (e) { say(e.message); } });
     settings.append(goals);
+    const suggestions = el('div', undefined, 'goal-suggestions'); settings.append(suggestions);
+    cleanupSuggestions = mountSuggestions(suggestions, {ctx, state, launchHost: goalActions, onUse: ({kcal, proteinG}) => {
+      energyGoal.value = String(kcal); proteinGoal.value = String(proteinG);
+      energyGoal.dispatchEvent(new Event('input', {bubbles:true}));
+      proteinGoal.dispatchEvent(new Event('input', {bubbles:true}));
+      say('Review these goals and choose Save goals to keep them.'); energyGoal.focus({preventScroll:true});
+    }});
     host.append(settings);
     const result = estimate(state, history, ctx.today());
     const estimates = el('section', undefined, 'panel estimate'); estimates.append(el('h2', 'Maintenance estimate'));
@@ -361,7 +435,7 @@ export function mount(host, ctx) {
     const methodology = el('details'); methodology.append(el('summary', 'See coverage and limitations'));
     if (result.reasons.length) { const list = el('ul'); result.reasons.forEach((reason) => list.append(el('li', reason))); methodology.append(list); }
     methodology.append(el('p', 'Four weeks end yesterday. Apple weights in kg or lb are converted to kg. Duplicate readings count once per date and the median of distinct readings is used. Manual weight takes priority. Apple readings on a date spanning more than 2 kg are excluded unless a manual weight overrides them. The estimate is withheld when weights within a week span more than 2 kg or weekly medians span more than 0.5 kg.', 'muted'), el('p', 'The mean recorded energy is rounded to the nearest 50 kcal. The illustrative range covers at least 15% either side of the mean and the weekly mean extremes, rounded outward to 50 kcal. It is not a validated confidence interval or a prescription. Logging bias, rounded weights and other factors can hide change. Watch calories are not added back.', 'muted'));
-    estimates.append(methodology); host.append(estimates);
+    estimates.append(methodology);
     const trends = el('section', undefined, 'panel trends');
     trends.append(el('h2', 'Weight and intake over four weeks'), el('p', 'Recorded observations for the four weeks ending yesterday.', 'muted'));
     const weeks = el('ol', undefined, 'trend-weeks');
@@ -385,16 +459,22 @@ export function mount(host, ctx) {
       else trends.append(el('p', 'Complete all seven positive-energy days in both comparison weeks to compare intake.', 'muted'));
       trends.append(el('p', 'These observations do not establish a cause.', 'muted'));
     } else trends.append(el('p', 'Record weight on at least three distinct dates in two weeks with consistent readings to see a rate of change.', 'muted'));
-    trends.append(el('p', 'A calorie estimate during weight change is unavailable. The NIDDK Body Weight Planner also uses age, sex, height and physical activity, which are not recorded here.', 'muted'));
-    host.append(trends);
+    trends.append(el('p', 'The recorded history alone does not estimate calories during weight change. You can provide additional information for a goal suggestion.', 'muted'));
+    const historyDetails = el('details', undefined, 'panel history-details');
+    historyDetails.append(el('summary', 'Maintenance and four-week observations'), estimates, trends);
+    host.append(historyDetails);
     for (const form of host.querySelectorAll('form[data-draft]')) {
       const values = draft().forms[form.dataset.draft];
       if (values) [...form.querySelectorAll('input')].forEach((input, i) => { if (values[i]) { input.value = values[i].value; input.checked = values[i].checked; } });
       if (values && form.dataset.draft === 'preview') form.dispatchEvent(new Event('input', {bubbles:true}));
     }
-    if (draft().forms.weight || draft().forms.goals) settings.open = true;
+    if (restoreDialog) {
+      const shortcutName = restoreDialog === 'food' ? 'Add food' : restoreDialog === 'quick' ? 'Quick add' : 'Record weight';
+      const nextOpener = [...host.querySelectorAll('.nutrition-shortcuts button')].find(node => node.textContent === shortcutName) || opener;
+      openEditor(restoreDialog, nextOpener, restoreDialog === 'food' ? '[name=food-name]' : restoreDialog === 'quick' ? '.preview input, [name=template-name], [name=quick-command]' : 'form[data-draft=weight] input');
+    }
     saveView();
   }
   render();
-  return () => { saveView(); active = false; host.removeEventListener('input', capture); host.removeEventListener('change', capture); host.replaceChildren(); };
+  return () => { closeEditor(false); activeDialog = null; saveView(); active = false; cleanupSuggestions?.(); host.removeEventListener('input', capture); host.removeEventListener('change', capture); host.replaceChildren(); };
 }

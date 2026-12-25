@@ -1,4 +1,22 @@
 /* Shared defaults remain subordinate to feature-specific states. */
+/* The Matcha pools breathe at different points in a slow, continuous cycle. */
+@keyframes matcha-breathe {
+  0%, 100% { background-size: 100% 100%, 100% 100%, 100% 100%; }
+  33% { background-size: 104% 104%, 101% 101%, 103% 103%; }
+  66% { background-size: 101% 101%, 105% 105%, 100% 100%; }
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root:has(#dark-theme option[value="matcha"]:checked):has(.appearance input[value="dark"]:checked) body::before {
+    background-repeat: no-repeat;
+    animation: matcha-breathe 42s ease-in-out infinite;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:has(#dark-theme option[value="matcha"]:checked):has(.appearance input[value="system"]:checked) body::before {
+      background-repeat: no-repeat;
+      animation: matcha-breathe 42s ease-in-out infinite;
+    }
+  }
+}
 html { scrollbar-gutter: stable; }
 :where(#feature) { width: 100%; max-width: none; margin: 0; color: var(--pf-ink); background: transparent; line-height: 1.5; text-align: left; }
 :where(#feature) :where(h1, h2, h3, p, label, li, dt, dd) { overflow-wrap: anywhere; }

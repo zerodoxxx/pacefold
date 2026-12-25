@@ -29,7 +29,10 @@ const freeze = value => {
   return value;
 };
 function showNotice(message) {
-  notice.textContent = message;
+  const text = document.createElement('span'); text.textContent = message;
+  const close = document.createElement('button'); close.type = 'button'; close.textContent = 'Dismiss';
+  close.addEventListener('click', () => { notice.hidden = true; });
+  notice.replaceChildren(text, close);
   notice.hidden = false;
 }
 const icons = {
@@ -91,25 +94,26 @@ function closeMenu(restoreFocus = false) {
   if (restoreFocus) menuToggle.focus();
 }
 function closeHistory(restoreFocus = false) {
-  if (historyPanel.hidden && historyToggle.getAttribute('aria-expanded') === 'false') return;
-  historyPanel.hidden = true;
+  if (!historyPanel.open) return;
+  historyPanel.close();
   historyToggle.setAttribute('aria-expanded', 'false');
+  if (historyOpener !== menuToggle) historyOpener?.setAttribute('aria-expanded', 'false');
   if (restoreFocus) {
     const fallback = menuToggle.getClientRects().length ? menuToggle : historyToggle;
-    (historyOpener?.isConnected && historyOpener.getClientRects().length ? historyOpener : fallback).focus();
+    (historyOpener?.isConnected && historyOpener.getClientRects().length ? historyOpener : fallback).focus({preventScroll:true});
   }
 }
+historyPanel.addEventListener('cancel', event => { event.preventDefault(); closeHistory(true); });
 function openProfileInToday() {
   const openDetails = feature.querySelector('details.profile[open]');
   if (openDetails) {
-    (openDetails.querySelector('summary') || openDetails).focus();
-    openDetails.scrollIntoView?.({ block: 'nearest' });
+    (openDetails.querySelector('summary') || openDetails).focus({preventScroll:true});
     return true;
   }
   const trigger = feature.querySelector('[data-open-profile]');
   if (!trigger) return false;
   if (trigger.getAttribute('aria-expanded') === 'true') {
-    trigger.focus();
+    trigger.focus({preventScroll:true});
     return true;
   }
   trigger.click();
@@ -125,9 +129,6 @@ document.addEventListener('keydown', event => {
   if (sidebarMenu.classList.contains('is-open')) {
     event.preventDefault();
     closeMenu(true);
-  } else if (!historyPanel.hidden) {
-    event.preventDefault();
-    closeHistory(true);
   }
 });
 document.addEventListener('click', event => {
@@ -136,12 +137,41 @@ document.addEventListener('click', event => {
   if (path.includes(sidebarMenu) || path.includes(menuToggle)) return;
   closeMenu(false);
 }, true);
+// Appearance: CSS applies the chosen dark theme. Picking any theme while the page is light switches to Dark.
+// While light, a hidden "(in Dark)" option is selected so re-picking the current theme still fires change.
+// Session only: nothing is stored, and focus, drafts and the feature stay in place.
+const darkTheme = document.querySelector('#dark-theme');
+if (darkTheme) {
+  const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
+  const pending = new Option('', '', false, false);
+  pending.hidden = true; pending.disabled = true;
+  darkTheme.prepend(pending);
+  const themes = [...darkTheme.options].filter(option => option.value);
+  let theme = darkTheme.value || 'midnight';
+  const isDark = () => {
+    const choice = document.querySelector('.appearance input[name="appearance"]:checked')?.value;
+    return choice === 'dark' || (choice !== 'light' && systemDark.matches);
+  };
+  const syncTheme = () => {
+    if (isDark()) { darkTheme.value = theme; return; }
+    pending.textContent = `${themes.find(option => option.value === theme)?.textContent || 'Midnight Fold'} (in Dark)`;
+    pending.selected = true;
+  };
+  darkTheme.addEventListener('change', () => {
+    theme = themes.some(option => option.value === darkTheme.value) ? darkTheme.value : 'midnight';
+    if (!isDark()) document.querySelector('.appearance input[value="dark"]').checked = true;
+    syncTheme();
+  });
+  document.querySelectorAll('.appearance input[name="appearance"]').forEach(input => input.addEventListener('change', syncTheme));
+  systemDark.addEventListener('change', syncTheme);
+  syncTheme();
+}
 nav.addEventListener('click', event => {
   const link = event.target.closest('a');
   if (!link) return;
   closeMenu();
   closeHistory();
-  if (link.hash === location.hash || (link.hash === '#today' && !location.hash)) document.querySelector('#content').focus();
+  if (link.hash === location.hash || (link.hash === '#today' && !location.hash)) event.preventDefault();
 });
 profileToggle?.addEventListener('click', () => {
   closeMenu();
@@ -256,6 +286,15 @@ function context(owner, withoutSharedTraining = false) {
         return result != null && validSummary(result) ? clone(result) : null;
       } catch { return null; } finally { activeSummaries.delete(id); }
     },
+    async suggestNutrition(payload, signal) {
+      if (owner !== 'nutrition' || payload?.confirmed !== true) throw Error('Review the nutrition summary first.');
+      const response = await fetch('/api/nutrition/suggest', {
+        method: 'POST', signal, headers: {'Content-Type':'application/json', 'X-Pacefold-CSRF':state.csrf},
+        body: JSON.stringify(payload)
+      });
+      if (!response.ok) throw Error('Nutrition suggestion unavailable.');
+      return response.json();
+    },
     codexAvailable: state.codexAvailable === true,
     askCodex(payload, signal) { return askCliCoach(owner, state.codexAvailable, '/api/coach/codex', payload, signal); },
     claudeAvailable: state.claudeAvailable === true,
@@ -290,7 +329,7 @@ function syncHistoryEmpty() {
 }
 function renderHistory() {
   historyPanel.replaceChildren();
-  const title = document.createElement('h2'); title.id = 'history-heading'; title.textContent = 'Imported history';
+  const title = document.createElement('h2'); title.id = 'history-heading'; title.textContent = 'Apple Health and Strong instructions';
   const intro = document.createElement('p'); intro.textContent = 'Trusted source files are read on this Mac and stay unchanged.';
   const apple = state.history.apple || {}, strong = state.history.strong || {};
   const appleDates = [ ...(apple.sleep || []), ...(apple.steps || []), ...(apple.mass || []), ...(apple.vitals || []) ].map(x => x.date);
@@ -300,7 +339,7 @@ function renderHistory() {
     const dt = document.createElement('dt'); dt.textContent = item.label;
     const dd = document.createElement('dd'); dd.textContent = item.description; dl.append(dt, dd);
   }
-  if (state.sources?.apple !== 'ready' || state.sources?.strong !== 'ready') {
+  {
     const guidance = document.createElement('div');
     guidance.className = 'history-guidance';
     const guidanceHeading = document.createElement('h3'); guidanceHeading.textContent = 'Add your history';
@@ -308,37 +347,26 @@ function renderHistory() {
     launch.textContent = 'Apple Health (export.xml) and Strong (CSV) are chosen when launching Pacefold: open Choose Pacefold Exports.command in Finder, or restart with --apple and --strong. Files can stay where they are.';
     const instructions = document.createElement('p');
     instructions.textContent = 'On iPhone, open Health, tap your picture and choose Export All Health Data. Unzip the export to get export.xml. In Strong, open Settings and choose Export Strong Data for a CSV.';
-    const phoneNote = document.createElement('p');
-    phoneNote.textContent = 'Open Phone import to set up step sync with Apple Shortcuts or preview a file from your iPhone. You can keep using the journal without exports.';
-    guidance.append(guidanceHeading, launch, instructions, phoneNote);
-    historyPanel.append(title, intro, dl, guidance);
-  } else {
-    const phoneNote = document.createElement('p');
-    phoneNote.textContent = 'Open Phone import to sync steps with Apple Shortcuts or add an iPhone export.';
-    historyPanel.append(title, intro, dl, phoneNote);
+    guidance.append(guidanceHeading, launch, instructions);
+    historyPanel.append(title, intro, guidance, dl);
   }
   const actions = document.createElement('div');
   actions.className = 'history-actions';
-  const button = document.createElement('button'); button.type = 'button'; button.textContent = 'Explore trends';
+  const button = document.createElement('button'); button.type = 'button'; button.textContent = 'Explore trends'; button.className = 'history-trends';
   button.addEventListener('click', () => {
     closeHistory();
-    if (location.hash === '#trends') {
-      window.scrollTo(0, 0);
-      document.querySelector('#content').focus();
-    } else location.hash = 'trends';
+    if (location.hash !== '#trends') location.hash = 'trends';
   });
   const phoneButton = document.createElement('button'); phoneButton.type = 'button'; phoneButton.textContent = 'Open Phone import';
   phoneButton.className = 'history-secondary';
   phoneButton.addEventListener('click', () => {
     closeHistory();
-    if (location.hash === '#transfer') {
-      window.scrollTo(0, 0);
-      document.querySelector('#content').focus();
-    } else location.hash = 'transfer';
+    if (location.hash !== '#transfer') location.hash = 'transfer';
   });
   const close = document.createElement('button'); close.type = 'button'; close.textContent = 'Close';
   close.className = 'history-close';
   close.addEventListener('click', () => closeHistory(true));
+  phoneButton.hidden = selectedRoute() === 'transfer';
   actions.append(button, phoneButton, close);
   historyPanel.append(actions);
   historyEmpty.replaceChildren();
@@ -354,28 +382,77 @@ function renderHistory() {
 }
 function openHistory(opener) {
   historyOpener = opener;
-  historyPanel.hidden = false;
+  historyPanel.querySelector('.history-secondary').hidden = selectedRoute() === 'transfer';
+  historyPanel.querySelector('.history-trends').hidden = selectedRoute() === 'trends';
+  if (historyOpener !== menuToggle) historyOpener?.setAttribute('aria-expanded', 'true');
   historyToggle.setAttribute('aria-expanded', 'true');
   closeMenu();
+  if (!historyPanel.open) historyPanel.showModal();
   const title = historyPanel.querySelector('h2');
   title.setAttribute('tabindex', '-1');
-  title.focus();
+  title.focus({preventScroll:true});
 }
 feature.addEventListener('click', event => {
   const opener = event.target.closest('button[data-open-history]');
   if (!opener || !feature.contains(opener)) return;
   openHistory(opener);
 });
+// These feature messages sit above the page. Give each one a way to clear it.
+const feedbackSelectors = [
+  '.pf-today .status', '.pf-nutrition > .status', '.pf-training-status',
+  '.pf-insights .ins-status', '.pf-journey .journey-error',
+  '.pf-trends .trends-error', '.pf-transfer > .status'
+].join(', ');
+const feedbackButtons = new WeakMap();
+const feedbackMessages = new WeakMap();
+function syncFeedback() {
+  for (const button of feature.querySelectorAll('[data-feedback-dismiss]')) {
+    if (!feedbackMessages.get(button)?.isConnected) button.remove();
+  }
+  for (const message of feature.querySelectorAll(feedbackSelectors)) {
+    const visible = !message.closest('details:not([open]), dialog:not([open]), [hidden], [inert]') &&
+      !!message.getClientRects().length;
+    const inline = message.matches('.pf-insights .ins-periods > .ins-status') &&
+      !!message.parentElement.querySelector('[data-open-history]');
+    message.classList.toggle('feedback-inline', inline);
+    let dismiss = feedbackButtons.get(message);
+    if (!dismiss) {
+      if (!message.textContent.trim() || inline || !visible) continue;
+      dismiss = document.createElement('button');
+      dismiss.type = 'button';
+      dismiss.dataset.feedbackDismiss = '';
+      dismiss.textContent = 'Dismiss';
+      dismiss.setAttribute('aria-label', 'Dismiss message');
+      let previousFocus = document.activeElement;
+      dismiss.addEventListener('pointerdown', () => { previousFocus = document.activeElement; });
+      dismiss.addEventListener('focus', event => {
+        if (event.relatedTarget && event.relatedTarget !== dismiss) previousFocus = event.relatedTarget;
+      });
+      dismiss.addEventListener('click', () => {
+        message.textContent = '';
+        if (previousFocus?.isConnected) previousFocus.focus({preventScroll:true});
+      });
+      feedbackButtons.set(message, dismiss);
+      feedbackMessages.set(dismiss, message);
+      message.after(dismiss);
+    } else if (dismiss.previousElementSibling !== message) {
+      message.after(dismiss);
+    }
+    const hide = !message.textContent.trim() || inline || !visible;
+    if (dismiss.hidden !== hide) dismiss.hidden = hide;
+  }
+}
 new MutationObserver(() => {
   if (state) syncHistoryEmpty();
-}).observe(feature, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'data-open-history'] });
+  syncFeedback();
+}).observe(feature, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'open', 'data-open-history'] });
 document.querySelector('.skip').addEventListener('click', event => {
   event.preventDefault();
   closeMenu();
   document.querySelector('#content').focus();
 });
 historyToggle.addEventListener('click', () => {
-  if (historyPanel.hidden) openHistory(window.matchMedia('(max-width: 720px)').matches ? menuToggle : historyToggle);
+  if (!historyPanel.open) openHistory(window.matchMedia('(max-width: 720px)').matches ? menuToggle : historyToggle);
   else closeHistory();
 });
 async function route(moveFocus = false) {

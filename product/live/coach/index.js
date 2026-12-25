@@ -22,6 +22,14 @@ export function mount(host, ctx) {
   };
   const field = (labelText, input) => {const label = node('label'); label.append(node('span', {}, labelText), input); return label;};
   const button = (label, action) => node('button', {'type':'button', 'data-action':action}, label);
+  const statusBox = message => {
+    const box = node('div', {class:'coach-feedback'});
+    const dismiss = button('Dismiss', 'dismiss-status');
+    dismiss.setAttribute('aria-label', 'Dismiss message');
+    dismiss.addEventListener('click', () => {message.textContent = '';});
+    box.append(message, dismiss);
+    return box;
+  };
   const title = node('h1', {}, 'Coach');
   const intro = node('p', {}, 'Ask about recorded history. Answers and conversation stay on this Mac unless you choose to share a question.');
   const dateGroup = node('div', {class:'dates'}), from = node('input', {type:'date', name:'from'}), to = node('input', {type:'date', name:'to'});
@@ -42,13 +50,13 @@ export function mount(host, ctx) {
     share[key] = node('input', {type:'checkbox',name:`share${key}`}); options.append(field(label, share[key]));
   }
   const previewButton = button('Preview what will be shared','preview');
-  const previewArea = node('div', {class:'preview',hidden:''});
+  const previewArea = node('dialog', {class:'preview',hidden:'', 'aria-labelledby':'coach-preview-title'});
   const previewText = node('pre', {hidden:''}), previewSummary = node('div', {class:'preview-summary'}), consent = node('input', {type:'checkbox',name:'consent'}), send = button('Send to OpenAI','send'), cancel = button('Cancel','cancel');
-  send.disabled = true; previewArea.append(node('h3', {}, 'Review what will be shared'), previewSummary, previewText, field('I intend to share this question and these summaries with OpenAI', consent), send, cancel);
+  send.disabled = true; previewArea.append(node('h3', {id:'coach-preview-title'}, 'Review what will be shared'), previewSummary, previewText, field('I intend to share this question and these summaries with OpenAI', consent), send, cancel);
   const status = node('p', {role:'status'});
   const onlineForm = node('div');
   onlineForm.append(onlineInfo, field('Question for OpenAI', onlineQuestion), options, previewButton, previewArea);
-  online.append(onlineTitle, status, onlineForm);
+  online.append(onlineTitle, statusBox(status), onlineForm);
   const examples = node('div', {class:'examples', 'aria-label':'Example questions'});
   examples.append(node('p', {}, 'Choose a starting question, then edit it if you like.'));
   for (const [label, prompt] of [
@@ -61,7 +69,7 @@ export function mount(host, ctx) {
     ['Food', 'How is my protein intake?']
   ]) {
     const example = button(label, 'example');
-    example.addEventListener('click', () => {question.value = prompt; localStatus.textContent = ''; question.focus();});
+    example.addEventListener('click', () => {question.value = prompt; localStatus.textContent = ''; question.focus({preventScroll:true});});
     examples.append(example);
   }
   const hint = node('p', {class:'hint'}, 'Try a follow-up such as “Why?” or “What about last week?”');
@@ -75,16 +83,17 @@ export function mount(host, ctx) {
   }
   adjustments.append(node('summary', {}, 'Adjust dates and source'), quickDates, dateGroup, dateHelp, ...(sources.length > 1 ? [field('Step source', source)] : [source]));
   if (sources.length <= 1) source.hidden = true;
-  host.replaceChildren(title, intro, field('Your question', question), askLocal, reset, localStatus, examples, hint, log, adjustments, online);
+  const localFeedback = statusBox(localStatus);
+  host.replaceChildren(title, intro, field('Your question', question), askLocal, reset, localFeedback, examples, hint, adjustments, online, log);
   let clearCodex = () => {};
   if (typeof ctx.codexAvailable === 'boolean') {
     const available = ctx.codexAvailable && typeof ctx.askCodex === 'function';
     const claudeAvailable = ctx.claudeAvailable === true && typeof ctx.askClaude === 'function';
-    intro.textContent = 'Ask about your history in everyday words, including follow-up questions.';
+    intro.textContent = 'Ask about your history and ask follow-up questions.';
     const legacy = node('details', {class:'legacy'});
     const summary = node('summary', {}, available ? 'Other ways to ask' : (onlineAvailable ? 'Local answers and OpenAI' : 'Local answers'));
     if (available) legacy.classList.add('is-codex-secondary');
-    legacy.append(summary, field('Your question', question), askLocal, reset, localStatus, examples, hint, log, adjustments, online);
+    legacy.append(summary, field('Your question', question), askLocal, reset, localFeedback, examples, hint, adjustments, online, log);
     const codex = node('section', {class:'codex'});
     const input = node('textarea', {name:'codexQuestion', maxlength:'1000', rows:'3', placeholder:'What would you like to understand?'});
     const ask = button('Ask Codex', 'codex'), clear = button('Clear conversation', 'codex-reset'), stop = button('Stop waiting', 'codex-stop');
@@ -94,9 +103,12 @@ export function mount(host, ctx) {
     const inputLabel = field('Your question', input);
     inputLabel.className = 'codex-input-label';
     const composerActions = node('div', {class:'codex-composer-actions'});
-    composerActions.append(ask, askClaude, stop, clear);
+    composerActions.append(ask, askClaude);
+    const extraActions = node('div', {class:'codex-extra-actions'});
+    extraActions.append(stop, clear);
+    composerActions.append(extraActions);
     composer.append(inputLabel, composerActions);
-    const notice = node('p', {class:'codex-notice'}, 'Ask Codex and Ask Claude send your question, relevant calculated summaries and structured follow-up context to the selected online provider through your signed-in CLI. Enter sends to Codex. Raw records and notes stay on your Mac. Leave out personal details.');
+    const notice = node('p', {class:'codex-notice'}, 'Ask Codex and Ask Claude send your question, calculated summaries and structured follow-up context (topics and dates) to the selected online provider through your signed-in command. Raw records and notes stay on this Mac. Leave out personal details. Enter sends to Codex.');
     const claudeAvailability = node('p', {class:'codex-notice'}, claudeAvailable ? '' : 'Claude CLI is unavailable. Install Claude Code and sign in, then restart Pacefold.');
     const feedback = node('p', {class:'codex-status', 'aria-live':'polite'});
     const history = node('div', {class:'conversation codex-conversation', 'aria-live':'polite'});
@@ -107,7 +119,7 @@ export function mount(host, ctx) {
       ['Compare months', 'Compare my sleep and workouts last month with the month before.']
     ]) {
       const example = button(label, 'codex-example');
-      example.addEventListener('click', () => { input.value = prompt; if (feedback.dataset.state === 'error') { feedback.textContent = ''; delete feedback.dataset.state; } input.focus(); });
+      example.addEventListener('click', () => { input.value = prompt; if (feedback.dataset.state === 'error') { feedback.textContent = ''; delete feedback.dataset.state; } input.focus({preventScroll:true}); });
       suggestions.append(example);
     }
     let codexContext = null, pending = null, turn = 0;
@@ -125,7 +137,7 @@ export function mount(host, ctx) {
       if (!(isClaude ? claudeAvailable : available) || pending) return;
       const draft = input.value;
       const value = draft.replace(/[\r\n\t]+/g, ' ').trim();
-      if (!value) { feedback.textContent = 'Enter a question to get started.'; feedback.dataset.state = 'error'; input.focus(); return; }
+      if (!value) { feedback.textContent = 'Enter a question to get started.'; feedback.dataset.state = 'error'; input.focus({preventScroll:true}); return; }
       const request = new AbortController(), current = turn;
       pending = request; ask.disabled = true; askClaude.disabled = true; stop.hidden = false;
       composer.classList.add('is-pending');
@@ -137,7 +149,7 @@ export function mount(host, ctx) {
         if (typeof result?.answer !== 'string' || !result.answer.trim() || !Array.isArray(result.evidence)) throw Error('Invalid response');
         const entry = node('div', {class:'codex-turn'});
         addMessage(entry, 'You', value, 'codex-msg codex-msg-user');
-        const answer = addMessage(entry, provider, result.answer, 'codex-msg codex-msg-assistant');
+        addMessage(entry, provider, result.answer, 'codex-msg codex-msg-assistant');
         if (requestLabel(result.requestId)) entry.append(node('p', {class:'request-id'}, requestLabel(result.requestId)));
         if (result.evidence.length) {
           const details = node('details', {class:'codex-evidence'});
@@ -147,11 +159,11 @@ export function mount(host, ctx) {
           details.append(list); entry.append(details);
         }
         history.append(entry);
+        history.scrollTop = history.scrollHeight;
         clear.hidden = false; suggestions.hidden = true;
         codexContext = result.context ?? null;
         if (input.value === draft) {
           input.value = '';
-          answer.scrollIntoView({block:'nearest'});
         }
         feedback.textContent = 'Latest answer added below.';
         feedback.dataset.state = 'ready';
@@ -176,19 +188,19 @@ export function mount(host, ctx) {
     askClaude.addEventListener('click', () => sendProvider('Claude'));
     input.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); sendProvider('Codex'); } });
     clearCodex = () => { turn++; pending?.abort(); pending = null; codexContext = null; history.replaceChildren(); input.value = ''; ask.disabled = !available; askClaude.disabled = !claudeAvailable; clear.hidden = true; stop.hidden = true; suggestions.hidden = false; composer.classList.remove('is-pending'); feedback.textContent = available ? '' : unavailableText; if (available) delete feedback.dataset.state; else feedback.dataset.state = 'unavailable'; };
-    stop.addEventListener('click', () => { turn++; pending?.abort(); pending = null; ask.disabled = !available; askClaude.disabled = !claudeAvailable; stop.hidden = true; composer.classList.remove('is-pending'); feedback.textContent = 'Stopped waiting. Your question is still here.'; feedback.dataset.state = 'idle'; input.focus(); });
-    clear.addEventListener('click', () => { clearCodex(); input.focus(); });
-    codex.append(suggestions, history, composer, feedback, notice, claudeAvailability);
+    stop.addEventListener('click', () => { turn++; pending?.abort(); pending = null; ask.disabled = !available; askClaude.disabled = !claudeAvailable; stop.hidden = true; composer.classList.remove('is-pending'); feedback.textContent = 'Stopped waiting. Your question is still here.'; feedback.dataset.state = 'idle'; input.focus({preventScroll:true}); });
+    clear.addEventListener('click', () => { clearCodex(); input.focus({preventScroll:true}); });
+    codex.append(composer, statusBox(feedback), notice, claudeAvailability, suggestions);
     const modes = node('div', {class:'coach-modes', 'aria-label':'Other ways to ask'});
     const openLocal = button('Ask locally', 'open-local');
     openLocal.setAttribute('aria-expanded', 'false');
-    openLocal.addEventListener('click', () => { legacy.open = true; question.focus(); question.scrollIntoView({block:'nearest'}); });
+    openLocal.addEventListener('click', () => { legacy.open = true; });
     modes.append(openLocal);
     const modeButtons = [openLocal];
     if (onlineAvailable) {
       const openOnline = button('Ask OpenAI with a key', 'open-openai');
       openOnline.setAttribute('aria-expanded', 'false');
-      openOnline.addEventListener('click', () => { legacy.open = true; onlineQuestion.focus(); onlineQuestion.scrollIntoView({block:'nearest'}); });
+      openOnline.addEventListener('click', () => { legacy.open = true; });
       modes.append(openOnline);
       modeButtons.push(openOnline);
     } else {
@@ -197,10 +209,11 @@ export function mount(host, ctx) {
     legacy.addEventListener('toggle', () => {
       for (const btn of modeButtons) btn.setAttribute('aria-expanded', String(legacy.open));
     });
-    if (available) host.replaceChildren(title, intro, codex, modes, legacy);
-    else { intro.textContent = 'Ask about your history on this Mac. You can also use Codex when it is available.'; host.replaceChildren(title, intro, legacy, codex); }
+    if (available) host.replaceChildren(title, intro, codex, modes, legacy, history);
+    else { intro.textContent = 'Ask about your history on this Mac. You can also use Codex when it is available.'; host.replaceChildren(title, intro, legacy, codex, history); }
   }
-  const invalidate = () => {preview = null; consent.checked = false; send.disabled = true; previewText.textContent = ''; previewSummary.replaceChildren(); previewArea.hidden = true;};
+  const invalidate = () => {preview = null; consent.checked = false; send.disabled = true; previewText.textContent = ''; previewSummary.replaceChildren(); if (previewArea.open) previewArea.close(); previewArea.hidden = true;};
+  previewArea.addEventListener('cancel', event => {event.preventDefault(); invalidate(); previewButton.focus({preventScroll:true});});
   const setDefaults = () => {const today = parseDay(ctx.today()); to.value = today === null ? '' : day(today); from.value = today === null ? '' : day(today - 6 * DAY);};
   setDefaults();
   const append = (who, text, range) => {
@@ -241,11 +254,11 @@ export function mount(host, ctx) {
         onlineQuestion.value = answer.share.question;
         for (const key of Object.keys(share)) share[key].checked = answer.share.keys.includes(key);
         invalidate();
-        onlineQuestion.focus();
+        onlineQuestion.focus({preventScroll:true});
       });
       log.append(fixed);
     }
-    log.lastElementChild?.scrollIntoView({block:'nearest'});
+    log.scrollTop = log.scrollHeight;
     question.focus({preventScroll:true});
   };
   const makePreview = () => {
@@ -288,6 +301,7 @@ export function mount(host, ctx) {
     if (summary.stepDays !== undefined) previewSummary.append(node('p', {}, `Steps: median ${summary.medianSteps} across ${summary.stepDays} recorded days`));
     if (summary.workoutDays !== undefined) previewSummary.append(node('p', {}, `Workouts: ${summary.sessions} sessions across ${summary.workoutDays} recorded days`));
     previewArea.hidden = false;
+    previewArea.showModal();
   };
   for (const input of [from, to, source, onlineQuestion, ...Object.values(share)]) input.addEventListener('input', invalidate);
   for (const input of [from, to]) input.addEventListener('input', () => conversation.setDates());
@@ -296,7 +310,7 @@ export function mount(host, ctx) {
   askLocal.addEventListener('click', sayLocal);
   question.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); sayLocal(); } });
   previewButton.addEventListener('click', makePreview);
-  cancel.addEventListener('click', invalidate);
+  cancel.addEventListener('click', () => {invalidate(); previewButton.focus({preventScroll:true});});
   send.addEventListener('click', async () => {
     if (!preview || !consent.checked || activeRequest) return;
     const payload = preview, turn = generation;
@@ -311,9 +325,9 @@ export function mount(host, ctx) {
         append('OpenAI', typeof result?.answer === 'string' ? result.answer : 'No answer was available.');
         const answer = log.lastElementChild;
         if (requestLabel(result?.requestId)) log.append(node('p', {class:'request-id'}, requestLabel(result.requestId)));
+        log.scrollTop = log.scrollHeight;
         answer.tabIndex = -1;
-        answer.focus();
-        answer.scrollIntoView({block: 'nearest'});
+        answer.focus({preventScroll:true});
         status.textContent = '';
       }
     } catch (error) {
@@ -343,5 +357,5 @@ export function mount(host, ctx) {
     status.textContent = unavailableStatus;
     onlineForm.hidden = true;
   }
-  return () => {generation++; clearCodex(); conversation.reset(); host.replaceChildren();};
+  return () => {generation++; invalidate(); clearCodex(); conversation.reset(); host.replaceChildren();};
 }

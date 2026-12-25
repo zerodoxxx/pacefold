@@ -45,14 +45,32 @@ export function mount(host, ctx) {
   let followUpEditing = false;
   let disposed = false;
   let notice = '';
+  let noticeQuiet = false;
+  const openDetails = new Set();
+  let goalDraft = null;
+  let checkDraft = null;
+  let editDraft = null;
 
-  function say(message) {
+  function disclosure(label, key) {
+    const details = el('details', undefined, 'disclosure');
+    details.dataset.disclosure = key;
+    details.open = openDetails.has(key);
+    details.append(el('summary', label));
+    return details;
+  }
+
+  function say(message, quiet = false) {
     notice = message;
+    noticeQuiet = quiet;
     const status = host.querySelector('[role="status"]');
-    if (status) status.textContent = message;
+    if (status) {
+      status.classList.toggle('status-quiet', quiet);
+      status.textContent = message;
+    }
   }
   async function save(change, success, focus, afterSave) {
     if (busy) return;
+    const focusKey = host.contains(document.activeElement) ? document.activeElement.dataset.stableFocus : '';
     busy = true;
     host.setAttribute('aria-busy', 'true');
     host.querySelectorAll('.quick-buttons button').forEach(button => { button.disabled = true; });
@@ -64,10 +82,13 @@ export function mount(host, ctx) {
       await ctx.save('quit', data);
       if (disposed) return;
       notice = success;
+      noticeQuiet = false;
       if (afterSave) afterSave();
       render();
-      if (typeof focus === 'function') focus();
-      else if (focus) host.querySelector(focus)?.focus();
+      const original = focusKey && [...host.querySelectorAll('[data-stable-focus]')].find(node => node.dataset.stableFocus === focusKey);
+      if (original) original.focus({preventScroll:true});
+      else if (typeof focus === 'function') focus();
+      else if (focus) host.querySelector(focus)?.focus({preventScroll:true});
     } catch {
       if (!disposed) say('Could not save. Your previous entries are unchanged. Please try again.');
     } finally {
@@ -84,14 +105,24 @@ export function mount(host, ctx) {
       const row = [...host.querySelectorAll('[data-event-id]')].find(item => item.dataset.eventId === event.id);
       const earlier = row?.closest('details');
       if (earlier) earlier.open = true;
-      row?.focus();
+      row?.focus({preventScroll:true});
     });
   }
   function undoEvent(id) {
     save(data => { data.events = (Array.isArray(data.events) ? data.events : []).filter(event => event?.id !== id); }, 'Entry undone. A matching phone entry may still appear.', '[data-history]');
   }
+  function closeEditor() {
+    const id = editing, fromFollowUp = followUpEditing;
+    editing = null; editDraft = null; followUpEditing = false; notice = ''; noticeQuiet = false; render();
+    const row = [...host.querySelectorAll('.history-item')].find(item => item.dataset.eventId === id);
+    const target = fromFollowUp
+      ? [...host.querySelectorAll('[data-follow-up] button')].find(item => item.textContent === 'Add follow-up')
+      : row?.querySelector('button[aria-label^="Edit "]');
+    (target || host.querySelector('[data-history]'))?.focus({preventScroll:true});
+  }
   function editForm(event, suggested = '') {
     const form = el('form', undefined, 'edit-form');
+    form.dataset.eventId = event.id;
     const date = input('datetime-local', localInput(new Date(event.at)));
     date.required = true;
     const count = input('number', String(event.count));
@@ -119,6 +150,10 @@ export function mount(host, ctx) {
     }
     const intervention = optionalSelect(interventions, event.intervention, suggested);
     const outcome = optionalSelect(outcomes, event.outcome, '');
+    if (editDraft?.id === event.id) {
+      date.value = editDraft.date; count.value = editDraft.count; trigger.value = editDraft.trigger;
+      intensity.value = editDraft.intensity; intervention.value = editDraft.intervention; outcome.value = editDraft.outcome;
+    }
     intervention.name = 'intervention'; outcome.name = 'outcome';
     const triggerField = field('Trigger', trigger);
     const unsure = button('Unsure', () => { trigger.value = 'Unsure'; trigger.focus(); }, 'text-button');
@@ -126,7 +161,7 @@ export function mount(host, ctx) {
     form.append(field('Date and time', date), field('Count', count), triggerField, field('Intensity', intensity), field('What did you try?', intervention), field('Did this help you resist?', outcome));
     const actions = el('div', undefined, 'actions');
     const submit = el('button', 'Save changes', 'primary'); submit.type = 'submit';
-    actions.append(submit, button('Cancel', () => { editing = null; followUpEditing = false; render(); host.querySelector('[data-history]')?.focus(); }, 'quiet'));
+    actions.append(submit, button('Cancel', closeEditor, 'quiet'));
     form.append(actions);
     form.addEventListener('submit', async e => {
       e.preventDefault();
@@ -141,12 +176,13 @@ export function mount(host, ctx) {
           intensity: intensity.value ? Number(intensity.value) : '',
           intervention: intervention.value === '__unchanged' ? undefined : intervention.value,
           outcome: outcome.value === '__unchanged' ? undefined : outcome.value});
-      }, 'Entry updated.', '[data-history]', () => { editing = null; if (followUpEditing) followUp = null; followUpEditing = false; });
+      }, 'Entry updated.', '[data-history]', () => { editing = null; editDraft = null; if (followUpEditing) followUp = null; followUpEditing = false; });
     });
     return form;
   }
   function patterns(events) {
-    const container = section('What you have recorded', 'Each entry counts once, regardless of quantity. These observations cannot show what caused an outcome.');
+    const container = el('section', undefined, 'section');
+    container.append(el('p', 'Each entry counts once, regardless of quantity. These observations cannot show what caused an outcome.', 'muted'));
     if (!events.length) return container;
     const data = analyze(events, ctx.today());
     const coverage = `${events.length} ${events.length === 1 ? 'entry' : 'entries'} across ${data.days} ${data.days === 1 ? 'date' : 'dates'} · ${displayDay(data.first)} to ${displayDay(data.last)}`;
@@ -179,7 +215,7 @@ export function mount(host, ctx) {
       highlights.append(el('p', `${name}${leaders.length > 1 ? ' (tie)' : ''} · ${leaders.slice(0, 2).map(item => item.label).join(', ')}${leaders.length > 2 ? ` and ${leaders.length - 2} more` : ''} · ${leaders[0].count}${leaders.length > 1 ? ' each' : ''} of ${events.length} ${events.length === 1 ? 'entry' : 'entries'}${name === 'Trigger' && !leaders.slice(0, 2).some(item => item.label === 'Not specified') ? ` · ${data.triggers.find(item => item.label === 'Not specified')?.count || 0} without a trigger` : ''}`, 'muted'));
     }
     container.append(highlights);
-    const details = el('details', undefined, 'pattern-details'); details.append(el('summary', 'Explore recorded times and triggers'));
+    const details = disclosure('Explore recorded times and triggers', 'pattern-details'); details.classList.add('pattern-details');
     const columns = el('div', undefined, 'pattern-grid');
     for (const [name, values] of [['Hour', data.hours], ['Weekday', data.weekdays], ['Time of day', data.bands], ['Trigger', data.triggers]]) {
       const block = el('div'); block.append(el('h3', name));
@@ -203,30 +239,47 @@ export function mount(host, ctx) {
     if (!target) { followUp = null; return; }
     area.append(el('p', `Would you like to add what you tried and whether it helped for your craving on ${new Date(target.at).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'})}?`, 'muted'));
     const actions = el('div', undefined, 'actions');
-    actions.append(button('Add follow-up', () => { editing = target.id; followUpEditing = true; render(); host.querySelector('.edit-form select[name="intervention"]')?.focus(); }, 'secondary'), button('Skip', () => { followUp = null; followUpEditing = false; showFollowUp(); }, 'quiet'));
+    actions.append(button('Add follow-up', () => { editing = target.id; followUpEditing = true; render(); host.querySelector('.edit-form select[name="intervention"]')?.focus({preventScroll:true}); }, 'secondary'), button('Skip', () => { followUp = null; followUpEditing = false; showFollowUp(); }, 'quiet'));
     area.append(actions);
   }
   function updateTimer() {
     if (timer) seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
     const display = host.querySelector('[data-timer]');
     if (display) display.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-    if (timer && seconds === 0) { clearInterval(timer); timer = null; followUp = timerTarget ? {...timerTarget, choice} : null; timerTarget = null; showFollowUp(); say('Timer finished.'); const control = host.querySelector('[data-timer-button]'); if (control) control.textContent = 'Start timer'; }
+    if (timer && seconds === 0) { clearInterval(timer); timer = null; followUp = timerTarget ? {...timerTarget, choice} : null; timerTarget = null; showFollowUp(); say(followUp ? 'Timer finished. Follow-up is available below.' : 'Timer finished.', true); const control = host.querySelector('[data-timer-button]'); if (control) control.textContent = 'Start timer'; }
   }
   function render() {
     if (disposed) return;
+    const existingForm = host.querySelector('.edit-form');
+    if (existingForm?.dataset.eventId === editing) {
+      const [date, count, trigger] = existingForm.querySelectorAll('input');
+      const [intensity, intervention, outcome] = existingForm.querySelectorAll('select');
+      editDraft = {id: editing, date: date.value, count: count.value, trigger: trigger.value,
+        intensity: intensity.value, intervention: intervention.value, outcome: outcome.value};
+    }
+    for (const details of host.querySelectorAll('details[data-disclosure]')) {
+      if (details.open) openDetails.add(details.dataset.disclosure);
+      else openDetails.delete(details.dataset.disclosure);
+    }
     const {events, checkIns, confirmed, invalid, future, summary} = readQuit(ctx);
     const current = ctx.get('quit') || {};
     host.replaceChildren();
     const header = el('header', undefined, 'intro');
-    header.append(el('h1', 'Quit'), el('p', 'Log a moment and add context whenever you like.', 'lead'));
+    header.append(el('h1', 'Quit'));
     host.append(header);
-    const status = el('p', notice, 'status'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite'); host.append(status);
+    const status = el('p', notice, noticeQuiet ? 'status status-quiet' : 'status'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
+    const dismiss = button('Dismiss', () => say(''), 'status-dismiss');
+    host.append(status, dismiss);
     const dailyWorkspace = el('div', undefined, 'daily-workspace');
     host.append(dailyWorkspace);
-    const quick = section('Log a moment', 'Each tap saves a separate entry. You can add details or undo it afterwards.');
+    const quick = section('Log a moment', 'Each tap saves an entry you can edit or undo.');
     quick.classList.add('quick');
     const quickButtons = el('div', undefined, 'quick-buttons');
-    for (const kind of ['craving', 'resisted', 'smoked']) quickButtons.append(button(titles[kind], () => log(kind), kind === 'craving' ? 'primary' : 'secondary'));
+    for (const kind of ['craving', 'resisted', 'smoked']) {
+      const control = button(titles[kind], () => log(kind), kind === 'craving' ? 'primary' : 'secondary');
+      control.dataset.stableFocus = kind;
+      quickButtons.append(control);
+    }
     quick.append(quickButtons);
     const daily = el('p', undefined, 'muted daily');
     daily.textContent = `Today · Cravings ${summary?.todayCravings ?? '—'} · Resisted ${summary?.todayResisted ?? '—'} · Smoked ${summary?.todaySmoked ?? '—'}`;
@@ -248,13 +301,13 @@ export function mount(host, ctx) {
       ? `Last 7 days · ${weekDays.size} of 7 days recorded${counts.length ? ` · ${counts.join(' · ')}` : ''}. Unrecorded days are unknown.`
       : 'No moments or check-ins recorded in the last 7 days. Unrecorded days are unknown.';
     quick.append(weekly); dailyWorkspace.append(quick);
-    const support = section('Take a pause', 'Choose a small action that feels useful right now.');
+    const support = section('Take a pause');
     support.classList.add('support');
     const timerRow = el('div', undefined, 'timer-row');
     const display = el('strong', '', 'timer'); display.dataset.timer = ''; display.setAttribute('aria-label', 'Time remaining');
     timerRow.append(display, button(timer ? 'Stop timer' : 'Start timer', () => {
-      if (timer) { clearInterval(timer); timer = null; timerTarget = null; seconds = 120; say('Timer stopped.'); }
-      else { followUp = null; showFollowUp(); const target = readQuit(ctx).events.find(event => event.local && event.kind === 'craving' && event.day === ctx.today()); timerTarget = target ? {id: target.id, at: target.at, localIndex: target.localIndex} : null; seconds = 120; deadline = Date.now() + 120000; timer = setInterval(updateTimer, 250); say('Timer started.'); }
+      if (timer) { clearInterval(timer); timer = null; timerTarget = null; seconds = 120; say('Timer stopped.', true); }
+      else { followUp = null; showFollowUp(); const target = readQuit(ctx).events.find(event => event.local && event.kind === 'craving' && event.day === ctx.today()); timerTarget = target ? {id: target.id, at: target.at, localIndex: target.localIndex} : null; seconds = 120; deadline = Date.now() + 120000; timer = setInterval(updateTimer, 250); say('Timer started.', true); }
       const control = host.querySelector('[data-timer-button]'); if (control) control.textContent = timer ? 'Stop timer' : 'Start timer'; updateTimer();
     }, 'secondary'));
     timerRow.lastElementChild.dataset.timerButton = '';
@@ -264,41 +317,56 @@ export function mount(host, ctx) {
       const b = button(value, () => { choice = code; choices.querySelectorAll('button').forEach(control => control.setAttribute('aria-pressed', String(control === b))); }, 'choice'); b.setAttribute('aria-pressed', String(choice === code)); choices.append(b);
     }
     const followArea = el('div', undefined, 'follow-up'); followArea.dataset.followUp = '';
-    support.append(choices, followArea); dailyWorkspace.append(support); showFollowUp();
-    host.append(patterns(events));
-    const goal = section('Your goal', 'A date is optional and can be changed at any time.');
+    support.append(choices); dailyWorkspace.append(support);
+    if (events.length) {
+      const recordedDetails = disclosure('What you have recorded', 'recorded');
+      recordedDetails.append(patterns(events));
+      host.append(recordedDetails);
+    }
+    const goal = el('section', undefined, 'section');
+    goal.append(el('h2', 'Your goal'));
+    goal.append(el('p', 'A date is optional and can be changed at any time.', 'muted'));
     const goalForm = el('form', undefined, 'inline-form');
-    const goalDate = input('date', validDay(current.quitDate) ? current.quitDate : '');
+    const goalDate = input('date', goalDraft ?? (validDay(current.quitDate) ? current.quitDate : ''));
+    goalDate.addEventListener('input', () => { goalDraft = goalDate.value; });
     const goalButton = el('button', 'Save goal', 'secondary'); goalButton.type = 'submit';
+    goalButton.dataset.stableFocus = 'goal';
     goalForm.append(field('Quit date', goalDate), goalButton);
-    goalForm.addEventListener('submit', e => { e.preventDefault(); if (goalDate.value && !validDay(goalDate.value)) { say('Enter a valid quit date.'); return; } save(data => { if (goalDate.value) data.quitDate = goalDate.value; else delete data.quitDate; }, 'Goal saved.'); });
-    goal.append(goalForm); host.append(goal);
-    const check = section('Smoke-free check-ins', 'Optional. A day without a check-in stays unknown.');
+    goalForm.addEventListener('submit', e => { e.preventDefault(); if (goalDate.value && !validDay(goalDate.value)) { say('Enter a valid quit date.'); return; } save(data => { if (goalDate.value) data.quitDate = goalDate.value; else delete data.quitDate; }, 'Goal saved.', null, () => { goalDraft = null; }); });
+    goal.append(goalForm);
+    host.append(goal);
+    const check = el('section', undefined, 'check-in');
+    check.append(el('h3', 'Smoke-free check-in'));
+    check.append(el('p', 'Optional. A day without a check-in stays unknown.', 'muted'));
     const checkForm = el('form', undefined, 'inline-form');
-    const checkDate = input('date', ctx.today()); checkDate.max = ctx.today(); checkDate.required = true;
+    const checkDate = input('date', checkDraft ?? ctx.today()); checkDate.max = ctx.today(); checkDate.required = true;
+    checkDate.addEventListener('input', () => { checkDraft = checkDate.value; });
     const checkButton = el('button', 'Add check-in', 'secondary'); checkButton.type = 'submit';
+    checkButton.dataset.stableFocus = 'checkin';
     checkForm.append(field('Check-in date', checkDate), checkButton);
-    checkForm.addEventListener('submit', e => { e.preventDefault(); if (!validDay(checkDate.value) || checkDate.value > ctx.today()) { say('Choose a valid date through today.'); return; } save(data => { const days = Array.isArray(data.smokeFreeDates) ? data.smokeFreeDates : []; data.smokeFreeDates = [...new Set([...days, checkDate.value])]; }, 'Check-in saved.'); });
+    checkForm.addEventListener('submit', e => { e.preventDefault(); if (!validDay(checkDate.value) || checkDate.value > ctx.today()) { say('Choose a valid date through today.'); return; } save(data => { const days = Array.isArray(data.smokeFreeDates) ? data.smokeFreeDates : []; data.smokeFreeDates = [...new Set([...days, checkDate.value])]; }, 'Check-in saved.', null, () => { checkDraft = null; }); });
     check.append(checkForm);
+    let savedCheckIns = null;
     if (checkIns.length) {
+      savedCheckIns = section('Saved check-ins');
       const list = el('ul', undefined, 'check-list');
       for (const day of [...checkIns].reverse()) {
         const row = el('li'); row.append(el('span', `${displayDay(day)} · ${confirmed.includes(day) ? 'Smoke-free check-in' : 'Check-in and smoking recorded'}`));
         const undo = button('Undo check-in', () => save(data => { data.smokeFreeDates = (Array.isArray(data.smokeFreeDates) ? data.smokeFreeDates : []).filter(item => item !== day); }, 'Check-in undone.'), 'text-button'); undo.setAttribute('aria-label', `Undo check-in for ${day}`); row.append(undo); list.append(row);
       }
-      check.append(list);
+      savedCheckIns.append(list);
     }
-    host.append(check);
-    const history = section('History', 'Every entry is part of your record. Missing days do not imply an outcome.');
+    quick.append(check);
+    const history = section('Recent moments');
     history.dataset.history = ''; history.tabIndex = -1;
     if (future) history.append(el('p', `${future} future ${future === 1 ? 'entry is' : 'entries are'} excluded until ${future === 1 ? 'its date' : 'their dates'}.`, 'warning'));
     if (invalid) history.append(el('p', `${invalid} ${invalid === 1 ? 'entry could' : 'entries could'} not be shown because the data is invalid.`, 'warning'));
-    if (!events.length) history.append(el('p', 'No recorded moments yet. Use a button above whenever you want to log one.', 'empty'));
+    if (!events.length) history.append(el('p', 'No recorded moments yet.', 'empty'));
     else {
       const list = el('ol', undefined, 'history-list');
-      const earlier = el('details');
+      const earlier = disclosure(`Earlier entries (${events.length - 3})`, 'earlier');
       const olderList = el('ol', undefined, 'history-list');
-      earlier.append(el('summary', `Earlier entries (${events.length - 3})`), olderList);
+      earlier.append(olderList);
       for (const event of events) {
         const row = el('li', undefined, 'history-item'); row.dataset.eventId = event.id; row.tabIndex = -1;
         const top = el('div', undefined, 'history-top');
@@ -314,10 +382,17 @@ export function mount(host, ctx) {
         if (event.intensity != null) metadata.push(`Intensity ${event.intensity}/10`);
         row.append(top, el('p', metadata.join(' · '), 'muted'));
         if (event.local) {
-          if (editing === event.id) row.append(editForm(event, followUpEditing && followUp?.id === event.id ? (followUp.choice || 'timer') : ''));
+          if (editing === event.id) {
+            const dialog = el('dialog', undefined, 'quit-editor');
+            dialog.setAttribute('aria-label', `Edit ${titles[event.kind]}`);
+            dialog.addEventListener('cancel', e => { e.preventDefault(); closeEditor(); });
+            dialog.append(editForm(event, followUpEditing && followUp?.id === event.id ? (followUp.choice || 'timer') : ''));
+            dialog.append(status, dismiss);
+            row.append(dialog);
+          }
           else {
             const actions = el('div', undefined, 'actions');
-            const edit = button('Edit', () => { editing = event.id; followUpEditing = false; render(); host.querySelector('.edit-form input')?.focus(); }, 'text-button'); edit.setAttribute('aria-label', `Edit ${titles[event.kind]} from ${metadata[0]}`);
+            const edit = button('Edit', () => { editing = event.id; followUpEditing = false; render(); host.querySelector('.edit-form input')?.focus({preventScroll:true}); }, 'text-button'); edit.setAttribute('aria-label', `Edit ${titles[event.kind]} from ${metadata[0]}`);
             const undo = button('Undo', () => undoEvent(event.id), 'text-button'); undo.setAttribute('aria-label', `Undo ${titles[event.kind]} from ${metadata[0]}`);
             actions.append(edit, undo); row.append(actions);
           }
@@ -331,7 +406,12 @@ export function mount(host, ctx) {
       history.append(list);
       if (olderList.childElementCount) history.append(earlier);
     }
-    dailyWorkspace.append(history); updateTimer();
+    dailyWorkspace.append(history);
+    if (savedCheckIns) host.append(savedCheckIns);
+    host.append(followArea);
+    showFollowUp();
+    host.querySelector('.quit-editor')?.showModal();
+    updateTimer();
   }
   render();
   return () => { disposed = true; if (timer) clearInterval(timer); host.replaceChildren(); };

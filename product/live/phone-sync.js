@@ -135,7 +135,7 @@ export function createSync({control, load, save, update}, shortcut = false) {
         const seconds = Number(result.expiresIn);
         qrTimer = setTimeout(() => {
           state.qr = null;
-          state.message = 'Pairing code expired. Select Pair iPhone for a new code.';
+          state.message = 'Pairing code expired. Select Pair your iPhone for a new code.';
           notify();
         }, Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0);
       }
@@ -157,6 +157,7 @@ const labels = {
 
 export function mountSync(host, app) {
   const section = document.createElement('section');
+  section.className = 'phone-pairing';
   const title = document.createElement('h2'); title.textContent = 'Local phone sync with the Pacefold iPhone app';
   const instructions = document.createElement('p');
   instructions.textContent = 'Install the Pacefold iPhone app first. In the app, open Local sync and select Scan Mac pairing code. The iPhone Camera and web search cannot pair devices.';
@@ -165,7 +166,7 @@ export function mountSync(host, app) {
   const actions = document.createElement('div');
   const qr = document.createElement('div');
   const review = document.createElement('div');
-  const pair = document.createElement('button'); pair.type = 'button'; pair.textContent = 'Pair iPhone';
+  const pair = document.createElement('button'); pair.type = 'button'; pair.textContent = 'Pair your iPhone'; pair.className = 'secondary';
   const revoke = document.createElement('button'); revoke.type = 'button'; revoke.textContent = 'Remove pairing';
   const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = 'Check now';
   const discard = document.createElement('button'); discard.type = 'button'; discard.textContent = 'Discard pending transfer';
@@ -173,8 +174,10 @@ export function mountSync(host, app) {
   retry.onclick = () => app.poll(); discard.onclick = () => app.action('discard');
   actions.append(pair, revoke, retry, discard);
   section.append(title, instructions, message, status, actions, qr, review);
+  const placeholder = host.querySelector('[data-phone-pairing]');
   const shortcuts = host.querySelector('[data-shortcuts]');
-  if (shortcuts) host.insertBefore(section, shortcuts.nextSibling);
+  if (placeholder) placeholder.replaceWith(section);
+  else if (shortcuts) host.insertBefore(section, shortcuts.nextSibling);
   else host.prepend(section);
   let previousChanges = '';
   return state => {

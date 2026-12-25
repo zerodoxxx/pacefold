@@ -21,11 +21,14 @@ try {
     window.fixture = {setCheckIns:days=>{state.quit.smokeFreeDates=days;}, insert:event=>{state.quit.events.push(event);}, remove:id=>{state.quit.events=state.quit.events.filter(event=>event.id!==id);}, read:()=>structuredClone(state), summary:()=>summarize(ctx), remount:()=>{cleanup?.(); cleanup=mount(host,ctx);}};
     window.ready = true;
   </script></body></html>`);
-  chrome = spawn(process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
+  const chromeArgs = [
     ...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []),
     '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--allow-file-access-from-files',
     '--remote-debugging-port=0', `--user-data-dir=${join(root, 'profile')}`, 'about:blank'
-  ], {stdio:['ignore','ignore','pipe']});
+  ];
+  if (!chromeArgs.includes(`--user-data-dir=${join(root, 'profile')}`) ||
+      (process.platform === 'darwin' && !chromeArgs.includes('--use-mock-keychain'))) throw Error('Unsafe Chrome arguments');
+  chrome = spawn(process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', chromeArgs, {stdio:['ignore','ignore','pipe']});
   const endpoint = await new Promise((ok, fail) => {
     let output = '';
     const timeout = setTimeout(() => fail(Error('Chrome did not announce DevTools')), 15000);
@@ -56,6 +59,81 @@ try {
     assert.equal(result.result.value, true, `${name}: ${JSON.stringify(result.result.value)}`);
     console.log(`PASS ${name}`);
   };
+  for (const width of [390, 1400]) {
+    await send('Emulation.setDeviceMetricsOverride', {width, height:600, deviceScaleFactor:1, mobile:width === 390});
+    await check(`Timer and logging leave the workspace in place at ${width}px`, async () => {
+      window.scrollTo(0, 180);
+      const quick = document.querySelector('.quick-buttons button');
+      const timer = document.querySelector('[data-timer-button]');
+      const snap = () => ({quick:document.querySelector('.quick-buttons').getBoundingClientRect().top,
+        support:document.querySelector('.support').getBoundingClientRect().top,
+        check:document.querySelector('.check-in').getBoundingClientRect().top, scroll:window.scrollY});
+      const same = (a,b) => Math.abs(a.quick-b.quick)<1 && Math.abs(a.support-b.support)<1 &&
+        Math.abs(a.check-b.check)<1 && a.scroll===b.scroll;
+      timer.focus({preventScroll:true});
+      const before = snap(); timer.click(); const started = snap();
+      timer.click(); const stopped = snap();
+      quick.focus({preventScroll:true}); quick.click();
+      await Promise.resolve(); await Promise.resolve();
+      const logged = snap();
+      const focusRetained = document.activeElement?.textContent.trim() === 'Craving';
+      const row = [...document.querySelectorAll('.history-item')].find(item => item.textContent.includes('Craving') && item.textContent.includes('On this Mac'));
+      const edit = row?.querySelector('button[aria-label^="Edit"]');
+      edit?.focus({preventScroll:true}); edit?.click();
+      const editing = snap(), dialogOpen = document.querySelector('.quit-editor')?.open;
+      [...document.querySelectorAll('.quit-editor button')].find(item => item.textContent.trim() === 'Cancel')?.click();
+      const closed = snap(), editFocus = document.activeElement?.getAttribute('aria-label')?.startsWith('Edit Craving');
+      const updated = [...document.querySelectorAll('.history-item')].find(item => item.textContent.includes('Craving') && item.textContent.includes('On this Mac'));
+      updated?.querySelector('button[aria-label^="Undo"]')?.click();
+      await Promise.resolve(); await Promise.resolve();
+      const checkButton = [...document.querySelectorAll('button')].find(item => item.textContent.trim() === 'Add check-in');
+      checkButton.focus({preventScroll:true});
+      const beforeCheck = snap(); checkButton.form.requestSubmit();
+      await Promise.resolve(); await Promise.resolve();
+      const afterCheck = snap();
+      const checkFocus = document.activeElement?.textContent.trim() === 'Add check-in';
+      document.querySelector('[aria-label^="Undo check-in for"]')?.click();
+      await Promise.resolve(); await Promise.resolve();
+      return same(before, started) && same(before, stopped) && same(before, logged) &&
+        same(logged, editing) && same(logged, closed) && dialogOpen && editFocus &&
+        same(beforeCheck, afterCheck) && focusRetained && checkFocus || JSON.stringify({before,started,stopped,logged,editing,closed,beforeCheck,afterCheck,focusRetained,checkFocus,dialogOpen,editFocus});
+    });
+  }
+  await send('Emulation.setDeviceMetricsOverride', {width:390, height:844, deviceScaleFactor:1, mobile:true});
+  await check('Smoke-free check-in is visible and optional before interaction', () => {
+    const button = [...document.querySelectorAll('button')].find(item => item.textContent.trim() === 'Add check-in');
+    const form = button?.closest('form');
+    const field = form?.querySelector('input[type=date]');
+    const visible = node => node && node.getClientRects().length > 0 && getComputedStyle(node).visibility === 'visible';
+    const today = new Date();
+    const date = [today.getFullYear(), String(today.getMonth()+1).padStart(2,'0'), String(today.getDate()).padStart(2,'0')].join('-');
+    if (!visible(button) || !visible(field) || field.value !== date || form.closest('details:not([open])')) return false;
+    field.value = '2020-01-04'; field.dispatchEvent(new Event('input', {bubbles:true}));
+    return !(fixture.read().quit.smokeFreeDates || []).length;
+  });
+  await check('An unfinished check-in date survives logging', async () => {
+    document.querySelector('.quick-buttons button').click();
+    await Promise.resolve(); await Promise.resolve();
+    const form = [...document.querySelectorAll('form')].find(item => item.querySelector('button')?.textContent === 'Add check-in');
+    const kept = form?.querySelector('input[type=date]')?.value === '2020-01-04';
+    const row = [...document.querySelectorAll('.history-item')].find(item => item.textContent.includes('Craving') && item.textContent.includes('On this Mac'));
+    [...row.querySelectorAll('button')].find(item => item.textContent.trim() === 'Undo').click();
+    await Promise.resolve(); await Promise.resolve();
+    return kept && !(fixture.read().quit.smokeFreeDates || []).length;
+  });
+  await check('A dated check-in saves once and can be undone', async () => {
+    const form = [...document.querySelectorAll('form')].find(item => item.querySelector('button')?.textContent === 'Add check-in');
+    form.requestSubmit(); await Promise.resolve(); await Promise.resolve();
+    if (fixture.read().quit.smokeFreeDates?.join() !== '2020-01-04') return false;
+    const next = [...document.querySelectorAll('form')].find(item => item.querySelector('button')?.textContent === 'Add check-in');
+    const date = next.querySelector('input[type=date]'); date.value = '2020-01-04';
+    date.dispatchEvent(new Event('input', {bubbles:true})); next.requestSubmit();
+    await Promise.resolve(); await Promise.resolve();
+    if (fixture.read().quit.smokeFreeDates?.length !== 1) return false;
+    document.querySelector('[aria-label="Undo check-in for 2020-01-04"]').click();
+    await Promise.resolve(); await Promise.resolve();
+    return fixture.read().quit.smokeFreeDates.length === 0;
+  });
   await check('Phone entries, deduplication and text safety', () => {
     const rows = [...document.querySelectorAll('.history-item')];
     const phone = rows.find(row => row.textContent.includes('From phone'));
@@ -123,10 +201,15 @@ try {
     const form = document.querySelector('.edit-form');
     form.querySelector('input[type="number"]').value = '4';
     window.failSave = true; form.requestSubmit(); await Promise.resolve(); await Promise.resolve();
-    const unchanged = fixture.read().quit.events.find(item => item.kind === 'craving')?.count === 3 && document.querySelector('[role="status"]').textContent.includes('Could not save');
+    const status = document.querySelector('[role="status"]');
+    const visibleError = status?.closest('dialog')?.open && status.checkVisibility() &&
+      status.getBoundingClientRect().width > 0 && status.getBoundingClientRect().height > 0;
+    const unchanged = fixture.read().quit.events.find(item => item.kind === 'craving')?.count === 3 &&
+      status?.textContent.includes('Could not save') && visibleError;
     const draft = document.querySelector('.edit-form input[type="number"]')?.value === '4';
     window.failSave = false;
     [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Cancel').click();
+    if (document.querySelector('[role="status"]')?.textContent) return false;
     const updatedRow = [...document.querySelectorAll('.history-item')].find(item => item.textContent.includes('Craving') && item.textContent.includes('On this Mac'));
     [...updatedRow.querySelectorAll('button')].find(button => button.textContent.trim() === 'Undo').click();
     await Promise.resolve(); await Promise.resolve(); fixture.remount();

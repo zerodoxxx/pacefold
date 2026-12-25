@@ -156,6 +156,7 @@ export function mount(host, ctx) {
     const breakdown = id === 'sessions' && sample.sessions ? ` · ${sample.sessions} logged` : id === 'weekend' ? ` · ${sample.weekend} weekend days and ${sample.weekday} weekdays` : '';
     return `${text}${breakdown}${sample.last ? ` · last ${readableDate(sample.last)}` : ''}`;
   }
+  let moreChangesOpen = false;
   function renderResults(result) {
     const periods = el('div', null, 'journey-range');
     for (const [label, period] of [['A', result.a], ['B', result.b]]) {
@@ -171,7 +172,11 @@ export function mount(host, ctx) {
     if (result.overlap) summary.append(el('p', 'These periods overlap, so ranked differences are unavailable.', 'journey-warning'));
     if (result.ranked.length) {
       const list = el('ol', null, 'journey-ranked');
-      for (const row of result.ranked) {
+      const more = el('details', null, 'journey-more-changes');
+      more.open = moreChangesOpen;
+      more.addEventListener('toggle', () => { moreChangesOpen = more.open; });
+      const otherList = el('ol', null, 'journey-ranked journey-ranked-secondary');
+      for (const [index, row] of result.ranked.entries()) {
         const item = el('li');
         const direction = row.delta > 0 ? 'higher' : 'lower';
         item.append(el('span', options[row.id][0]), el('strong', `${measure(Math.abs(row.delta), row.id)} ${direction} in B`));
@@ -181,9 +186,13 @@ export function mount(host, ctx) {
           item.append(line);
         }
         if (row.id === 'heart') item.append(el('small', `Source: ${result.heartSource}`));
-        list.append(item);
+        (index ? otherList : list).append(item);
       }
       summary.append(list);
+      if (result.ranked.length > 1) {
+        more.append(el('summary', 'More recorded changes'), otherList);
+        summary.append(more);
+      }
     } else if (result.rows.some(row => row.reason === 'Difference is below the display threshold.')) {
       summary.append(el('p', 'Some measures have enough coverage, but their differences are below the display thresholds. Other measures may still have too little evidence. See their limits below.'));
     } else summary.append(el('p', 'There is not enough comparable evidence for a ranked difference at these settings. The recorded values and their limits are below.'));
@@ -301,8 +310,8 @@ export function mount(host, ctx) {
       guide.setAttribute('x1', x(point.date)); guide.setAttribute('x2', x(point.date));
       const focused = document.activeElement;
       prev.disabled = i === 0; next.disabled = i === dots.length - 1;
-      if (focused === prev && prev.disabled) next.focus();
-      if (focused === next && next.disabled) prev.focus();
+      if (focused === prev && prev.disabled) next.focus({preventScroll:true});
+      if (focused === next && next.disabled) prev.focus({preventScroll:true});
     }
     prev.addEventListener('click', () => inspect(activeIndex - 1));
     next.addEventListener('click', () => inspect(activeIndex + 1));

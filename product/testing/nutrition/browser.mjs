@@ -23,13 +23,27 @@ const click = label => button(label).click();
 const tick = async()=>{for(let i=0;i<8;i++) await Promise.resolve()};
 const submit = async label => {click(label); await tick()};
 const day = async value => {const x=input('Date'); x.value=value; x.dispatchEvent(new Event('change',{bubbles:true})); await tick()};
-const food = async(name,quantity='1') => {set('Food name',name); set('Portion unit','cup'); set('Quantity',quantity); set('Calories per portion','100'); set('Protein per portion (g)','10'); await submit('Save food')};
+const openFood = () => {const details=host.querySelector('.food-details'); if(!details.open) details.querySelector('summary').click(); const x=input('Food name'), rect=x.getBoundingClientRect(); assert(x.checkVisibility() && rect.width>0 && rect.height>0,'Food name is visible');};
+const food = async(name,quantity='1') => {openFood(); set('Food name',name); set('Portion unit','cup'); set('Quantity',quantity); set('Calories per portion','100'); set('Protein per portion (g)','10'); await submit('Save food')};
 try {
   let cleanup=mount(host,ctx);
   assert(host.textContent.includes('Not enough reliable information'),'empty estimate');
+  // This shortcut previously scrolled the whole page to a distant field.
+  const weightShortcut=button('Record weight');
+  weightShortcut.scrollIntoView({block:'center'}); weightShortcut.focus({preventScroll:true});
+  const beforeScroll=window.scrollY, beforeTop=weightShortcut.getBoundingClientRect().top;
+  weightShortcut.click();
+  assert(window.scrollY===beforeScroll && weightShortcut.getBoundingClientRect().top===beforeTop,'weight shortcut moved the page');
+  assert(document.querySelector('dialog[open]')?.contains(input('Weight (kg)')),'weight editor opens in place');
+  host.querySelector('.nutrition-dialog-close').click();
+  assert(window.scrollY===beforeScroll && document.activeElement===weightShortcut,'closing weight moved the page or lost focus');
+  click('Add food');
+  assert(document.activeElement===input('Food name'),'Add food focuses the food name');
+  openFood();
   set('Weight (kg)','71'); set('Energy goal (kcal)','2300'); set('Food name','Draft oats');
   cleanup(); cleanup=mount(host,ctx);
   assert(input('Weight (kg)').value==='71' && input('Energy goal (kcal)').value==='2300' && input('Food name').value==='Draft oats','unsaved drafts lost on navigation');
+  assert(input('Food name').checkVisibility() && input('Food name').getBoundingClientRect().width>0,'restored food draft is visible');
   click('Yesterday');
   assert(input('Date').value==='2026-12-20' && input('Weight (kg)').value==='', 'draft leaked to another date');
   click('Today');

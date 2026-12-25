@@ -259,6 +259,49 @@ try {
     () => document.body.innerText.includes("Set up iPhone sync"),
     "setup",
   );
+  await until(() => document.querySelector('.shortcut-guide .shortcut-option-links'), 'shortcut guide');
+  const visibleDownloads = await evaluate(() => ['/sync-pacefold.shortcut', '/sync-health.shortcut', '/sync-activity.shortcut', '/share-strong.shortcut'].every(path => {
+    return [...document.querySelectorAll(`a[href="${path}"]`)].some(link =>
+      link.checkVisibility() && link.getBoundingClientRect().width > 0);
+  }));
+  assert.equal(visibleDownloads, true, "All four Shortcut downloads are visible before setup");
+  const unavailableShortcuts = await evaluate(async () => {
+    const {mount} = await import('/transfer/index.js');
+    const host = document.createElement('div');
+    document.body.append(host);
+    const cleanup = mount(host, {get: () => ({}), history: {apple:{}, strong:{}}, go() {}});
+    const paths = ['/sync-pacefold.shortcut', '/sync-health.shortcut', '/sync-activity.shortcut', '/share-strong.shortcut'];
+    const visible = paths.every(path => host.querySelector(`a[href="${path}"]`)?.checkVisibility());
+    const help = host.querySelector('[data-shortcuts]')?.textContent || '';
+    cleanup(); host.remove();
+    return {visible, help};
+  });
+  assert.equal(unavailableShortcuts.visible, true, "Downloads remain available when receiver is off");
+  assert.match(unavailableShortcuts.help, /receiver is unavailable/i);
+  const pairingUnavailable = await evaluate(() => {
+    const pair = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Pair your iPhone');
+    if (!pair || !pair.getBoundingClientRect().width) throw Error('Pair your iPhone is not visible');
+    pair.focus(); pair.click();
+    return {expanded: pair.getAttribute('aria-expanded'), text: document.querySelector('[data-phone-setup]')?.innerText};
+  });
+  assert.equal(pairingUnavailable.expanded, 'true');
+  assert.match(pairingUnavailable.text, /sync-address/);
+  await evaluate(() => document.querySelector('[data-phone-setup]').close());
+  const pairingActive = await evaluate(async () => {
+    const {mountSync} = await import('/phone-sync.js');
+    const host = document.createElement('div');
+    host.innerHTML = '<h1>Phone import</h1><section data-phone-pairing></section>';
+    document.body.append(host);
+    let action = '';
+    const render = mountSync(host, {action: value => { action = value; }, poll() {}, choose() {}});
+    render({message:'', lastSync:null, paired:false, qr:null, hasPending:false, changes:[]});
+    const pair = [...host.querySelectorAll('button')].find(b => b.textContent.trim() === 'Pair your iPhone');
+    pair.click();
+    const result = {action, placeholders:host.querySelectorAll('[data-phone-pairing]').length};
+    host.remove();
+    return result;
+  });
+  assert.deepEqual(pairingActive, {action:'pair', placeholders:0});
   const selectionChecks = await evaluate(() => {
     const panel = document.querySelector('.shortcut-measurements');
     panel.open = true;
@@ -296,16 +339,24 @@ try {
   await send('Page.reload');
   await until(() => document.querySelector('.shortcut-measurements textarea'), 'measurement reset');
   assert.equal(await evaluate(() => document.querySelector('.shortcut-measurements textarea').value), selectionChecks.initial);
+  const pageBeforeSetup = await evaluate(() => {
+    document.querySelector('.shortcut-setup button').scrollIntoView({block:'center'});
+    return {scroll:window.scrollY, guide:document.querySelector('.shortcut-guide').getBoundingClientRect().top};
+  });
   await click("Set up iPhone sync");
   await until(
     () => document.body.innerText.includes("Step 1 of 4"),
     "first setup step",
   );
+  const pageDuringSetup = await evaluate(() => ({scroll:window.scrollY, guide:document.querySelector('.shortcut-guide').getBoundingClientRect().top}));
+  assert.deepEqual(pageDuringSetup, pageBeforeSetup, "Opening setup leaves the page in place");
   const visibleDetails = () => [...document.querySelectorAll(".shortcut-step:not([hidden]) .shortcut-value")]
     .map((row) => row.innerText);
   assert.match((await evaluate(visibleDetails)).join(" "), /Pacefold-Mac\.local/);
   assert.match((await evaluate(visibleDetails)).join(" "), /person/);
   await click("Close setup");
+  const pageAfterSetup = await evaluate(() => ({scroll:window.scrollY, guide:document.querySelector('.shortcut-guide').getBoundingClientRect().top}));
+  assert.deepEqual(pageAfterSetup, pageBeforeSetup, "Closing setup leaves the page in place");
   await until(
     () =>
       [...document.querySelectorAll("button")].some((e) =>

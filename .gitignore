@@ -55,6 +55,7 @@
 !/docs/adr/0018-health-and-strong.html
 !/docs/adr/0019-background-launch.html
 !/docs/adr/0020-appearance.html
+!/docs/adr/0021-nutrition-suggestions.html
 !/docs/product/0001-local-snapshot.html
 !/docs/product/0002-mac.html
 !/docs/product/0003-personal-decisions.html
@@ -99,6 +100,7 @@
 !/product/coach_journal.py
 !/product/health_summary.py
 !/product/codex_cli.py
+!/product/nutrition_suggest.py
 !/product/claude_cli.py
 !/product/dashboard.css
 !/product/dashboard.html
@@ -123,6 +125,7 @@
 !/product/live/shortcut-setup.js
 !/product/live/nutrition/index.js
 !/product/live/nutrition/model.js
+!/product/live/nutrition/suggestions.js
 !/product/live/nutrition/style.css
 !/product/live/quit/index.js
 !/product/live/quit/model.js
@@ -172,10 +175,14 @@
 !/product/testing/journey/compare.test.mjs
 !/product/testing/nutrition/browser.mjs
 !/product/testing/nutrition/model.test.mjs
+!/product/testing/nutrition/suggestions-browser.mjs
+!/product/testing/nutrition/suggestions.test.mjs
+!/product/testing/nutrition/test_suggest.py
 !/product/testing/quit/browser.mjs
 !/product/testing/quit/model.test.mjs
 !/product/testing/runtime/check.mjs
 !/product/testing/runtime/test_coach_logging.py
+!/product/testing/runtime/test_nutrition_endpoint.py
 !/product/testing/runtime/test_codex_service.py
 !/product/testing/runtime/test_launcher.py
 !/product/testing/runtime/test_service.py

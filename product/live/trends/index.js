@@ -77,11 +77,12 @@ export function mount(host, ctx) {
   const latest = button('latest', 'Latest');
   const reset = button('reset', 'Reset');
   const active = element('p', '', 'trends-active');
-  controls.append(fields, actions, active, advanced);
+  controls.append(fields, actions, active);
   const error = element('p', null, 'trends-error');
   error.setAttribute('role', 'alert');
   const comparison = attr(element('div', null, 'trends-comparison'), 'comparison');
   comparison.setAttribute('aria-live', 'polite');
+  comparison.tabIndex = -1;
   const chartSection = element('section', null, 'trends-section');
   const chartHead = element('div', null, 'trends-section-head');
   const chartTitle = element('h2', 'Daily observations');
@@ -95,15 +96,17 @@ export function mount(host, ctx) {
   tableContainer.tabIndex = 0;
   detail.append(tableContainer);
   chartSection.append(chartHead, chart, detail);
-  const relationSection = element('section', null, 'trends-section');
-  relationSection.append(element('h2', 'Explore alongside your history'), element('p', 'These observations do not establish a cause. Recording habits and other factors can affect comparisons.', 'trends-muted'));
+  const relationSection = element('details', null, 'trends-section trends-history');
+  relationSection.append(element('summary', 'Explore sleep and training'), element('p', 'These observations do not establish a cause. Recording habits and other factors can affect comparisons.', 'trends-muted'));
   const relations = element('div', null, 'trends-relations');
   const sleep = attr(element('article'), 'sleep');
   const training = attr(element('article'), 'training');
   relations.append(sleep, training);
   relationSection.append(relations);
   const note = element('p', 'Each period compares the median of daily values from one source. Each daily value is a median. Identical records are counted once. Sources can overlap, and missing days are unknown.', 'trends-footnote');
-  wrap.append(controls, error, comparison, chartSection, relationSection, note);
+  const methodology = element('details', null, 'trends-methodology');
+  methodology.append(element('summary', 'How this comparison works'), note);
+  wrap.append(controls, error, chartSection, comparison, methodology, advanced, relationSection);
   host.append(wrap);
 
   let manualSource = false, manualEnd = false;
@@ -132,7 +135,7 @@ export function mount(host, ctx) {
     manualEnd = false;
     period.value = '7'; end.value = latestDate();
     setSources();
-    detail.open = false; advanced.open = false;
+    detail.open = false; advanced.open = false; relationSection.open = false; methodology.open = false;
     render();
   }
   function periodBlock(titleText, item, unit, className) {
@@ -236,7 +239,7 @@ export function mount(host, ctx) {
       expand.addEventListener('click', () => {
         period.value = String(next);
         render();
-        presetButtons.find(b => b.dataset.days === String(next))?.focus();
+        comparison.focus({preventScroll:true});
       });
       change.append(expand);
     }

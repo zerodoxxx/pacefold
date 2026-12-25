@@ -32,8 +32,8 @@ function sessionPreview(sessions) {
     next.disabled = offset + 30 >= rows.length;
     page.textContent = rows.length ? `Sets ${offset + 1}–${Math.min(offset + 30, rows.length)} of ${rows.length}` : 'No sets';
   }
-  previous.onclick = () => { offset = Math.max(0, offset - 30); render(); if (previous.disabled) next.focus(); };
-  next.onclick = () => { offset += 30; render(); if (next.disabled) previous.focus(); };
+  previous.onclick = () => { offset = Math.max(0, offset - 30); render(); if (previous.disabled) next.focus({preventScroll:true}); };
+  next.onclick = () => { offset += 30; render(); if (next.disabled) previous.focus({preventScroll:true}); };
   paging.append(previous, page, next);
   paging.hidden = rows.length <= 30;
   wrap.append(description, list, paging);
@@ -41,19 +41,96 @@ function sessionPreview(sessions) {
   return wrap;
 }
 
+export function renderShortcutGuide() {
+  const more = element('section', undefined, 'shortcut-guide');
+  more.append(element('h2', 'Sync with Apple Shortcuts'),
+    element('p', 'Connect your iPhone to this Mac to share Health readings and Strong workouts.'));
+  const healthLink = element('a', 'Health', 'shortcut-download');
+  healthLink.href = '/sync-health.shortcut'; healthLink.download = 'Sync Pacefold Health.shortcut';
+  healthLink.setAttribute('aria-label', 'Download Sync Pacefold Health, experimental');
+  const activityLink = element('a', 'Activity', 'shortcut-download');
+  activityLink.href = '/sync-activity.shortcut'; activityLink.download = 'Sync Pacefold Activity.shortcut';
+  activityLink.setAttribute('aria-label', 'Download Sync Pacefold Activity');
+  const strongLink = element('a', 'Strong', 'shortcut-download');
+  strongLink.href = '/share-strong.shortcut'; strongLink.download = 'Share Strong to Pacefold.shortcut';
+  strongLink.setAttribute('aria-label', 'Download Share Strong to Pacefold');
+  const stepsLink = element('a', 'Steps', 'shortcut-download');
+  stepsLink.href = '/sync-pacefold.shortcut'; stepsLink.download = 'Sync Pacefold.shortcut';
+  stepsLink.setAttribute('aria-label', 'Download Sync Pacefold for steps');
+  const links = element('div', undefined, 'shortcut-option-links'); links.append(healthLink, activityLink, strongLink, stepsLink);
+  const steps = element('ol', undefined, 'shortcut-guide-steps');
+  steps.append(
+    element('li', 'Open Pacefold.app on your Mac, then choose Set up iPhone sync in Phone import to find your Mac Host and User. Keep Pacefold open, your Mac awake and both devices on a local connection.'),
+    element('li', 'Download the shortcuts here and AirDrop them to your iPhone. Open each in Shortcuts, choose Add Shortcut and enter the Host and User shown in setup. Approve the iPhone public key in Pacefold.'),
+    element('li', 'Run Activity or Health and allow Health access. Compare the first readings before saving. To share workouts, export the CSV in Strong and choose Share Strong to Pacefold.')
+  );
+  const picker = element('dialog', undefined, 'shortcut-measurements');
+  picker.setAttribute('aria-label', 'Choose Health measurements');
+  const openPicker = element('button', 'Choose Health measurements'); openPicker.type = 'button';
+  const closePicker = element('button', 'Close'); closePicker.type = 'button';
+  openPicker.onclick = () => picker.showModal();
+  closePicker.onclick = () => picker.close();
+  picker.addEventListener('close', () => { if (!picker.open) openPicker.focus({preventScroll:true}); });
+  const pickerList = element('fieldset', undefined, 'shortcut-measurements-list');
+  pickerList.append(element('legend', 'Measurements to include'));
+  const defaults = new Set(['Steps', 'Resting Heart Rate', 'Heart Rate Variability', 'Active Calories', 'Walking + Running Distance']);
+  const names = [...Object.values(METRICS).filter(metric => metric.picker).map(metric => metric.picker), 'Sleep'];
+  const selection = element('textarea'); selection.readOnly = true; selection.rows = 3;
+  selection.setAttribute('aria-label', 'Selected Health measurements');
+  const copySelection = element('button', 'Copy selection'); copySelection.type = 'button';
+  const choices = names.map(name => {
+    const label = element('label');
+    const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.checked = defaults.has(name);
+    label.append(checkbox, document.createTextNode(name)); pickerList.append(label);
+    return {name, checkbox};
+  });
+  function updateSelection() {
+    selection.value = choices.filter(choice => choice.checkbox.checked).map(choice => choice.name).join(', ');
+    copySelection.disabled = !selection.value;
+    copySelection.textContent = 'Copy selection';
+  }
+  pickerList.addEventListener('change', updateSelection);
+  copySelection.onclick = async () => {
+    try { await navigator.clipboard.writeText(selection.value); copySelection.textContent = 'Copied'; }
+    catch { selection.focus({preventScroll:true}); selection.select(); copySelection.textContent = 'Select text to copy'; }
+  };
+  updateSelection();
+  picker.append(element('h3', 'Choose Health measurements'),
+    element('p', 'The replacement Health shortcut includes the default measurements below. To change them, select your measurements and copy the list. On your iPhone, open Shortcuts, tap … on Sync Pacefold Health, and replace the list in the first Text action. You can use your existing Mac connection.'),
+    element('p', 'If a selected measurement shows No Samples Found, remove its name and the adjacent comma from the first Text action, or copy an updated selection here. Then run the shortcut again. Choices here reset when you reload this page.'),
+    pickerList, selection, copySelection, closePicker);
+  const help = element('dialog', undefined, 'shortcut-help');
+  help.setAttribute('aria-label', 'How to use these shortcuts');
+  const openHelp = element('button', 'How to use these shortcuts'); openHelp.type = 'button';
+  const closeHelp = element('button', 'Close'); closeHelp.type = 'button';
+  openHelp.onclick = () => help.showModal();
+  closeHelp.onclick = () => help.close();
+  help.addEventListener('close', () => { if (!help.open) openHelp.focus({preventScroll:true}); });
+  help.append(element('h3', 'How to use these shortcuts'),
+    element('p', 'Install these shortcuts once on your iPhone. Use the same Mac name, account, port and SSH key as Sync Pacefold. If already connected, select Show setup details for the values.'),
+    element('p', 'Sync Pacefold Health is experimental. Download the replacement and install it on your iPhone once. Allow the requested Health access. Each new measurement needs a first comparison before saving.'),
+    element('p', 'To share Strong details, open Strong Settings, choose Export Strong Data and select Share Strong to Pacefold from the share sheet. This is a separate action.'),
+    element('p', 'The Strong export travels over your encrypted local connection and is processed in memory. Pacefold retains session time, exercises, repetitions and load. Load units are not assumed. Your original export is not deleted.'), closeHelp);
+  const actions = element('div', undefined, 'shortcut-guide-actions'); actions.append(openPicker, openHelp);
+  more.append(element('h3', 'Download shortcuts'), links, steps, element('p', 'Health supports additional measurements and is experimental. Leave unavailable measurements out. Activity and the original steps shortcut remain available.', 'shortcut-note'), actions, picker, help);
+  return more;
+}
+
 export function mountShortcutSetup(host, app) {
   const section = element('section', undefined, 'shortcut-setup');
   section.dataset.shortcuts = '';
   const title = element('h2', 'Sync from iPhone');
-  const intro = element('p', 'Set up once, then use Shortcuts on your iPhone to send available health summaries to this Mac. Keep Pacefold open and your Mac awake.');
+  const intro = element('p', 'Use Shortcuts to send health summaries from your iPhone. Keep Pacefold open and your Mac awake.');
   const status = element('p', '', 'shortcut-status');
   status.setAttribute('role', 'status');
   const omissions = element('p', '', 'shortcut-note');
   omissions.setAttribute('role', 'status');
   const start = element('button', 'Set up iPhone sync', 'primary');
   start.type = 'button';
+  const dialog = element('dialog', undefined, 'shortcut-dialog');
   const wizard = element('div', undefined, 'shortcut-wizard');
   wizard.hidden = true;
+  dialog.append(wizard);
   const progress = element('p', '', 'shortcut-progress');
   const panels = [];
   const controls = element('div', undefined, 'shortcut-controls');
@@ -86,52 +163,7 @@ export function mountShortcutSetup(host, app) {
   const coverageTitle = element('summary', 'Last Health transfer');
   const coverageContent = element('div');
   coverage.append(coverageTitle, coverageContent);
-  const more = element('section', undefined, 'shortcut-options');
-  more.append(element('h3', 'Health and Strong shortcuts'));
-  const healthLink = element('a', 'Download Sync Pacefold Health (experimental)', 'shortcut-download');
-  healthLink.href = '/sync-health.shortcut'; healthLink.download = 'Sync Pacefold Health.shortcut';
-  const activityLink = element('a', 'Download Sync Pacefold Activity', 'shortcut-download');
-  activityLink.href = '/sync-activity.shortcut'; activityLink.download = 'Sync Pacefold Activity.shortcut';
-  const strongLink = element('a', 'Download Share Strong to Pacefold', 'shortcut-download');
-  strongLink.href = '/share-strong.shortcut'; strongLink.download = 'Share Strong to Pacefold.shortcut';
-  const links = element('div', undefined, 'shortcut-option-links'); links.append(healthLink, activityLink, strongLink);
-  const picker = element('details', undefined, 'shortcut-measurements');
-  const pickerList = element('fieldset', undefined, 'shortcut-measurements-list');
-  pickerList.append(element('legend', 'Measurements to include'));
-  const defaults = new Set(['Steps', 'Resting Heart Rate', 'Heart Rate Variability', 'Active Calories', 'Walking + Running Distance']);
-  const names = [...Object.values(METRICS).filter(metric => metric.picker).map(metric => metric.picker), 'Sleep'];
-  const selection = element('textarea'); selection.readOnly = true; selection.rows = 3;
-  selection.setAttribute('aria-label', 'Selected Health measurements');
-  const copySelection = element('button', 'Copy selection'); copySelection.type = 'button';
-  const choices = names.map(name => {
-    const label = element('label');
-    const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.checked = defaults.has(name);
-    label.append(checkbox, document.createTextNode(name)); pickerList.append(label);
-    return {name, checkbox};
-  });
-  function updateSelection() {
-    selection.value = choices.filter(choice => choice.checkbox.checked).map(choice => choice.name).join(', ');
-    copySelection.disabled = !selection.value;
-    copySelection.textContent = 'Copy selection';
-  }
-  pickerList.addEventListener('change', updateSelection);
-  copySelection.onclick = async () => {
-    try { await navigator.clipboard.writeText(selection.value); copySelection.textContent = 'Copied'; }
-    catch { selection.focus(); selection.select(); copySelection.textContent = 'Select text to copy'; }
-  };
-  updateSelection();
-  picker.append(element('summary', 'Choose Health measurements'),
-    element('p', 'The replacement Health shortcut includes the default measurements below. To change them, select your measurements and copy the list. On your iPhone, open Shortcuts, tap … on Sync Pacefold Health, and replace the list in the first Text action. You can use your existing Mac connection.'),
-    element('p', 'If a selected measurement shows No Samples Found, remove its name and the adjacent comma from the first Text action, or copy an updated selection here. Then run the shortcut again. Choices here reset when you reload this page.'),
-    pickerList, selection, copySelection);
-  const help = element('details');
-  help.append(element('summary', 'How to use these shortcuts'),
-    element('p', 'Install these shortcuts once on your iPhone. Use the same Mac name, account, port and SSH key as Sync Pacefold. If already connected, select Show setup details above for the values.'),
-    element('p', 'Sync Pacefold Health is experimental. Download the replacement and install it on your iPhone once. Allow the requested Health access. Each new measurement needs a first comparison before saving.'),
-    element('p', 'To share Strong details, open Strong Settings, choose Export Strong Data and select Share Strong to Pacefold from the share sheet. This is a separate action.'),
-    element('p', 'The Strong export travels over your encrypted local connection and is processed in memory. Pacefold retains session time, exercises, repetitions and load. Load units are not assumed. Your original export is not deleted.'));
-  more.append(links, picker, help);
-  section.append(title, intro, status, omissions, review, start, wizard, connected, more, coverage);
+  section.append(title, intro, start, dialog, connected, status, omissions, coverage, review);
   const original = host.querySelector('[data-shortcuts]');
   if (original) original.replaceWith(section); else host.prepend(section);
 
@@ -181,7 +213,7 @@ export function mountShortcutSetup(host, app) {
   authorize.onclick = () => {
     const value = key.value.trim();
     if (!/^ssh-ed25519\s+[A-Za-z0-9+/]+={0,3}(?:\s+[^\r\n]+)?$/.test(value) || /PRIVATE KEY/.test(value)) {
-      error.textContent = 'Paste one public key beginning with ssh-ed25519. Never paste a private key.'; key.focus(); return;
+      error.textContent = 'Paste one public key beginning with ssh-ed25519. Never paste a private key.'; key.focus({preventScroll:true}); return;
     }
     error.textContent = ''; app.action('authorize', {key: value});
   };
@@ -225,20 +257,29 @@ export function mountShortcutSetup(host, app) {
     back.hidden = step === 0; next.hidden = step === 3 || (step === 2 && !current.paired); next.disabled = false;
     next.textContent = step === 2 ? 'Continue to check' : 'Continue';
   }
-  start.onclick = () => { wizard.hidden = false; start.hidden = true; step = 0; showStep(); focusHeading(); };
-  showDetails.onclick = () => { wizard.hidden = false; step = 1; showStep(); focusHeading(); };
-  function focusHeading() { if (keyboard) { const heading = panels[step].querySelector('h3'); heading.tabIndex = -1; heading.focus(); } }
+  let opener = start;
+  function openWizard(trigger, initialStep) {
+    opener = trigger; wizard.hidden = false; step = initialStep; showStep(); dialog.showModal(); focusHeading();
+  }
+  start.onclick = () => openWizard(start, 0);
+  showDetails.onclick = () => openWizard(showDetails, 1);
+  function focusHeading() { if (keyboard) { const heading = panels[step].querySelector('h3'); heading.tabIndex = -1; heading.focus({preventScroll:true}); } }
   download.addEventListener('click', event => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     step = 1;
     showStep();
     const heading = panels[step].querySelector('h3');
     heading.tabIndex = -1;
-    heading.focus();
+    heading.focus({preventScroll:true});
   });
   back.onclick = () => { step = Math.max(0, step - 1); showStep(); focusHeading(); };
   next.onclick = () => { step = Math.min(3, step + 1); showStep(); focusHeading(); };
-  cancel.onclick = () => { wizard.hidden = true; start.hidden = !!current.paired; key.value = ''; (current.paired ? showDetails : start).focus(); };
+  dialog.addEventListener('close', () => {
+    if (dialog.open) return;
+    wizard.hidden = true; start.hidden = !!current.paired; key.value = '';
+    if (opener.isConnected && !opener.hidden) opener.focus({preventScroll:true});
+  });
+  cancel.onclick = () => dialog.close();
   showStep();
 
   return state => {
@@ -280,16 +321,18 @@ export function mountShortcutSetup(host, app) {
     if (state.paired && !state.error) key.value = '';
     if (newlyRevoked) {
       const focusedInside = wizard.contains(document.activeElement) || connected.contains(document.activeElement);
+      if (dialog.open) dialog.close();
       wizard.hidden = true; step = 0; key.value = ''; start.hidden = false;
-      if (focusedInside) start.focus();
+      if (focusedInside) start.focus({preventScroll:true});
     }
     if (wizard.hidden) start.hidden = !!state.paired || state.error === 'revoke';
     if (newlyPaired && !wizard.hidden && step === 2) { step = 3; showStep(); focusHeading(); }
     else showStep();
     if (newlySaved) {
       const focusedInside = wizard.contains(document.activeElement);
+      if (dialog.open) dialog.close();
       wizard.hidden = true;
-      if (focusedInside && state.paired) showDetails.focus();
+      if (focusedInside && state.paired) showDetails.focus({preventScroll:true});
     }
     authorize.disabled = !!state.busy || !!state.paired;
     for (const id of ['host', 'user']) {

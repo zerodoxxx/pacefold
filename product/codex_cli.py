@@ -121,11 +121,12 @@ def _run_process(args, directory, environment, prompt_bytes):
     return process.returncode, b''.join(stdout), b''.join(stderr)
 
 
-def run_codex(prompt, schema):
+def run_codex(prompt, schema, *, model=None, effort="low"):
     executable = find_codex()
     if executable is None:
         raise CodexError('missing')
-    if not isinstance(prompt, str) or not isinstance(schema, dict):
+    if (not isinstance(prompt, str) or not isinstance(schema, dict)
+            or model not in (None, 'gpt-6.3-astra') or effort not in ('low', 'medium')):
         raise CodexError('invalid_response')
     try:
         prompt_bytes = prompt.encode('utf-8')
@@ -145,8 +146,10 @@ def run_codex(prompt, schema):
             for feature in ('shell_tool', 'unified_exec', 'apps', 'plugins', 'computer_use',
                             'hooks', 'multi_agent_v2', 'image_generation'):
                 args.extend(['--disable', feature])
+            if model is not None:
+                args.extend(['--model', model])
             args.extend(['-c', 'web_search="disabled"', '-c', 'project_doc_max_bytes=0',
-                         '-c', 'model_reasoning_effort="low"', '--output-schema', str(schema_path),
+                         '-c', f'model_reasoning_effort="{effort}"', '--output-schema', str(schema_path),
                          '--color', 'never', '-'])
             returncode, stdout, stderr = _run_process(args, directory, _environment(), prompt_bytes)
             if returncode:

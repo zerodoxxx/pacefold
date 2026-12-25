@@ -36,6 +36,42 @@ try {
       if (link) { link.click(); assert(destination==='insights', 'older journal link did not open Insights'); }
       cleanup();
     }
+    {
+      let local = {};
+      const testCtx = {...ctx, get:id=>id==='today'?structuredClone(local):{},
+        summary:id=>id==='nutrition'?{templateCount:1}:null,
+        save:async(id,value)=>{local=structuredClone(value)}};
+      const cleanup = mount(host,testCtx);
+      const anchor = () => host.querySelector('.checkin-section').getBoundingClientRect().top;
+      const before = anchor();
+      click('Why this idea?');
+      assert(host.querySelector('.plan-explanation-dialog')?.open, 'idea explanation is not in a dialog');
+      assert(host.querySelector('.plan-explanation-dialog button')?.checkVisibility(), 'related view is not visible');
+      assert(Math.abs(anchor() - before) < 1, 'opening idea explanation moved the check-in');
+      click('Close explanation');
+      click('Other ideas');
+      assert(Math.abs(anchor() - before) < 1, 'opening plan editor moved the check-in');
+      assert(host.querySelector('.plan-editor')?.open, 'plan editor is not open');
+      click('Close editor');
+      assert(Math.abs(anchor() - before) < 1, 'closing plan editor moved the check-in');
+      click('Profile');
+      assert(host.querySelector('.profile-dialog')?.open && Math.abs(anchor() - before) < 1, 'opening profile moved the check-in');
+      click('Cancel changes');
+      host.querySelector('.week-day').click();
+      assert(host.querySelector('.day-detail')?.open && Math.abs(anchor() - before) < 1, 'opening a day moved the check-in');
+      click('Close day details');
+      click('Apply plan'); await flush();
+      assert(Math.abs(anchor() - before) < 1, 'saving a plan moved the check-in: ' + before + ' → ' + anchor());
+      click('Mark done'); await flush();
+      assert(Math.abs(anchor() - before) < 1, 'completing a plan moved the check-in');
+      cleanup();
+      local.days[date].plan = 'A longer action that still needs its controls. '.repeat(20);
+      const cleanupLong = mount(host,testCtx);
+      const card = host.querySelector('.daily-plan');
+      assert(card.scrollHeight <= card.clientHeight + 1, 'long action is trapped in a nested scroll area');
+      assert(host.querySelector('[data-focus=completion]')?.checkVisibility(), 'long action hides completion');
+      cleanupLong();
+    }
     mount(host,ctx);
     assert(host.textContent.includes('starting idea'), 'no action on first screen');
     assert(host.querySelector('.briefing')?.textContent.includes('2026-12-20') && host.querySelector('.briefing')?.textContent.includes('8h 0m') && host.querySelector('.briefing')?.textContent.includes('7h 0m'), 'dated sleep and baseline missing from briefing');
@@ -73,6 +109,7 @@ try {
     assert(weekButtons.length===7 && weekButtons[0].getAttribute('aria-label').includes('no check-in'), 'blank week not described');
     weekButtons.at(-1).click();
     assert(host.querySelector('.day-detail').textContent.includes('Evening walk Yes'), 'selected day did not show recorded answer');
+    click('Close day details');
     click('Profile');
     assert(host.querySelector('.personal-details')?.open, 'editing profile did not reveal personal fields');
     change('availability','5 minutes'); change('focus','Routine');
@@ -93,6 +130,7 @@ try {
     assert(!stored.days[date].plan && host.querySelector('[name=plan]').value==='Walk', 'check-in saved or lost an action draft');
     fail=true; click('Mark done'); await flush();
     assert(host.textContent.includes('Could not save') && !host.textContent.includes('Done for today'), 'failure must retain unsaved status');
+    assert(host.querySelector('.plan-editor [data-status].error')?.checkVisibility(), 'failed save is hidden behind the editor');
     assert(host.querySelector('[name=plan]').value==='Walk', 'failure lost draft');
     assert(!host.querySelector('.daily-plan').getAnimations({subtree:true}).length, 'failed completion animated');
     fail=false; click('Mark done'); await flush();
@@ -112,7 +150,9 @@ try {
     assert(host.querySelector('.briefing').textContent.includes('2026-12-21') && host.querySelector('.briefing').textContent.includes('steps 0') && host.querySelector('.briefing').textContent.includes('separate'), 'dated iPhone zero missing from briefing');
     assert(host.querySelector('.briefing').textContent.includes('protein 0 g') && host.querySelector('.briefing').textContent.includes('walking and running distance 1.5 km'), 'new grouped readings absent');
     assert(host.textContent.includes('Training preference: Swimming'), 'saved preference missing from action');
-    assert(host.textContent.includes('0 g protein for 2026-12-22'), 'recorded zero protein omitted');
+    click('Why this idea?');
+    assert(host.textContent.includes('Nutrition records 0 g protein for 2026-12-22'), 'recorded zero protein omitted');
+    click('Close explanation');
     click('Other ideas'); click('Use fallback');
     assert(host.querySelector('[name=plan]').value==='Spend five minutes on a chosen task', 'fallback did not fill custom editor');
     input=host.querySelector('[name=plan]'); input.value='My own action'; input.dispatchEvent(new Event('input',{bubbles:true}));

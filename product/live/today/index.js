@@ -60,9 +60,14 @@ export function mount(host, ctx) {
   let profileOpen = false;
   let personalOpen = false;
   let customOpen = text(draft.plan) !== text(journal.days[date]?.plan);
+  let explanationOpen = false;
   let statusArea = 'plan';
   let historyOpen = false;
+  let checkinOpen = Boolean(recovered && ['energy', 'mood', 'habits'].some(key => JSON.stringify(draft[key]) !== JSON.stringify(journal.days[date]?.[key])));
+  let readingsOpen = false;
   let selectedDay = date;
+  let daySelected = false;
+  let dayDetailOpen = false;
   let status = '';
   let problem = false;
   let focusAfterSave = '';
@@ -157,13 +162,18 @@ export function mount(host, ctx) {
   }
   function render() {
     const active = document.activeElement;
+    const existingCheckin = host.querySelector('.checkin');
+    if (existingCheckin) checkinOpen = existingCheckin.open;
+    const existingReadings = host.querySelector('.readings-details');
+    if (existingReadings) readingsOpen = existingReadings.open;
     const focusKey = focusAfterSave || (host.contains(active) ? (active.dataset.focus || active.name || '') : '');
     focusAfterSave = '';
     host.replaceChildren();
+    const dialogs = [];
     const top = el('header', null, 'today-header');
     const heading = el('div', null, 'heading-row');
     heading.append(el('h1', text(journal.profile.name).trim() ? `Good day, ${text(journal.profile.name).trim()}` : 'Today'));
-    const openProfile = button('Profile', () => { personalOpen = true; profileOpen = true; render(); host.querySelector('.profile summary')?.focus(); }, 'text-button');
+    const openProfile = button('Profile', () => { personalOpen = true; profileOpen = true; render(); }, 'text-button');
     openProfile.dataset.openProfile = '';
     heading.append(openProfile);
     const friendlyDate = new Date(`${date}T12:00:00`).toLocaleDateString(undefined, {weekday: 'long', day: 'numeric', month: 'long'});
@@ -176,17 +186,22 @@ export function mount(host, ctx) {
     }
     host.append(top);
     if (setupVisible) {
-      const setup = el('section', null, 'setup');
-      setup.append(el('h2', 'Make this fit your day'), el('p', 'Setup is optional. Add a focus, timing and other details whenever you like.'));
+      const setup = el('details', null, 'setup');
+      setup.append(el('summary', 'Make this fit your day'), el('p', 'Setup is optional. Add a focus, timing and other details whenever you like.'));
       const actions = el('div', null, 'actions');
-      actions.append(button('Open profile', () => { setupVisible = false; personalOpen = false; profileOpen = true; render(); host.querySelector('.profile summary')?.focus(); }),
+      actions.append(button('Open profile', () => { setupVisible = false; personalOpen = false; profileOpen = true; render(); }),
         button('Skip setup', () => { setupVisible = false; focusAfterSave = 'Profile'; render(); }));
       setup.append(actions); host.append(setup);
     }
 
     if (profileOpen) {
-    const profile = el('details', null, 'profile'); profile.open = profileOpen;
-    profile.addEventListener('toggle', () => { profileOpen = profile.open; });
+    const profileDialog = el('dialog', null, 'today-dialog profile-dialog');
+    profileDialog.setAttribute('aria-label', 'Your profile');
+    profileDialog.addEventListener('cancel', event => { event.preventDefault(); profileOpen = false; focusAfterSave = 'Profile'; render(); });
+    const profile = el('details', null, 'profile'); profile.open = true;
+    profile.addEventListener('toggle', () => {
+      if (profile.isConnected && !profile.open) { profileOpen = false; focusAfterSave = 'Profile'; render(); }
+    });
     profile.append(el('summary', 'Your profile'));
     profile.append(el('p', 'All fields are optional and saved locally on this Mac. Clear a field or choose Not set, then save to remove it.'));
     const profileForm = el('form');
@@ -225,7 +240,7 @@ export function mount(host, ctx) {
       const next = {...journal, profile: cleaned};
       persist(async () => { await ctx.save('today', next); return next; }, 'Profile saved.', () => { profileDraft = structuredClone(journal.profile); profileOpen = false; setupVisible = false; focusAfterSave = 'Profile'; });
     });
-    profile.append(profileForm); host.append(profile);
+    profile.append(profileForm); profileDialog.append(profile); dialogs.push(profileDialog);
 
     }
 
@@ -254,9 +269,8 @@ export function mount(host, ctx) {
       done.dataset.focus = 'completion';
       controls.append(done);
     } else {
-      plan.append(el('p', lead.reason, 'plan-reason'));
+      if (!lead.view) plan.append(el('p', lead.reason, 'plan-reason'));
       controls.append(apply(lead, 0));
-      if (lead.view) controls.append(related(lead));
     }
     const preference = [['training', 'Training preference'], ['food', 'Food preference'], ['goals', 'Goal']]
       .find(([key]) => text(journal.profile[key]).trim());
@@ -270,8 +284,25 @@ export function mount(host, ctx) {
     edit.setAttribute('aria-expanded', String(customOpen));
     controls.append(edit);
     plan.append(controls);
+    if (!chosen && lead.view) {
+      const explain = button('Why this idea?', () => { explanationOpen = true; render(); }, 'text-button plan-explanation');
+      explain.dataset.focus = 'explain-plan';
+      plan.append(explain);
+      if (explanationOpen) {
+        const explanation = el('dialog', null, 'today-dialog plan-explanation-dialog');
+        explanation.setAttribute('aria-label', 'Why this idea?');
+        const closeExplanation = () => { explanationOpen = false; focusAfterSave = 'explain-plan'; render(); };
+        explanation.addEventListener('cancel', event => { event.preventDefault(); closeExplanation(); });
+        explanation.append(el('h2', 'Why this idea?'), el('p', lead.reason), related(lead),
+          button('Close explanation', closeExplanation, 'text-button'));
+        dialogs.push(explanation);
+      }
+    }
     if (customOpen) {
-      const editor = el('div', null, 'plan-editor');
+      const editor = el('dialog', null, 'today-dialog plan-editor');
+      editor.setAttribute('aria-label', chosen ? 'Change plan' : 'Other ideas');
+      editor.addEventListener('cancel', event => { event.preventDefault(); customOpen = false; focusAfterSave = 'edit-plan'; render(); });
+      editor.append(el('h2', chosen ? 'Change plan' : 'Other ideas'));
       const own = input('Your action', 'plan', text(draft.plan), value => {
         draft.plan = value;
         draft.done = value === saved.plan && saved.done === true;
@@ -292,7 +323,8 @@ export function mount(host, ctx) {
         button('Use fallback', () => {
           draft.plan = text(journal.profile.fallback).trim() || 'Spend five minutes on a chosen task';
           draft.done = false; status = ''; problem = false; focusAfterSave = 'plan'; render();
-        }, 'text-button'));
+        }, 'text-button'),
+        button('Close editor', () => { customOpen = false; focusAfterSave = 'edit-plan'; render(); }, 'text-button'));
       editor.append(own, buttons);
       for (const [index, proposal] of proposals.entries()) {
         if (!chosen && !index) continue;
@@ -303,15 +335,23 @@ export function mount(host, ctx) {
         item.append(el('h3', proposal.action), el('p', proposal.reason), actions);
         editor.append(item);
       }
-      plan.append(editor);
+      dialogs.push(editor);
     }
     const indicator = el('p', status, problem ? 'status error' : 'status');
     indicator.dataset.status = ''; indicator.setAttribute('role', 'status');
-    if (statusArea === 'profile' && !profileOpen) top.append(indicator);
-    else if (statusArea === 'plan') plan.append(indicator);
+    if (statusArea === 'plan' && customOpen) dialogs.find(dialog => dialog.classList.contains('plan-editor')).append(indicator);
 
-    const checkin = el('section', null, 'checkin');
-    checkin.append(el('h2', 'Today’s check-in'), el('p', 'All answers are optional.'));
+    const checkinSection = el('section', null, 'checkin-section');
+    const checkin = el('details', null, 'checkin');
+    checkin.open = checkinOpen || (problem && statusArea === 'checkin');
+    checkin.addEventListener('toggle', () => { if (checkin.isConnected) checkinOpen = checkin.open; });
+    checkin.append(el('summary', 'Today’s check-in'));
+    const savedAnswers = [text(saved.energy) && `Energy ${saved.energy}`, text(saved.mood) && `Mood ${saved.mood}`].filter(Boolean);
+    for (const [key, title] of [['morningCaffeine', 'Morning caffeine'], ['eveningWalk', 'Evening walk'], ['lateMeal', 'Late meal']]) {
+      if (typeof saved.habits?.[key] === 'boolean') savedAnswers.push(`${title} ${saved.habits[key] ? 'Yes' : 'No'}`);
+    }
+    const checkinSummary = el('p', savedAnswers.length ? savedAnswers.join(' · ') : 'Optional. Add an answer whenever you like.', 'checkin-summary');
+    checkin.append(el('p', 'All answers are optional.'));
     const choices = el('div', null, 'choice-grid');
     choices.append(choice('Energy', 'energy', [['', 'Unknown'], ['Low', 'Low'], ['Steady', 'Steady'], ['High', 'High']], draft.energy || ''), choice('Mood', 'mood', [['', 'Unknown'], ['Low', 'Low'], ['Okay', 'Okay'], ['Good', 'Good']], draft.mood || ''));
     for (const [key, title] of [['morningCaffeine', 'Morning caffeine'], ['eveningWalk', 'Evening walk'], ['lateMeal', 'Late meal']]) {
@@ -319,7 +359,7 @@ export function mount(host, ctx) {
       choices.append(choice(title, key, [['unknown', 'Unknown'], ['yes', 'Yes'], ['no', 'No']], current, value => setHabit(draft, key, value)));
     }
     checkin.append(choices, button('Save check-in', saveCheckin, 'primary'));
-    if (statusArea === 'checkin') checkin.append(indicator);
+    checkinSection.append(checkin, checkinSummary);
 
     const review = weekReview(journal.days, date);
     const weekly = el('section', null, 'week-review');
@@ -336,25 +376,33 @@ export function mount(host, ctx) {
       const check = Boolean(text(entry.energy) || text(entry.mood) || Object.values(entry.habits || {}).some(value => typeof value === 'boolean'));
       const hasPlan = Boolean(text(entry.plan).trim());
       const state = hasPlan ? (entry.done ? 'Plan done' : 'Plan recorded') : 'No plan';
-      const dayButton = button('', () => { selectedDay = key; focusAfterSave = `day-${key}`; render(); }, 'week-day');
+      const dayButton = button('', () => { selectedDay = key; daySelected = true; dayDetailOpen = true; focusAfterSave = `day-${key}`; render(); }, 'week-day');
       dayButton.dataset.focus = `day-${key}`;
       dayButton.dataset.state = hasPlan ? (entry.done ? 'done' : 'plan') : (check ? 'checkin' : 'blank');
-      dayButton.setAttribute('aria-pressed', String(selectedDay === key));
+      dayButton.setAttribute('aria-pressed', String(daySelected && selectedDay === key));
       dayButton.setAttribute('aria-label', `${key}${key === date ? ', today' : ''}, ${state}, ${check ? 'check-in recorded' : 'no check-in'}`);
       dayButton.append(el('span', dayDate.toLocaleDateString(undefined, {weekday:'short', timeZone:'UTC'})), el('strong', String(dayDate.getUTCDate())), el('span', hasPlan ? entry.done ? '✓' : '○' : check ? '•' : '–', 'week-mark'));
       strip.append(dayButton);
     }
     weekly.append(strip);
     const selected = journal.days[selectedDay] || {};
-    const detail = el('div', null, 'day-detail');
+    const detail = el('dialog', null, 'today-dialog day-detail');
+    detail.setAttribute('aria-label', 'Saved day details');
+    detail.addEventListener('cancel', event => { event.preventDefault(); dayDetailOpen = false; focusAfterSave = `day-${selectedDay}`; render(); });
     detail.append(el('strong', selectedDay === date ? 'Today' : new Date(selectedDay + 'T12:00:00').toLocaleDateString(undefined, {weekday:'long', day:'numeric', month:'short'})));
     detail.append(el('p', 'Saved details · read-only'));
     detail.append(el('p', text(selected.plan).trim() ? `${selected.plan} · ${selected.done ? 'Done' : 'Not marked done'}` : 'No plan recorded.'));
     const answers = [text(selected.energy) && `Energy ${selected.energy}`, text(selected.mood) && `Mood ${selected.mood}`].filter(Boolean);
     for (const [key, title] of [['morningCaffeine', 'Morning caffeine'], ['eveningWalk', 'Evening walk'], ['lateMeal', 'Late meal']]) if (typeof selected.habits?.[key] === 'boolean') answers.push(`${title} ${selected.habits[key] ? 'Yes' : 'No'}`);
     detail.append(el('p', answers.length ? answers.join(' · ') : 'No check-in recorded.'));
-    weekly.append(detail, el('p', review.next, 'next-idea'));
-    if (hasRecordedDay(journal.days, date)) weekly.append(button('Explore patterns', () => ctx.go('insights'), 'text-button'));
+    if (dayDetailOpen) {
+      detail.append(button('Close day details', () => { dayDetailOpen = false; focusAfterSave = `day-${selectedDay}`; render(); }));
+      dialogs.push(detail);
+    }
+    weekly.append(el('p', review.next, 'next-idea'));
+    const weekActions = el('div', null, 'week-actions');
+    if (hasRecordedDay(journal.days, date)) weekActions.append(button('Explore patterns', () => ctx.go('insights'), 'text-button'));
+    weekly.append(weekActions);
 
     const links = el('section', null, 'next-steps');
     links.setAttribute('aria-label', 'Quick entries');
@@ -388,18 +436,26 @@ export function mount(host, ctx) {
     const layout = el('div', null, 'today-layout');
     const primary = el('div', null, 'today-primary');
     const secondary = el('div', null, 'today-secondary');
-    primary.append(plan, links, checkin);
+    primary.append(plan, links, checkinSection);
     const setup = host.querySelector('.setup');
-    if (setup) primary.append(setup);
+
     const evidenceSection = makeEvidence();
-    secondary.append(weekly, evidenceSection, history);
+    const readingsDetails = el('details', null, 'readings-details'); readingsDetails.open = readingsOpen;
+    readingsDetails.addEventListener('toggle', () => { if (readingsDetails.isConnected) readingsOpen = readingsDetails.open; });
+    readingsDetails.append(el('summary', 'Latest readings'), evidenceSection);
+    secondary.append(weekly, readingsDetails, history);
+    if (setup) secondary.append(setup);
     layout.append(primary, secondary);
     host.append(layout);
+    if (!indicator.parentNode) host.append(indicator);
+    host.append(...dialogs);
+    for (const dialog of host.querySelectorAll('.today-dialog')) dialog.showModal();
     updateControls();
-    if (focusKey) { const target = [...host.querySelectorAll('[data-focus], [name]')].find(node => (node.dataset.focus || node.name) === focusKey && (node.type !== 'radio' || node.checked)); target?.focus(); }
+    if (focusKey) { const target = [...host.querySelectorAll('[data-focus], [name]')].find(node => (node.dataset.focus || node.name) === focusKey && (node.type !== 'radio' || node.checked)); target?.focus({preventScroll:true}); }
   }
   function makeEvidence() {
     const section = renderEvidence(ctx);
+    section.querySelector('h2')?.remove();
     if (evidence.sleep || evidence.steps || evidence.sessions.length || evidence.mass.length) {
       section.append(button('Compare periods', () => ctx.go('journey'), 'text-button'));
     }

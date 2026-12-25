@@ -12,8 +12,12 @@
 .pf-transfer button, .pf-transfer input[type=file]::file-selector-button { min-height: 44px; }
 .pf-transfer :focus-visible { outline: 3px solid var(--pf-focus,#176749); outline-offset: 3px; }
 .pf-transfer .hint, .pf-transfer .status { color: var(--pf-muted,#5c6274); font-size: .95rem; }
-.pf-transfer .status { min-height: 1.5em; }
-.pf-transfer .preview:not(:empty), .pf-transfer .coverage { border-top: 1px solid var(--pf-line,#dddde6); margin-top: 1.5rem; padding-top: 1.5rem; }
+.pf-transfer .phone-pairing { margin: 1.5rem 0 2rem; padding: clamp(1.25rem, 3vw, 1.75rem); background: var(--pf-surface,#fff); border-radius: .75rem; }
+.pf-transfer .phone-pairing h2 { margin-top: 0; }
+.pf-transfer [data-phone-setup] { margin-top: 1rem; }
+.pf-transfer [data-phone-setup] code { display: block; max-width: 100%; padding: .8rem; border-radius: .4rem; background: var(--pf-subtle,#eaf1eb); overflow-wrap: anywhere; }
+.pf-transfer .status:not(:empty) { position: fixed; z-index: 20; right: 1rem; bottom: 1rem; max-width: min(28rem, calc(100vw - 2rem)); padding: .8rem 1rem; border: 1px solid var(--pf-line-strong); border-radius: .6rem; background: var(--pf-surface); color: var(--pf-ink); }
+.pf-transfer .coverage { border-top: 1px solid var(--pf-line,#dddde6); margin-top: 1.5rem; padding-top: 1.5rem; }
 .pf-transfer .samples { padding-left: 1.3rem; overflow-wrap: anywhere; }
 .pf-transfer .changes { border: 1px solid var(--pf-line,#dddde6); margin: 1rem 0; min-width: 0; padding: .75rem 1rem; }
 .pf-transfer .changes label { display: block; margin: .5rem 0; }
@@ -24,10 +28,21 @@
 .pf-transfer dd { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 32rem) { .pf-transfer .reading { grid-template-columns: 1fr; gap: .15rem; } }
 
-.pf-transfer .shortcut-setup { background: var(--pf-surface,#fff); border: 1px solid var(--pf-line,#dddde6); border-radius: .75rem; margin: 1rem 0; padding: clamp(1rem, 3vw, 1.5rem); }
+.pf-transfer .shortcut-setup { background: var(--pf-surface,#fff); border: 1px solid var(--pf-line,#dddde6); border-radius: .75rem; margin: 1.5rem 0 2rem; padding: clamp(1.25rem, 3vw, 1.75rem); }
 .pf-transfer .shortcut-setup h2 { margin-top: 0; }
 .pf-transfer .shortcut-setup h3 { margin-top: .5rem; }
-.pf-transfer .shortcut-status { color: var(--pf-muted,#5c6274); min-height: 1.5em; }
+.pf-transfer .shortcut-guide { margin: 1.5rem 0; }
+.pf-transfer .shortcut-guide h2 { margin-top: 0; }
+.pf-transfer .shortcut-guide > p { max-width: 70ch; }
+#feature.pf-transfer .shortcut-guide .shortcut-option-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.5rem; max-width: 32rem; margin: .5rem 0 1rem; }
+#feature.pf-transfer .shortcut-guide .shortcut-option-links .shortcut-download { display: inline-flex; align-items: center; min-height: 44px; padding: .45rem 0; background: transparent; border: 0; border-radius: 0; color: var(--pf-accent-ink); text-decoration: underline; text-underline-offset: .2em; }
+.pf-transfer .shortcut-guide-steps { max-width: 70ch; padding-left: 1.4rem; }
+.pf-transfer .shortcut-guide-steps li { padding-left: .3rem; margin: .6rem 0; line-height: 1.5; }
+.pf-transfer .shortcut-guide-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+#feature.pf-transfer :is(.shortcut-dialog, .phone-setup-dialog, .preview, .shortcut-measurements, .shortcut-help) { width: min(44rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto; border: 1px solid var(--pf-line-strong); border-radius: .75rem; padding: clamp(1rem, 4vw, 2rem); color: var(--pf-ink); background: var(--pf-surface); }
+.pf-transfer :is(.shortcut-dialog, .phone-setup-dialog, .preview, .shortcut-measurements, .shortcut-help)::backdrop { background: #0009; }
+.pf-transfer .shortcut-status { color: var(--pf-muted,#5c6274); }
+.pf-transfer .shortcut-status:not(:empty) { min-height: 1.5em; }
 .pf-transfer .shortcut-wizard { border-top: 1px solid var(--pf-line,#dddde6); margin-top: .9rem; padding-top: .8rem; }
 .pf-transfer .shortcut-progress { color: var(--pf-accent-ink,#176749); font-size: .9rem; font-weight: 650; margin: 0 0 .5rem; }
 .pf-transfer .shortcut-progress-track { display: flex; gap: .35rem; max-width: 15rem; margin-bottom: 1rem; }

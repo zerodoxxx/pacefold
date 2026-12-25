@@ -85,6 +85,7 @@ export function mount(host, ctx) {
   let waistDate = ctx.today(), waistValue = '', undo = null, active = true, pending = false;
   const unitDrafts = new Map();
   let restoreFocus = '', statusArea = 'periods', manualOpen = false, compareMoreOpen = false, detailsOpen = false, bulkOpen = false, bulkUnit = '';
+  let inspectOpen = false, inspectedOpener = '';
   const say = message => {
     if (!active) return;
     host.querySelectorAll('[data-training-status]').forEach(node => {
@@ -99,7 +100,7 @@ export function mount(host, ctx) {
   };
   const focusControl = name => {
     [...host.querySelectorAll('[data-training-control]')]
-      .find(node => node.dataset.trainingControl === name)?.focus();
+      .find(node => node.dataset.trainingControl === name)?.focus({preventScroll:true});
   };
   const button = (parent, label, fn, cls) => {
     const b = el('button', label, cls);
@@ -161,7 +162,7 @@ export function mount(host, ctx) {
     const root = el('div', undefined, 'pf-training'); host.append(root);
     const head = el('header', undefined, 'pf-training-head');
     head.append(el('h1', 'Training')); root.append(head);
-    function renderPeriods() {
+    function renderPeriods(parent) {
       const today = ctx.today();
       const view = describeRanges(ranges, today, result.lastWorkout);
       const windowPanel = el('section', undefined, 'pf-training-panel'); windowPanel.dataset.trainingArea = 'periods';
@@ -241,7 +242,7 @@ export function mount(host, ctx) {
       manual.append(actions);
       windowPanel.append(manual);
       addStatus(windowPanel, 'periods');
-      root.append(windowPanel);
+      parent.append(windowPanel);
     }
     function renderOverview() {
       const overview = el('section', undefined, 'pf-training-panel'); overview.append(el('h2', 'Your comparison'));
@@ -362,11 +363,11 @@ export function mount(host, ctx) {
               exercise = item.exercise;
               reps = '';
             }
-            detailsOpen = true;
+            inspectOpen = true;
+            inspectedOpener = `Inspect ${item.exercise}`;
             restoreFocus = 'Inspect lift';
             statusArea = 'lifts';
             render();
-            host.querySelector('[data-training-area="lifts"]')?.scrollIntoView?.({ block: 'start' });
           });
           actCell.append(inspectBtn);
           row.append(liftCell, evidenceCell, daysCell, deltaCell, actCell);
@@ -524,6 +525,7 @@ export function mount(host, ctx) {
         hero.append(chart);
       }
       panel.append(hero);
+      renderPeriods(panel);
       if (!result.periods.some(p => p.sessions)) {
         panel.append(el('p', result.lastWorkout ? 'No workouts in these periods. Try ending at your latest workout.' : 'Import workout history to see frequency and progress.', 'pf-training-muted'));
         if (!result.lastWorkout) { const open = el('button', 'Add workout history'); open.type = 'button'; open.dataset.openHistory = ''; panel.append(open); }
@@ -575,7 +577,6 @@ export function mount(host, ctx) {
       panel.append(el('p', 'Missing workout records do not establish inactivity.', 'pf-training-muted'));
       root.append(panel);
     }
-    renderPeriods();
     renderWorkoutOverview();
     const details = el('details', undefined, 'pf-training-deep-dive'); details.open = detailsOpen;
     details.addEventListener('toggle', () => { detailsOpen = details.open; });
@@ -584,6 +585,26 @@ export function mount(host, ctx) {
     // Existing detail sections retain their controls and state inside one disclosure.
     renderOverview(); renderLifts(); renderTimeline(); renderWaist();
     while (details.nextSibling) details.append(details.nextSibling);
+    if (inspectOpen) {
+      const training = details.querySelector('[data-training-area="lifts"]');
+      if (training) {
+        const slot = document.createComment('Recorded lifts');
+        training.replaceWith(slot);
+        const dialog = el('dialog', undefined, 'pf-training-inspect-dialog');
+        training.querySelector('h2').id = 'training-inspect-title';
+        dialog.setAttribute('aria-labelledby', 'training-inspect-title');
+        const close = el('button', 'Close', 'pf-training-inspect-close'); close.type = 'button';
+        close.addEventListener('click', () => dialog.close());
+        dialog.append(close, training); root.append(dialog);
+        dialog.addEventListener('close', () => {
+          inspectOpen = false;
+          slot.replaceWith(training);
+          dialog.remove();
+          focusControl(inspectedOpener);
+        });
+        dialog.showModal();
+      }
+    }
     if (restoreFocus) {
       focusControl(restoreFocus);
       restoreFocus = '';
