@@ -285,6 +285,8 @@ try {
         updated: link.querySelector(":scope > span")?.textContent === "Updated",
       })),
       summaries: [...guide.querySelectorAll(":scope > details > summary")].map((summary) => summary.textContent.trim()),
+      paragraphs: [...guide.querySelectorAll("p")].map((p) => p.textContent.trim()),
+      bodies: Object.fromEntries([...guide.querySelectorAll(":scope > details")].map((details) => [details.querySelector(":scope > summary").textContent.trim(), details.querySelector(":scope > p")?.textContent.trim()])),
     };
   });
   assert.equal(replacementGuide.callout, true, "replacement callout is shown above the downloads");
@@ -296,6 +298,9 @@ try {
   ], "Health and Activity are marked Updated and keep their hrefs");
   assert.ok(replacementGuide.summaries.includes("How Health and Activity read your iPhone data"), "Health and Activity disclosure is present");
   assert.ok(replacementGuide.summaries.includes("If “No Samples Found” appears"), "No Samples Found disclosure is present");
+  assert.ok(replacementGuide.paragraphs.includes("If you installed the version that checked 365 days, download Health or Activity again. In the replacement, Find Health Samples says ‘in the last 2 days’."), "replacement callout explains the 365-day reinstall");
+  assert.equal(replacementGuide.bodies["How Health and Activity read your iPhone data"], "Each Shortcut runs one Find for each selected measurement, limited to the last 2 days, and sends today’s values only. Sleep uses the overnight window. A valid recorded zero stays zero. There is no longer a 365-day check.", "Health and Activity disclosure body describes the two-day Find");
+  assert.equal(replacementGuide.bodies["If “No Samples Found” appears"], "If iOS shows No Samples Found for a measurement your iPhone doesn’t record, remove that measurement, such as Exercise Minutes, from the first Text action and run again. The checklist here is for Sync Pacefold Health only.", "No Samples Found disclosure body names the unrecorded measurement");
   const disclosureOpen = (text) => evaluate((text) => [...document.querySelectorAll(".shortcut-guide > details")].find((details) => details.querySelector(":scope > summary").textContent.trim() === text).open, text);
   for (const text of ["How Health and Activity read your iPhone data", "If “No Samples Found” appears"]) {
     await tabUntil(text);

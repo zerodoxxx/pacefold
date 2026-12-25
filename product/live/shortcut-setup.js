@@ -111,7 +111,8 @@ export function renderShortcutGuide() {
   const replacement = element('div');
   replacement.style.cssText = 'padding:12px 14px;border-radius:var(--pf-radius);background:var(--pf-tint);font-size:var(--pf-text-sm)';
   replacement.append(element('strong', 'Already using Pacefold shortcuts?'),
-    element('p', 'Install the replacement Health or Activity shortcut on your iPhone once. Use your existing Mac name, account, port and SSH key. Reapply any custom list in the first Text action.'));
+    element('p', 'Install the replacement Health or Activity shortcut on your iPhone once. Use your existing Mac name, account, port and SSH key. Reapply any custom list in the first Text action.'),
+    element('p', 'If you installed the version that checked 365 days, download Health or Activity again. In the replacement, Find Health Samples says ‘in the last 2 days’.'));
   const steps = element('ol', undefined, 'shortcut-guide-steps');
   steps.append(
     element('li', 'Open Pacefold.app on your Mac, then choose Set up iPhone sync in Phone import to find your Mac Host and User. Keep Pacefold open, your Mac awake and both devices on a local connection.'),
@@ -120,10 +121,10 @@ export function renderShortcutGuide() {
   );
   const readings = element('details', undefined, 'pf-disclosure');
   readings.append(element('summary', 'How Health and Activity read your iPhone data'),
-    element('p', 'Each Shortcut checks the most recent sample date in the past 365 days on your iPhone. It skips days without readings when earlier samples exist. Sleep uses a two-day window. A valid recorded zero stays zero.'));
+    element('p', 'Each Shortcut runs one Find for each selected measurement, limited to the last 2 days, and sends today’s values only. Sleep uses the overnight window. A valid recorded zero stays zero. There is no longer a 365-day check.'));
   const noSamples = element('details', undefined, 'pf-disclosure');
   noSamples.append(element('summary', 'If “No Samples Found” appears'),
-    element('p', 'If No Samples Found appears, remove the named measurement, such as Exercise Minutes, from the first Text action and run again. The checklist here is for Sync Pacefold Health only.'));
+    element('p', 'If iOS shows No Samples Found for a measurement your iPhone doesn’t record, remove that measurement, such as Exercise Minutes, from the first Text action and run again. The checklist here is for Sync Pacefold Health only.'));
 
   const {panel: picker, heading: pickerTitle} = createPanel('Choose Health measurements', 'shortcut-measurements');
   const openPicker = button('Choose Health measurements');
