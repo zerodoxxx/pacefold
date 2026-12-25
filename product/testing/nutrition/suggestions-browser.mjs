@@ -35,6 +35,14 @@ try {
   click('Suggest goals'); set('ageYears','32'); set('sex','female'); set('heightCm','170');
   set('weightKg','70'); set('activity','moderate'); set('goal','maintain');
   const consent=host.querySelector('.suggestion-scope input');consent.checked=true;consent.dispatchEvent(new Event('change',{bubbles:true}));
+  set('heightCm','190');set('weightKg','50');set('goal','lose');set('targetKg','');
+  click('Review summary');
+  assert(host.textContent.includes('individual guidance') && !host.querySelector('.suggestion-preview pre') &&
+    ![...host.querySelectorAll('button')].some(b=>b.textContent==='Confirm and request suggestion') && requests.length===0,
+    'low current BMI allowed a weight-loss confirmation');
+  set('weightKg','67');click('Review summary');
+  assert(host.querySelector('.suggestion-preview pre') && requests.length===0,'eligible weight-loss review was blocked');
+  set('heightCm','170');set('weightKg','70');set('goal','maintain');
   click('Review summary');assert(requests.length===0,'review sent data');
   assert(document.activeElement===host.querySelector('.suggestion-preview h4'),'review skipped the sharing notice and values');
   const displayed=JSON.parse(host.querySelector('.suggestion-preview pre').textContent);

@@ -167,6 +167,9 @@ export function mountSuggestions(host, {ctx, state, onUse, launchHost}) {
     event.preventDefault(); invalidate();
     if (!form.reportValidity()) return;
     const data = summary();
+    if (data.goal === 'lose' && data.weightKg / (data.heightCm / 100) ** 2 < 18.5) {
+      status.textContent = 'This goal needs individual guidance.'; return;
+    }
     if (data.targetKg !== null && (data.targetKg / (data.heightCm / 100) ** 2 < 18.5 || data.targetKg / (data.heightCm / 100) ** 2 > 40)) {
       status.textContent = 'This target needs individual nutrition guidance.'; return;
     }
