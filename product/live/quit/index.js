@@ -385,7 +385,7 @@ export function mount(host, ctx) {
     const daily = el('dl', undefined, 'daily');
     for (const [label, value] of [['Cravings today', summary?.todayCravings], ['Resisted today', summary?.todayResisted], ['Smoked today', summary?.todaySmoked]]) {
       const item = el('div'), amount = el('dd');
-      amount.append(value ? el('span', String(value), 'pf-num') : el('span', 'None logged', 'muted small'));
+      amount.append(value == null ? el('span', 'None logged', 'muted small') : el('span', String(value), 'pf-num'));
       item.append(el('dt', label), amount); daily.append(item);
     }
     quick.append(daily);
