@@ -88,6 +88,7 @@ export function mount(host, ctx) {
   }
   let ranges = windows(ctx.today()), draftRanges = copy(ranges), exercise = '', reps = '', keyDraft = [...state.preferences.keyLifts];
   let waistDate = ctx.today(), waistValue = '', undo = null, active = true, pending = false;
+  let pendingFinished = Promise.resolve();
   const unitDrafts = new Map();
   let restoreFocus = '', statusArea = 'periods', manualOpen = false, compareMoreOpen = false, keysOpen = false, earlierOpen = false, bulkUnit = '';
   let openRow = '';
@@ -137,9 +138,25 @@ export function mount(host, ctx) {
     for (const [v, name] of choices) { const option = el('option', name); option.value = v; input.append(option); }
     input.value = value; input.dataset.trainingControl = label; input.addEventListener('change', () => { restoreFocus = label; change(input.value); }); wrap.append(input); parent.append(wrap); return input;
   };
+  const offerUnitUndo = (entry, index, message = 'Unit confirmation removed.') => {
+    toast(message, {actionLabel:'Undo', onAction: async () => {
+      if (pending) await pendingFinished;
+      if (!active) return;
+      if (state.preferences.units.some(item => item.exercise === entry.exercise)) {
+        offerUnitUndo(entry, index, 'A newer confirmation exists. Undo cannot replace it.');
+        return;
+      }
+      statusArea = 'unit';
+      restoreFocus = 'Clear unit confirmation';
+      const restored = await save({type:'restoreUnit', entry, index}, null, 'Unit confirmation restored.');
+      if (!restored && active) offerUnitUndo(entry, index, 'Could not restore the confirmation. Try Undo again.');
+    }});
+  };
   async function save(edit, done, message) {
-    if (pending) return;
+    if (pending) return false;
     pending = true;
+    let finishPending;
+    pendingFinished = new Promise(resolve => { finishPending = resolve; });
     host.querySelectorAll('button,input,select').forEach(n => {
       n.disabled = true;
       if (n.tagName === 'BUTTON' && n.dataset.trainingControl === restoreFocus) n.setAttribute('aria-busy', 'true');
@@ -152,21 +169,22 @@ export function mount(host, ctx) {
       done?.();
       if (edit.type === 'undo') restoreFocus = 'Save waist measurement';
       if (edit.type === 'clearUnit') restoreFocus = 'Save unit confirmation';
-      if (!active) return;
+      if (!active) return true;
       render();
-      if (removed) toast('Unit confirmation removed.', { actionLabel: 'Undo', onAction: () => {
-        statusArea = 'unit';
-        restoreFocus = 'Clear unit confirmation';
-        save({ type:'restoreUnit', entry:removed, index:at }, null, 'Unit confirmation restored.');
-      } });
+      if (removed) offerUnitUndo(removed, at);
       else notify(message);
-    } catch { say('Could not save. Your draft is still here. Copy it before reloading if another tab changed the journal.'); }
+      return true;
+    } catch {
+      say('Could not save. Your draft is still here. Copy it before reloading if another tab changed the journal.');
+      return false;
+    }
     finally {
       pending = false;
       if (active) {
         host.querySelectorAll('button,input,select').forEach(n => { n.disabled = false; n.removeAttribute('aria-busy'); });
         if (restoreFocus) { focusControl(restoreFocus); restoreFocus = ''; }
       }
+      finishPending();
     }
   }
   function render() {
