@@ -25,7 +25,7 @@ ASSETS = {'/': 'index.html', '/index.html': 'index.html', '/main.js': 'main.js',
 ASSETS.update({f'/{name}/{file}': f'{name}/{file}' for name in ASSET_IDS for file in ('index.js', 'style.css')})
 ASSETS.update({f'/{path}': path for path in (
     'insights/model.js', 'insights/analysis.js', 'trends/analysis.js', 'today/evidence.js',
-    'quit/model.js', 'transfer/data.js', 'today/daily.js', 'nutrition/model.js',
+    'quit/model.js', 'transfer/data.js', 'today/daily.js', 'today/fold-strip.js', 'nutrition/model.js',
     'journey/compare.js', 'training/analysis.js', 'insights/discovery.js',
     'nutrition/templates.js', 'nutrition/suggestions.js', 'today/priorities.js', 'coach/context.js', 'quit/patterns.js', 'phone-sync.js', 'shortcut-setup.js', 'ui.js', 'icons.js', 'transfer/metrics.json',
 )})

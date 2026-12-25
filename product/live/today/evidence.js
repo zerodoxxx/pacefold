@@ -1,4 +1,5 @@
 import metrics from '../transfer/metrics.json' with {type:'json'};
+import {formatDay} from '../ui.js';
 
 const DAY = 86400000;
 const array = value => Array.isArray(value) ? value : [];
@@ -42,7 +43,8 @@ export function readings(ctx) {
   let transferred = {};
   try { transferred = ctx.get?.('transfer') || {}; } catch { /* An unavailable transfer is missing data. */ }
   const phone = array(transferred.days).filter(x => x && validDate(x.date) && day(x.date) >= now - 6 * DAY).map(x => ({date:x.date,...Object.fromEntries(Object.keys(metrics).filter(key => numeric(x[key]) && (!metrics[key].positive || x[key] > 0) && (!metrics[key].integer || Number.isSafeInteger(x[key])) && (metrics[key].max == null || x[key] <= metrics[key].max)).map(key => [key,x[key]]))})).filter(x => Object.keys(x).length > 1).sort((a,b) => b.date.localeCompare(a.date));
-  return {sleep:measure(sleep,now),steps:measure(candidates[0]?.rows || [],now),sessions, recentSessions:sessions.filter(x => day(x.date) >= now - 6 * DAY),mass,phone};
+  const rows = {sleep, steps:candidates[0]?.rows || [], stepSource:candidates[0]?.name};
+  return {rows, sleep:measure(sleep,now),steps:measure(candidates[0]?.rows || [],now),sessions, recentSessions:sessions.filter(x => day(x.date) >= now - 6 * DAY),mass,phone};
 }
 export function summarize(ctx) {
   const r = readings(ctx), summary = {};
@@ -69,6 +71,7 @@ function reading(container, title, value, date, detail) {
 }
 export function renderEvidence(ctx) {
   const r = readings(ctx), section = element('section', undefined, 'evidence briefing');
+  const dayLabel = date => formatDay(date, {now: new Date(`${ctx.today()}T12:00:00`)});
   section.append(element('h2','Latest readings'));
   if (!r.sleep && !r.steps && !r.sessions.length && !r.mass.length && !r.phone.length) {
     section.append(element('p', 'No sleep, step, training or weight readings yet. Open Imported history to check your sources.'));
@@ -79,20 +82,20 @@ export function renderEvidence(ctx) {
     const baseline = item.median === null ? 'No earlier readings in the prior 28 days.' :
       `28-day median ${format(item.median)} from ${item.days} of 28 days.`;
     const source = item.source ? `Source ${item.source}. ` : '';
-    reading(section,name,format(item.value),`${item.date} (${ageLabel(item.age)})`,source + baseline);
+    reading(section,name,format(item.value),`${dayLabel(item.date)} (${ageLabel(item.age)})`,source + baseline);
   }
   const sessions = r.recentSessions;
   reading(section, 'Training', sessions.length ? `${sessions.length} workouts in 7 days` : 'No recent sessions',
-    sessions.length ? sessions.map(x => x.date).join(', ') : r.sessions.length ? `Last session ${r.sessions[0].date}` : '');
+    sessions.length ? sessions.map(x => dayLabel(x.date)).join('; ') : r.sessions.length ? `Last session ${dayLabel(r.sessions[0].date)}` : '');
   const weights = r.mass.slice(0,5);
   reading(section,'Weight',weights.length ? `${weights[0].value} ${weights[0].unit}` : 'No reading',
-    weights[0]?.date, weights.slice(1).map(x => `${x.date}: ${x.value} ${x.unit}`).join(' · '));
+    weights[0] && dayLabel(weights[0].date), weights.slice(1).map(x => `${dayLabel(x.date)}: ${x.value} ${x.unit}`).join('; '));
   const phone = element('div', undefined, 'reading');
   phone.append(element('h3','iPhone'));
   if (!r.phone.length) phone.append(element('p','No iPhone observations in the last 7 days.'));
   else for (const entry of r.phone) {
-    const details = element('details');
-    details.append(element('summary', entry.date));
+    const details = element('details', undefined, 'pf-disclosure');
+    details.append(element('summary', dayLabel(entry.date)));
     const groups = new Map();
     for (const [field, definition] of Object.entries(metrics)) {
       if (!Object.hasOwn(entry, field)) continue;
@@ -105,7 +108,7 @@ export function renderEvidence(ctx) {
     phone.append(details);
   }
   if (r.phone.length) phone.append(element('small','iPhone data is shown separately from export data.'));
-  const notes = element('details', undefined, 'method');
+  const notes = element('details', undefined, 'pf-disclosure method');
   notes.append(element('summary', 'How readings are counted'), element('p',
     'Sleep days end at 18:00 and include merged intervals. Steps use one source. Medians exclude the latest day. Strong sessions count once, regardless of sets. Missing measurements remain unknown.'));
   section.append(phone, notes);

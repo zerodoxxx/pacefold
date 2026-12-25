@@ -11,14 +11,27 @@ try {
   await mkdir(join(dir, 'transfer'));
   await cp(resolve('product/live/transfer/metrics.json'), join(dir, 'transfer', 'metrics.json'));
   await cp(resolve('product/live/profile'), join(dir, 'profile'), {recursive: true});
-  for (const file of ['ui.js', 'icons.js']) await cp(resolve('product/live', file), join(dir, file));
-  await writeFile(join(dir, 'check.html'), `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="./today/style.css"><div class="pf-today"></div><pre id="result">pending</pre><script type="module">
+  for (const file of ['ui.js', 'icons.js', 'base.css', 'ui.css']) await cp(resolve('product/live', file), join(dir, file));
+  await mkdir(join(dir, 'nutrition'));
+  await cp(resolve('product/live/nutrition/model.js'), join(dir, 'nutrition', 'model.js'));
+  // Two devices record one night, 23:00 to 05:00 and 01:00 to 07:00. The real export parser feeds the strip.
+  const night = (source, start, end) => `<Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="${source}" value="HKCategoryValueSleepAnalysisAsleepCore" startDate="${start} +0000" endDate="${end} +0000"/>`;
+  await writeFile(join(dir, 'sleep.xml'), `<HealthData>${night('Fictional Watch', '2026-12-19 23:00:00', '2026-12-20 05:00:00')}${night('Fictional Phone', '2026-12-20 01:00:00', '2026-12-20 07:00:00')}</HealthData>`);
+  const parsed = spawnSync('python3', ['-B', '-c', 'import json, sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); from apple import read_apple; print(json.dumps(read_apple(Path(sys.argv[2]))["sleep"]))', resolve('product'), join(dir, 'sleep.xml')], {encoding:'utf8'});
+  assert.equal(parsed.status, 0, parsed.stderr);
+  await writeFile(join(dir, 'check.html'), `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="./base.css"><link rel="stylesheet" href="./ui.css"><link rel="stylesheet" href="./today/style.css"><div id="feature" class="pf-today"></div><pre id="result">pending</pre><script type="module">
   import {mount} from './today/index.js';
   import {mount as mountProfile} from './profile/index.js';
+  import {formatDay} from './ui.js';
   const host = document.querySelector('.pf-today');
   let stored = {}, fail = false, date = '2026-12-21';
   const ctx = {history:{apple:{sleep:[{date:'2026-12-18',minutes:420},{date:'2026-12-20',minutes:480}]},strong:{}},today:()=>date,get:id=>id==='today'?structuredClone(stored):{},save:async(id,value)=>{if(fail)throw Error('conflict');stored=structuredClone(value)},summary:id=>id==='nutrition'?{completeDays:0}:null,go:()=>{}};
   const click = text => [...host.querySelectorAll('button')].find(x=>x.textContent===text).click();
+  const key = (node, name) => node.dispatchEvent(new KeyboardEvent('keydown',{key:name,bubbles:true,cancelable:true}));
+  const why = () => host.querySelector('.plan-explanation > summary').click();
+  const day = date => host.querySelector('.fold-day[data-date="'+date+'"]');
+  const toasted = () => document.querySelector('.pf-toast:not([data-leaving])')?.textContent || '';
+  const undoToast = () => [...document.querySelectorAll('.pf-toast:not([data-leaving]) button')].find(x=>x.textContent==='Undo').click();
   const flush = () => new Promise(resolve => setTimeout(resolve, 0));
   const assert = (condition, message) => { if(!condition) throw Error(message) };
   try {
@@ -45,25 +58,24 @@ try {
         summary:id=>id==='nutrition'?{templateCount:1}:null,
         save:async(id,value)=>{local=structuredClone(value)}};
       const cleanup = mount(host,testCtx);
-      const anchor = () => host.querySelector('.checkin-section').getBoundingClientRect().top;
+      const anchor = () => host.querySelector('.checkin-section').getBoundingClientRect().top + scrollY;
       const before = anchor();
-      click('Why this idea?');
-      assert(host.querySelector('.plan-explanation-dialog')?.open, 'idea explanation is not in a dialog');
-      assert(host.querySelector('.plan-explanation-dialog button')?.checkVisibility(), 'related view is not visible');
-      assert(Math.abs(anchor() - before) < 1, 'opening idea explanation moved the check-in');
-      click('Close explanation');
+      why();
+      assert(host.querySelector('.daily-plan .plan-explanation').open, 'idea explanation does not open inside the plan card');
+      assert([...host.querySelectorAll('.plan-explanation button')].at(-1).checkVisibility(), 'related view is not visible');
+      why();
       click('Other ideas');
-      assert(Math.abs(anchor() - before) < 1, 'opening plan editor moved the check-in');
-      assert(host.querySelector('.plan-editor')?.open, 'plan editor is not open');
-      click('Close editor');
-      assert(Math.abs(anchor() - before) < 1, 'closing plan editor moved the check-in');
-      host.querySelector('.week-day').click();
-      assert(host.querySelector('.day-detail')?.open && Math.abs(anchor() - before) < 1, 'opening a day moved the check-in');
-      click('Close day details');
+      assert(host.querySelector('.plan-editor').checkVisibility() && !host.querySelector('.daily-plan').checkVisibility(), 'plan card did not switch to the editor');
+      assert(document.activeElement.name === 'plan', 'editor did not take focus');
+      click('Cancel');
+      assert(document.activeElement.textContent === 'Other ideas' && !host.querySelector('.plan-editor').checkVisibility(), 'cancel did not return to the plan card');
+      assert(!toasted().includes('Changes discarded'), 'an unedited editor offered Undo');
+      assert(Math.abs(anchor() - before) < 1, 'closing the editor moved the check-in');
       click('Apply plan'); await flush();
-      assert(Math.abs(anchor() - before) < 1, 'saving a plan moved the check-in: ' + before + ' → ' + anchor());
+      // The card fits its content, so choosing an idea may resize it. Completing it must not shift the page.
+      const chosenAt = anchor();
       click('Mark done'); await flush();
-      assert(Math.abs(anchor() - before) < 1, 'completing a plan moved the check-in');
+      assert(Math.abs(anchor() - chosenAt) < 1, 'completing a plan moved the check-in');
       cleanup();
       local.days[date].plan = 'A longer action that still needs its controls. '.repeat(20);
       const cleanupLong = mount(host,testCtx);
@@ -74,20 +86,14 @@ try {
     }
     mount(host,ctx);
     assert(host.textContent.includes('starting idea'), 'no action on first screen');
-    assert(host.querySelector('.briefing')?.textContent.includes('2026-12-20') && host.querySelector('.briefing')?.textContent.includes('8h 0m') && host.querySelector('.briefing')?.textContent.includes('7h 0m'), 'dated sleep and baseline missing from briefing');
+    assert(host.querySelector('.briefing')?.textContent.includes(formatDay('2026-12-20',{now:new Date('2026-12-21T12:00:00')})) && host.querySelector('.briefing')?.textContent.includes('8h 0m') && host.querySelector('.briefing')?.textContent.includes('7h 0m'), 'dated sleep and baseline missing from briefing');
     assert(!host.textContent.includes('recorded food context'), 'empty nutrition summary presented as recorded food');
-    let went = '';
-    ctx.go = id => { went = id; };
-    click('Open profile');
-    assert(went === 'profile', 'setup did not open the Profile page');
-    ctx.go = () => {};
-    click('Skip setup');
-    assert(document.activeElement.textContent==='Other ideas', 'skip did not restore visible focus');
-    assert(!stored.profile, 'skipping setup wrote profile');
+    assert([...host.querySelectorAll('a')].find(x=>x.textContent==='Set up profile')?.getAttribute('href') === '#profile', 'setup does not link to the Profile page');
     assert(!host.querySelector('[name=plan]'), 'editor competes with first idea');
     click('Other ideas');
     click('Save plan'); await flush();
-    assert(!stored.days && !host.textContent.includes('Saved for today.'), 'blank plan claimed as saved');
+    assert(!stored.days && !toasted().includes('Saved for today.'), 'blank plan claimed as saved');
+    assert(!stored.profile, 'planning without a profile wrote one');
     click('Save check-in'); await flush();
     assert(!stored.days[date].plan, 'untouched suggestion saved as plan');
     const change = (name, value) => { const radio=host.querySelector('[name='+name+'][type=radio][value="'+value+'"]'); const node=radio || host.querySelector('[name='+name+']'); if (radio) radio.checked=true; else node.value=value; node.dispatchEvent(new Event('change',{bubbles:true})); };
@@ -104,11 +110,38 @@ try {
     assert(host.textContent.includes('unsaved changes') && host.querySelector('[name=lateMeal]:checked').value==='no', 'unsaved answer did not survive navigation');
     click('Discard draft');
     assert(host.querySelector('[name=lateMeal]:checked').value==='unknown', 'discard did not restore saved answer');
-    const weekButtons = [...host.querySelectorAll('.week-day')];
-    assert(weekButtons.length===7 && weekButtons[0].getAttribute('aria-label').includes('no check-in'), 'blank week not described');
+    const weekButtons = [...host.querySelectorAll('.fold-day')];
+    assert(weekButtons.length===7 && weekButtons[0].getAttribute('aria-label').includes('sleep no data, movement no data, food no data'), 'blank day not described');
     weekButtons.at(-1).click();
     assert(host.querySelector('.day-detail').textContent.includes('Evening walk Yes'), 'selected day did not show recorded answer');
-    click('Close day details');
+    host.querySelector('[aria-label="Close day details"]').click();
+    // Arrows move between days, the day button opens its detail inline, Escape returns to it.
+    day('2026-12-21').focus(); key(document.activeElement,'ArrowLeft'); key(document.activeElement,'ArrowLeft');
+    assert(document.activeElement===day('2026-12-19') && document.activeElement.tagName==='BUTTON' && document.activeElement.tabIndex===0 && host.querySelectorAll('.fold-day[tabindex="0"]').length===1, 'arrows did not move the single tab stop');
+    document.activeElement.click();
+    const panel = host.querySelector('.day-detail');
+    assert(panel.checkVisibility() && panel.closest('.week-review') && panel.textContent.includes(formatDay('2026-12-19',{now:new Date('2026-12-21T12:00:00')})), 'keyboard did not open that day inline');
+    assert(panel.contains(document.activeElement) && day('2026-12-19').getAttribute('aria-expanded')==='true', 'day detail did not take focus');
+    key(document.activeElement,'Escape');
+    assert(!panel.checkVisibility() && document.activeElement===day('2026-12-19'), 'Escape did not return to the day');
+    // Closing an edited plan keeps the saved plan and can bring the draft back.
+    const savedBefore = JSON.stringify(stored);
+    for (const close of [() => click('Cancel'), () => key(host.querySelector('[name=plan]'),'Escape')]) {
+      click('Other ideas');
+      const action = host.querySelector('[name=plan]'); action.value='Draft action'; action.dispatchEvent(new Event('input',{bubbles:true}));
+      close();
+      assert(!host.querySelector('.plan-editor').checkVisibility() && host.querySelector('.daily-plan').checkVisibility() && toasted().includes('Changes discarded.'), 'closing an edited plan offered no Undo');
+      undoToast();
+      assert(host.querySelector('.plan-editor').checkVisibility() && host.querySelector('[name=plan]').value==='Draft action', 'Undo did not restore the draft');
+      close();
+    }
+    assert(JSON.stringify(stored)===savedBefore, 'cancelled plan edits were saved');
+    // A night recorded by two devices counts once; a day without sleep is missing, never zero.
+    const cleanupNight = mount(host, {...ctx, history:{apple:{sleep:__SLEEP__, steps:[{date:'2026-12-19',source:'Watch',count:4000}]},strong:{}}});
+    assert(day('2026-12-20').querySelector('[data-row=sleep]').textContent==='8 h 0 m' && day('2026-12-20').getAttribute('aria-label').includes('sleep 8 h 0 min'), 'overlapping sleep was not counted once');
+    const missing = day('2026-12-19').querySelector('[data-row=sleep]');
+    assert('empty' in missing.dataset && missing.textContent==='' && getComputedStyle(missing).borderTopStyle==='dashed' && day('2026-12-19').getAttribute('aria-label').includes('sleep no data'), 'a night without records is not shown as no data');
+    cleanupNight();
     // Profile edits happen on the Profile page, in the same stored shape.
     const page = document.body.appendChild(document.createElement('div'));
     const field = name => page.querySelector('[name='+name+']');
@@ -123,10 +156,10 @@ try {
     await saveProfile();
     assert(stored.profile.preferences.availability==='5 minutes' && stored.profile.name==='<b>Example</b>', 'profile save lost values');
     assert(stored.days[date].habits.eveningWalk===true, 'profile save lost dated entries');
-    assert(document.querySelector('.pf-toast')?.textContent==='Profile saved', 'saving the profile showed no message');
+    assert(toasted()==='Profile saved', 'saving the profile showed no message');
     edit('focus',''); press('Cancel changes');
     assert(stored.profile.preferences.focus==='Routine' && field('focus').value==='Routine', 'cancel altered saved profile');
-    [...document.querySelectorAll('.pf-toast button')].find(x=>x.textContent==='Undo').click();
+    undoToast();
     assert(field('focus').value==='', 'undo did not restore the discarded draft');
     press('Cancel changes');
     edit('name',''); await saveProfile();
@@ -149,7 +182,7 @@ try {
     const motionEnabled = matchMedia('(prefers-reduced-motion: no-preference)').matches && matchMedia('(forced-colors: none)').matches;
     assert(host.textContent.includes('Done for today'), 'editor completion label missing');
     assert(host.querySelector('.daily-plan').getAnimations({subtree:true}).length === (motionEnabled ? 1 : 0), 'editor completion animation does not match motion preferences');
-    assert(host.querySelector('.week-review').textContent.includes('1 of 1 recorded plans marked done'), 'review lags completion');
+    assert(host.querySelector('.week-review').textContent.includes('1 of 1 recorded plan done.'), 'review lags completion');
     mount(host,ctx); assert(host.textContent.includes('Done for today'), 'completion missing after reload');
     assert(!host.querySelector('.daily-plan').getAnimations({subtree:true}).length, 'completion replayed on reload');
     date='2026-12-22'; click('Undo'); await flush();
@@ -158,12 +191,13 @@ try {
     ctx.get=id=>id==='today'?{profile:{training:'Swimming'}}:id==='transfer'?{days:[{date:'2026-12-21',steps:0,proteinG:0,walkingRunningKm:1.5}]}:{};
     ctx.summary=id=>id==='nutrition'?{todayProteinG:0,completeDays:0}:null;
     mount(host,ctx);
-    assert(host.querySelector('.briefing').textContent.includes('2026-12-21') && host.querySelector('.briefing').textContent.includes('steps 0') && host.querySelector('.briefing').textContent.includes('separate'), 'dated iPhone zero missing from briefing');
+    assert(host.querySelector('.briefing').textContent.includes(formatDay('2026-12-21',{now:new Date('2026-12-22T12:00:00')})) && host.querySelector('.briefing').textContent.includes('steps 0') && host.querySelector('.briefing').textContent.includes('separate'), 'dated iPhone zero missing from briefing');
     assert(host.querySelector('.briefing').textContent.includes('protein 0 g') && host.querySelector('.briefing').textContent.includes('walking and running distance 1.5 km'), 'new grouped readings absent');
     assert(host.textContent.includes('Training preference: Swimming'), 'saved preference missing from action');
-    click('Why this idea?');
-    assert(host.textContent.includes('Nutrition records 0 g protein for 2026-12-22'), 'recorded zero protein omitted');
-    click('Close explanation');
+    why();
+    assert(host.textContent.includes('Nutrition records 0 g protein for today'), 'recorded zero protein omitted');
+    why();
+    assert(day('2026-12-21').querySelector('[data-row=move]').textContent==='0 steps', 'a recorded zero is shown as missing');
     click('Other ideas'); click('Use fallback');
     assert(host.querySelector('[name=plan]').value==='Spend five minutes on a chosen task', 'fallback did not fill custom editor');
     input=host.querySelector('[name=plan]'); input.value='My own action'; input.dispatchEvent(new Event('input',{bubbles:true}));
@@ -183,7 +217,7 @@ try {
     assert(stored.days['2026-12-22'].done===true, 'reapplying identical plan reset completion');
     document.querySelector('#result').textContent='PASS synthetic daily journey';
   } catch(error) { document.querySelector('#result').textContent='FAIL '+error.message; }
-  </script>`);
+  </script>`.replace('__SLEEP__', parsed.stdout.trim()));
   const browser = spawnSync(process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new','--disable-gpu','--no-first-run','--allow-file-access-from-files',...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []),`--user-data-dir=${join(dir, 'profile')}`,'--virtual-time-budget=3000','--dump-dom',pathToFileURL(join(dir,'check.html')).href], {encoding:'utf8', timeout: 20000});
   assert.equal(browser.status, 0, browser.stderr.slice(-500));
   assert.match(browser.stdout, /<pre id="result">PASS synthetic daily journey<\/pre>/, browser.stdout.slice(-1200));
