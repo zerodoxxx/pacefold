@@ -233,6 +233,7 @@ export function mount(host, ctx) {
     const active = document.activeElement;
     if (input.getClientRects().length && (!active || active === document.body || composer.contains(active) && active.matches('button, textarea, [name=onlineQuestion]') || active === stop)) input.focus({preventScroll:true});
   };
+  const selectedQuestion = () => destination === 'openai' ? onlineQuestion : destination === 'local' ? localQuestion : onlineDraft;
   const sendProvider = async provider => {
     const isClaude = provider === 'Claude';
     if (!(isClaude ? claudeAvailable : codexAvailable) || pending) return;
@@ -275,13 +276,13 @@ export function mount(host, ctx) {
       };
       say([messages[error?.code] || messages.unavailable, requestLabel(error?.requestId)].filter(Boolean).join(' '), 'error');
     } finally {
-      if (pending === request) { pending = null; idle(); renderConversation(); refocus(onlineDraft); }
+      if (pending === request) { pending = null; idle(); renderConversation(); refocus(selectedQuestion()); }
     }
   };
   askCodex.addEventListener('click', () => sendProvider('Codex'));
   askClaude.addEventListener('click', () => sendProvider('Claude'));
   const stopWaiting = () => { turn++; pending?.abort(); pending = null; idle(); renderConversation(); };
-  stop.addEventListener('click', () => { stopWaiting(); say('Stopped waiting. Your question is still here.'); onlineDraft.focus({preventScroll:true}); });
+  stop.addEventListener('click', () => { stopWaiting(); say('Stopped waiting. Your question is still here.'); selectedQuestion().focus({preventScroll:true}); });
   // Closing the review by any route drops the preview and its consent, so the next one starts unchecked.
   const clearPreview = () => {preview = null; consent.checked = false; send.disabled = true; previewText.textContent = ''; previewSummary.replaceChildren();};
   const invalidate = () => {closePanel(previewArea, {restoreFocus:false}); clearPreview();};
@@ -441,7 +442,7 @@ export function mount(host, ctx) {
     setDefaults();
     status.textContent = onlineAvailable ? '' : unavailableStatus;
     renderConversation();
-    (destination === 'openai' ? onlineQuestion : destination === 'local' ? localQuestion : onlineDraft).focus({preventScroll:true});
+    selectedQuestion().focus({preventScroll:true});
   });
   if (!onlineAvailable) {
     status.textContent = unavailableStatus;
