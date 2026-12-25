@@ -9,7 +9,7 @@ let server, chrome, socket;
 try {
   await mkdir(join(dir, 'product/live/today'), {recursive:true});
   for (const file of ['serve.py', 'apple.py', 'strong.py', 'coach_diagnostics.py']) await cp(resolve('product', file), join(dir, 'product', file));
-  for (const file of ['index.html', 'main.js', 'base.css', 'ui.css', 'icons.js']) await cp(resolve('product/live', file), join(dir, 'product/live', file));
+  for (const file of ['index.html', 'main.js', 'base.css', 'ui.css', 'icons.js', 'palette.js']) await cp(resolve('product/live', file), join(dir, 'product/live', file));
   await writeFile(join(dir, 'product/live/today/index.js'), `
 export function mount(host, ctx) {
  const input = document.createElement('input'); input.value = ctx.get('today').value || '';
@@ -72,8 +72,38 @@ export function mount(host, ctx) {
   assert.deepEqual(await third.evaluate(`[document.activeElement.id, document.querySelector('#menu-toggle').getAttribute('aria-expanded')]`),['menu-toggle','false'],'Escape closes the menu and returns focus');
   await third.evaluate(`location.hash='quit'`);
   assert.match(await third.evaluate(`new Promise(ok=>{const host=document.querySelector('#feature');if(host.innerText.includes('unavailable'))return ok(host.innerText);new MutationObserver((_,o)=>{if(host.innerText.includes('unavailable')){o.disconnect();ok(host.innerText)}}).observe(host,{childList:true,subtree:true})})`),/unavailable/i);
+  const press = async (key, code, windowsVirtualKeyCode, extra = {}) => {
+    await fourth.send('Input.dispatchKeyEvent', {type:'keyDown', key, code, windowsVirtualKeyCode, ...extra});
+    await fourth.send('Input.dispatchKeyEvent', {type:'keyUp', key, code, windowsVirtualKeyCode, ...extra});
+  };
+  const commandK = () => press('k', 'KeyK', 75, {modifiers:process.platform === 'darwin' ? 4 : 2});
+  const enter = () => press('Enter', 'Enter', 13, {text:'\r'});
+  const palette = () => fourth.evaluate(`(()=>{const input=document.querySelector('[role=dialog][aria-label="Command palette"] [role=combobox]');if(!input)return null;const active=document.getElementById(input.getAttribute('aria-activedescendant'));return {focused:document.activeElement===input,named:!!input.getAttribute('aria-label'),option:active?.getAttribute('role'),selected:active?.getAttribute('aria-selected')}})()`);
+  const open = {focused:true, named:true, option:'option', selected:'true'};
+  await fourth.evaluate(`document.querySelector('#feature input').focus()`);
+  await commandK();
+  assert.deepEqual(await palette(), open, 'the shortcut opens the palette');
+  await press('ArrowUp', 'ArrowUp', 38);
+  assert.deepEqual(await palette(), open, 'arrows keep pointing at a listed option');
+  await press('Escape', 'Escape', 27);
+  assert.equal(await palette(), null, 'Escape closes the palette');
+  assert.equal(await fourth.evaluate(`document.activeElement === document.querySelector('#feature input')`), true, 'focus returns to where it was');
+  await commandK();
+  for (const type of ['mousePressed', 'mouseReleased']) await fourth.send('Input.dispatchMouseEvent', {type, x:5, y:800, button:'left', clickCount:1});
+  assert.equal(await palette(), null, 'an outside click closes the palette');
+  await commandK();
+  await fourth.send('Input.insertText', {text:'dark'});
+  await enter();
+  assert.deepEqual(await fourth.evaluate(`[getComputedStyle(document.documentElement).colorScheme, document.querySelector('.appearance input:checked').value, location.hash]`), ['dark', 'dark', ''], 'Dark applies in place');
+  await commandK();
+  await fourth.send('Input.insertText', {text:'tre'});
+  await enter();
+  // The route changes on the hashchange event that follows the key press.
+  await fourth.evaluate(`new Promise(ok=>{const name=document.querySelector('#section-name');if(name.textContent!=='Today')return ok();new MutationObserver((_,o)=>{o.disconnect();ok()}).observe(name,{childList:true})})`);
+  assert.deepEqual(await fourth.evaluate(`[location.hash, document.querySelector('#section-name').textContent, document.activeElement.id]`), ['#trends', 'Trends', 'content'], 'a page command goes there');
+  assert.equal(await palette(), null, 'running a command closes the palette');
   assert(requests.every(request => request.startsWith(url) || request === 'about:blank'), 'Unexpected external request');
-  console.log('PASS fictional browser save, conflict, reload, invalid input, missing section, keyboard, narrow layout and local requests');
+  console.log('PASS fictional browser save, conflict, reload, invalid input, missing section, keyboard, command palette, narrow layout and local requests');
 } finally {
   socket?.close(); chrome?.kill(); server?.kill(); await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:100});
 }

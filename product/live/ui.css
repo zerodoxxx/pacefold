@@ -122,6 +122,31 @@
   .pf-segmented input:checked + span, .pf-segmented > button[aria-pressed="true"] { outline: 1px solid CanvasText; }
 }
 
+/* Command palette (palette.js). The layer behind it is clear and only catches outside clicks. */
+.pf-palette-layer { position: fixed; inset: 0; z-index: 60; }
+.pf-palette {
+  position: fixed; z-index: 61; top: 15vh; left: 50%; translate: -50% 0; display: flex; flex-direction: column; width: min(560px, 92vw); max-height: 70dvh; overflow: hidden;
+  border: 1px solid var(--pf-line); border-radius: var(--pf-radius); background: var(--pf-surface); color: var(--pf-ink); box-shadow: var(--pf-shadow-float);
+  transition: opacity var(--pf-dur-fast) var(--pf-ease);
+}
+@starting-style { .pf-palette { opacity: 0; } }
+.pf-palette__search { position: relative; flex: none; padding: var(--pf-space-2); border-bottom: 1px solid var(--pf-line); }
+.pf-palette__search svg { position: absolute; top: 50%; left: var(--pf-space-5); translate: -25% -50%; color: var(--pf-muted); pointer-events: none; }
+.pf-palette__search input { width: 100%; height: 44px; padding-left: 36px; }
+.pf-palette__list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--pf-space-2) var(--pf-space-2); }
+.pf-palette__group { padding: var(--pf-space-2) 10px var(--pf-space-1); color: var(--pf-muted); font-size: var(--pf-text-sm); line-height: var(--pf-leading-sm); }
+.pf-palette__option { display: flex; align-items: center; gap: 10px; min-height: var(--pf-control); padding: 0 10px; border-radius: var(--pf-radius-sm); font-size: var(--pf-text-md); cursor: pointer; scroll-margin-block: var(--pf-space-2); }
+.pf-palette__option svg { flex: none; color: var(--pf-muted); }
+.pf-palette__option[aria-selected="true"] { background: var(--pf-tint); color: var(--pf-accent-ink); }
+.pf-palette__option[aria-selected="true"] svg { color: inherit; }
+.pf-palette__label { min-width: 0; overflow-wrap: anywhere; }
+.pf-palette__hint { margin-left: auto; color: var(--pf-muted); font-size: var(--pf-text-xs); text-align: right; }
+.pf-palette__empty { margin: 0; color: var(--pf-muted); font-size: var(--pf-text-sm); }
+.pf-palette__empty:not(:empty) { padding: var(--pf-space-4); overflow-wrap: anywhere; }
+@media (forced-colors: active) {
+  .pf-palette__option[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+
 /* Empty state, missing data, inline confirm, stat number, screen-reader-only text */
 .pf-empty { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pf-space-3); color: var(--pf-muted); }
 .pf-empty p { margin: 0; }

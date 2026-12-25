@@ -1,4 +1,5 @@
 import {icon} from './icons.js';
+import {createPalette, shortcutHint, shortcutKeys} from './palette.js';
 
 const sections = [
   ['today', 'Today'], ['nutrition', 'Nutrition'], ['training', 'Training'], ['quit', 'Quit'],
@@ -14,10 +15,11 @@ const historyEmpty = document.querySelector('#history-empty');
 const menuToggle = document.querySelector('#menu-toggle');
 const railToggle = document.querySelector('#rail-toggle');
 const sidebarMenu = document.querySelector('#sidebar-menu');
+const searchButton = sidebarMenu.querySelector('.side-search');
 const profileLink = sidebarMenu.querySelector('.side-profile');
 const avatar = profileLink.querySelector('.avatar');
 const heading = document.querySelector('#section-name');
-let state, currentCleanup, generation = 0, routing = false, pendingHistory = false;
+let state, currentCleanup, generation = 0, routing = false, pending;
 let phoneSync, syncView, shortcutSync, shortcutView;
 let mergeStrongHistory;
 const loaded = new Map();
@@ -88,7 +90,7 @@ function setRail(collapsed) {
   railToggle.setAttribute('aria-expanded', String(!collapsed));
   railToggle.setAttribute('aria-label', label);
   railToggle.title = label;
-  for (const link of sidebarMenu.querySelectorAll('a')) {
+  for (const link of sidebarMenu.querySelectorAll('a, .side-search')) {
     const name = link.querySelector('.side-label').textContent;
     if (collapsed) { link.title = name; link.setAttribute('aria-label', name); }
     else { link.removeAttribute('title'); link.removeAttribute('aria-label'); }
@@ -300,20 +302,77 @@ function renderHistoryEmpty() {
   historyEmpty.replaceChildren(message, open);
   syncHistoryEmpty();
 }
-// Imported history is a section on the Phone import page: go there, then move to its heading.
-function focusHistory() {
-  pendingHistory = false;
-  const title = feature.querySelector('[data-imported-history] h2');
+// Go to a page, then run a step on it once it has mounted.
+function goTo(id, then) {
+  closeMenu();
+  if (selectedRoute() === id && !routing) {
+    if (then) then();
+    else document.querySelector('#content').focus();
+    return;
+  }
+  pending = then && {id, then};
+  if (selectedRoute() !== id) location.hash = id;
+}
+function focusHeading(title) {
   if (!title) return;
+  title.tabIndex = -1;
   title.scrollIntoView({block:'start'});
   title.focus({preventScroll:true});
 }
+// Imported history is a section on the Phone import page: go there, then move to its heading.
 function showHistory() {
-  closeMenu();
-  pendingHistory = true;
-  if (selectedRoute() !== 'transfer') location.hash = 'transfer';
-  else if (!routing) focusHistory();
+  goTo('transfer', () => focusHeading(feature.querySelector('[data-imported-history] h2')));
 }
+// The same button a click would use, so the page keeps its own rules about unsaved food.
+function addFood() {
+  const add = feature.querySelector('.add-food');
+  if (!add) return;
+  if (add.getAttribute('aria-expanded') !== 'true') add.click();
+  else feature.querySelector('.food-add input:not([type=hidden])')?.focus();
+}
+const aliases = {
+  today: ['home'], nutrition: ['food', 'meals', 'calories', 'weight'], training: ['workouts', 'exercise', 'strength'],
+  quit: ['smoking', 'cigarettes', 'cravings'], journey: ['compare'], insights: ['patterns', 'ideas'], trends: ['charts'],
+  coach: ['ask', 'chat'], transfer: ['iphone', 'sync', 'import'], profile: ['name', 'account']
+};
+const appearances = [['system', 'System', 'monitor'], ['light', 'Light', 'sun'], ['dark', 'Dark', 'moon']];
+const narrow = window.matchMedia('(max-width: 720px)');
+function paletteCommands() {
+  const pages = Object.keys(names).map(id => ({
+    group:'Pages', label:names[id], icon:navIcons[id] || id, hint:navDescriptions[id], aliases:aliases[id], run:() => goTo(id)
+  }));
+  const rail = document.documentElement.classList.contains('rail');
+  const appearance = document.querySelector('.appearance input:checked')?.value || 'system';
+  const actions = [
+    {label:'Add food', icon:'plus', hint:names.nutrition, aliases:['meal', 'eat', 'log food'], run:() => goTo('nutrition', addFood)},
+    {label:'Log a moment', icon:'quit', hint:names.quit, aliases:['smoking', 'smoked', 'craving', 'resisted'],
+      run:() => goTo('quit', () => focusHeading(feature.querySelector('.quick h2')))},
+    {label:'Import from phone', icon:'phone', hint:names.transfer, aliases:['iphone', 'file', 'json'],
+      run:() => goTo('transfer', () => focusHeading(feature.querySelector('.file-import h2')))},
+    // Narrow screens have a menu in place of the sidebar, so there is nothing to collapse.
+    ...(narrow.matches ? [] : [{label:rail ? 'Expand sidebar' : 'Collapse sidebar', icon:'sidebar', aliases:['rail'], stays:true, run:() => setRail(!rail)}]),
+    ...appearances.map(([value, name, symbol]) => ({
+      label:`Appearance: ${name}`, icon:symbol, hint:value === appearance ? 'Current' : '', aliases:['theme', `${value} mode`], stays:true, run:() => syncAppearance(value)
+    }))
+  ];
+  return [...pages, ...actions.map(action => ({group:'Actions', ...action}))];
+}
+// Focus returns to where it was. A control that is now hidden hands it to the nearest thing that opens the same place.
+function returnFocus(opener) {
+  if (!opener || opener === document.body) return;
+  const visible = element => element.isConnected && element.getClientRects().length > 0;
+  const fallback = !sidebarMenu.contains(opener) ? document.querySelector('#content') : visible(menuToggle) ? menuToggle : searchButton;
+  (visible(opener) ? opener : fallback).focus({preventScroll:true});
+}
+const palette = createPalette({commands:paletteCommands, onOpen:() => closeMenu(), restoreFocus:returnFocus});
+const searchKey = document.createElement('kbd');
+searchKey.className = 'side-hint';
+searchKey.setAttribute('aria-hidden', 'true');
+searchKey.textContent = shortcutHint;
+searchButton.prepend(icon('search'));
+searchButton.append(searchKey);
+searchButton.setAttribute('aria-keyshortcuts', shortcutKeys);
+searchButton.addEventListener('click', () => palette.open(searchButton));
 feature.addEventListener('click', event => {
   const opener = event.target.closest('button[data-open-history]');
   if (!opener || !feature.contains(opener)) return;
@@ -321,9 +380,9 @@ feature.addEventListener('click', event => {
 });
 // These feature messages sit above the page. Give each one a way to clear it.
 const feedbackSelectors = [
-  '.pf-today .status', '.pf-nutrition > .status', '.pf-training-status',
+  '.pf-today .status', '.pf-nutrition > .status',
   '.pf-insights .ins-status', '.pf-journey .journey-error',
-  '.pf-trends .trends-error', '.pf-transfer > .status'
+  '.pf-trends .trends-error'
 ].join(', ');
 const feedbackButtons = new WeakMap();
 const feedbackMessages = new WeakMap();
@@ -375,7 +434,7 @@ document.querySelector('.skip').addEventListener('click', event => {
 });
 async function route(moveFocus = false) {
   const selected = selectedRoute();
-  if (selected !== 'transfer') pendingHistory = false;
+  if (pending?.id !== selected) pending = undefined;
   const turn = ++generation;
   routing = true;
   try { currentCleanup?.(); } catch { /* A broken section must not block navigation. */ }
@@ -389,7 +448,7 @@ async function route(moveFocus = false) {
   }
   const mod = loaded.get(selected);
   if (!mod || typeof mod.mount !== 'function') {
-    if (turn === generation) { routing = false; syncHistoryEmpty(); }
+    if (turn === generation) { routing = false; pending = undefined; syncHistoryEmpty(); }
     const wrap = document.createElement('div'); wrap.className = 'unavailable';
     const title = document.createElement('h1'); title.textContent = names[selected];
     const p = document.createElement('p'); p.textContent = 'This section is currently unavailable. You can continue using the other sections.';
@@ -407,10 +466,13 @@ async function route(moveFocus = false) {
     routing = false;
     syncHistoryEmpty();
     if (selected === 'profile') syncAppearance();
-    if (pendingHistory) focusHistory();
+    const arrival = pending;
+    pending = undefined;
+    arrival?.then();
   } catch {
     if (turn !== generation) return;
     routing = false;
+    pending = undefined;
     feature.replaceChildren();
     const title = document.createElement('h1'); title.textContent = names[selected];
     const p = document.createElement('p'); p.textContent = 'This section could not be opened. Your saved entries are unchanged. Try another section.';
