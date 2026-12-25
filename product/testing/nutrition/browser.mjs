@@ -9,34 +9,31 @@ const root = resolve(fileURLToPath(new URL('../../live/nutrition/', import.meta.
 const temp = mkdtempSync(join(tmpdir(), 'pacefold-nutrition-test-'));
 try {
   cpSync(root, join(temp, 'nutrition'), {recursive:true});
-  writeFileSync(join(temp, 'fixture.html'), `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="./nutrition/style.css"><div class="pf-nutrition" style="width:360px;max-width:100%;box-sizing:border-box"></div><pre id="result">RUNNING</pre><script type="module">
+  for (const file of ['base.css','ui.css','ui.js','icons.js']) cpSync(join(root, '..', file), join(temp, file));
+  writeFileSync(join(temp, 'fixture.html'), `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="./base.css"><link rel="stylesheet" href="./ui.css"><link rel="stylesheet" href="./nutrition/style.css"><div class="pf-nutrition" style="width:360px;max-width:100%;box-sizing:border-box"></div><pre id="result">RUNNING</pre><script type="module">
 import {mount} from './nutrition/index.js';
 const host = document.querySelector('.pf-nutrition');
 const result = document.querySelector('#result');
 let journal = {}, reject = false, hold = null, release = null, saveCalls = 0;
 const ctx = {today:()=> '2026-12-21', history:{apple:{mass:[]}}, get:()=>structuredClone(journal), save:async(id,next)=>{ saveCalls++; if(id!=='nutrition') throw Error('wrong module'); if(hold) await hold; if(reject) throw Error('fictional failure'); journal=structuredClone(next); }};
 const assert = (condition, message) => {if(!condition) throw Error(message)};
-const input = label => {const l=[...host.querySelectorAll('label')].find(x=>x.querySelector('span')?.textContent===label); assert(l,'missing input '+label); return l.querySelector('input')};
+const input = label => {const l=[...host.querySelectorAll('label')].find(x=>x.textContent===label); assert(l,'missing input '+label); return document.getElementById(l.htmlFor)};
 const button = (label, container=host) => {const b=[...container.querySelectorAll('button')].find(x=>x.textContent===label); assert(b,'missing button '+label); return b};
 const set = (label,value) => {const x=input(label); x.value=value; x.dispatchEvent(new Event('input',{bubbles:true}));};
 const click = label => button(label).click();
 const tick = async()=>{for(let i=0;i<8;i++) await Promise.resolve()};
 const submit = async label => {click(label); await tick()};
 const day = async value => {const x=input('Date'); x.value=value; x.dispatchEvent(new Event('change',{bubbles:true})); await tick()};
-const openFood = () => {const details=host.querySelector('.food-details'); if(!details.open) details.querySelector('summary').click(); const x=input('Food name'), rect=x.getBoundingClientRect(); assert(x.checkVisibility() && rect.width>0 && rect.height>0,'Food name is visible');};
+const addPanel = () => host.querySelector('.food-add');
+const openFood = () => {if(addPanel().hidden) host.querySelector('.add-food').click(); host.querySelector('.food-add [data-mode=new]').click(); const x=input('Food name'), rect=x.getBoundingClientRect(); assert(x.checkVisibility() && rect.width>0 && rect.height>0,'Food name is visible');};
+const openQuick = () => {if(addPanel().hidden) host.querySelector('.add-food').click(); host.querySelector('.food-add [data-mode=quick]').click();};
+const undo = async () => {const b=[...document.querySelectorAll('.pf-toast:not([data-leaving]) button')].find(x=>x.textContent==='Undo'); assert(b,'missing Undo'); b.click(); await tick();};
 const food = async(name,quantity='1') => {openFood(); set('Food name',name); set('Portion unit','cup'); set('Quantity',quantity); set('Calories per portion','100'); set('Protein per portion (g)','10'); await submit('Save food')};
 try {
   let cleanup=mount(host,ctx);
   assert(host.textContent.includes('Not enough reliable information'),'empty estimate');
-  // This shortcut previously scrolled the whole page to a distant field.
-  const weightShortcut=button('Record weight');
-  weightShortcut.scrollIntoView({block:'center'}); weightShortcut.focus({preventScroll:true});
-  const beforeScroll=window.scrollY, beforeTop=weightShortcut.getBoundingClientRect().top;
-  weightShortcut.click();
-  assert(window.scrollY===beforeScroll && weightShortcut.getBoundingClientRect().top===beforeTop,'weight shortcut moved the page');
-  assert(document.querySelector('dialog[open]')?.contains(input('Weight (kg)')),'weight editor opens in place');
-  host.querySelector('.nutrition-dialog-close').click();
-  assert(window.scrollY===beforeScroll && document.activeElement===weightShortcut,'closing weight moved the page or lost focus');
+  // Weight and food entry are inline, so neither covers the page.
+  assert(input('Weight (kg)').checkVisibility() && !document.querySelector('dialog'),'weight is logged in place');
   click('Add food');
   assert(document.activeElement===input('Food name'),'Add food focuses the food name');
   openFood();
@@ -48,6 +45,9 @@ try {
   assert(input('Date').value==='2026-12-20' && input('Weight (kg)').value==='', 'draft leaked to another date');
   click('Today');
   assert(input('Weight (kg)').value==='71' && input('Energy goal (kcal)').value==='2300' && input('Food name').value==='Draft oats', 'draft lost after date changes');
+  // Closing the form drops the draft at once, so Undo is the only way back to typed food.
+  click('Cancel'); assert(addPanel().hidden && document.activeElement===host.querySelector('.add-food'),'cancel did not return to Add food');
+  await undo(); assert(!addPanel().hidden && input('Food name').value==='Draft oats','discarded food draft not restored');
   click('Cancel'); set('Weight (kg)',''); set('Energy goal (kcal)','');
 
 
@@ -55,24 +55,30 @@ try {
   await day('2026-12-22'); assert(input('Date').value==='2026-12-21','future date accepted');
   await food('Quarter portion', '0.25');
   assert(host.querySelector('.food-item').textContent.includes('0.25 cup'),'quarter portion was rounded in display');
-  button('Remove',[...host.querySelectorAll('.food-item')].at(-1)).click(); await tick();
+  button('Delete',[...host.querySelectorAll('.food-item')].at(-1)).click(); await tick();
   await day('2026-12-20'); await food('<img src=x>', '1.5');
   assert(journal.days['2026-12-20'].foods[0].quantity===1.5,'fraction save');
   assert(!host.querySelector('img'),'food name injected HTML');
   click('Save favourite'); await tick();
   await day('2026-12-21'); await food('Oats');
-  set('Food and portion','1 cup Oats'); await submit('Preview food');
+  openQuick(); set('Food and portion','1 cup Oats'); await submit('Preview food');
   set('Oats (cup)','2'); cleanup(); cleanup=mount(host,ctx);
   assert(input('Oats (cup)').value==='2', 'quick preview draft lost on navigation');
   click('Cancel preview');
   await submit('Add favourite'); assert(journal.days['2026-12-21'].foods.length===2,'favourite not added');
-  button('Remove',[...host.querySelectorAll('.food-item')].at(-1)).click(); await tick();
+  button('Delete',[...host.querySelectorAll('.food-item')].at(-1)).click(); await tick();
   await submit('Repeat yesterday'); await submit('Repeat yesterday');
   assert(journal.days['2026-12-21'].foods.length===2,'repeat duplicated or removed existing');
   let item=[...host.querySelectorAll('.food-item')].find(x=>x.textContent.includes('<img src=x>'));
   button('Edit',item).click(); set('Quantity','2'); await submit('Save food');
   assert(journal.days['2026-12-21'].foods[1].quantity===2,'repeated quantity edit');
   assert(host.textContent.includes('Add food'), 'saved edit did not return to add food');
+  // Deletion has no confirmation: Undo must restore the same values, position and completion.
+  await submit('Mark day complete');
+  const beforeDelete=JSON.stringify(journal.days['2026-12-21']);
+  button('Delete',host.querySelector('.food-item')).click(); await tick();
+  assert(journal.days['2026-12-21'].foods.length===1,'delete did not remove one entry');
+  await undo(); assert(JSON.stringify(journal.days['2026-12-21'])===beforeDelete,'undo did not restore the same entry');
   cleanup(); cleanup=mount(host,ctx);
   await submit('Undo repeated foods');
   assert(journal.days['2026-12-21'].foods.length===1 && journal.days['2026-12-21'].foods[0].name==='Oats','undo preserved other food');

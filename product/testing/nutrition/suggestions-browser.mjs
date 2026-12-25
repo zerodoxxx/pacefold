@@ -8,6 +8,7 @@ const source = resolve(fileURLToPath(new URL('../../live/nutrition/', import.met
 const temp = mkdtempSync(join(tmpdir(), 'pacefold-suggestion-test-'));
 try {
   cpSync(source, join(temp, 'nutrition'), {recursive:true});
+  for (const file of ['ui.js','icons.js']) cpSync(join(source, '..', file), join(temp, file));
   writeFileSync(join(temp, 'fixture.html'), `<!doctype html><meta charset="utf-8"><div id="host"></div><pre id="result">RUNNING</pre><script type="module">
 import { mountSuggestions } from './nutrition/suggestions.js';
 import { read } from './nutrition/model.js';
@@ -20,6 +21,17 @@ const click = text => {const node=[...host.querySelectorAll('button')].find(b=>b
 const set = (name,value) => {const node=host.querySelector('[name='+name+']');node.value=value;node.dispatchEvent(new Event('input',{bubbles:true}))};
 try {
   const cleanup=mountSuggestions(host,{ctx,state,onUse:value=>{applied=value}});
+  // The review is no longer modal, so prove each way of leaving it sends nothing.
+  const panel=host.querySelector('.suggestion-panel'), entry=host.querySelector('[data-suggest-entry]');
+  const fill=()=>{set('ageYears','32'); set('sex','female'); set('heightCm','170'); set('weightKg','70'); set('activity','moderate'); set('goal','maintain');
+    const box=host.querySelector('.suggestion-scope input');box.checked=true;box.dispatchEvent(new Event('change',{bubbles:true}));click('Review summary')};
+  entry.click();fill();click('Cancel');
+  assert(requests.length===0 && panel.hidden && document.activeElement===entry,'cancel sent data or lost focus');
+  [...document.querySelectorAll('.pf-toast button')].find(b=>b.textContent==='Undo').click();
+  assert(!panel.hidden && host.querySelector('[name=ageYears]').value==='32','discarded inputs not restored');
+  assert(!host.querySelector('.suggestion-scope input').checked && !host.querySelector('.suggestion-preview pre') && requests.length===0,'undo restored consent or sent data');
+  fill();host.querySelector('[name=ageYears]').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+  assert(requests.length===0 && panel.hidden && document.activeElement===entry,'Escape sent data or lost focus');
   click('Suggest goals'); set('ageYears','32'); set('sex','female'); set('heightCm','170');
   set('weightKg','70'); set('activity','moderate'); set('goal','maintain');
   const consent=host.querySelector('.suggestion-scope input');consent.checked=true;consent.dispatchEvent(new Event('change',{bubbles:true}));
