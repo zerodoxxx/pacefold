@@ -21,13 +21,13 @@ ROOT = Path(__file__).resolve().parent.parent
 LIVE = ROOT / 'product' / 'live'
 IDS = ('today', 'training', 'nutrition', 'quit', 'insights', 'trends', 'coach', 'transfer')
 ASSET_IDS = (*IDS, 'journey')
-ASSETS = {'/': 'index.html', '/index.html': 'index.html', '/main.js': 'main.js', '/base.css': 'base.css', '/finish.css': 'finish.css'}
+ASSETS = {'/': 'index.html', '/index.html': 'index.html', '/main.js': 'main.js', '/base.css': 'base.css', '/ui.css': 'ui.css', '/finish.css': 'finish.css'}
 ASSETS.update({f'/{name}/{file}': f'{name}/{file}' for name in ASSET_IDS for file in ('index.js', 'style.css')})
 ASSETS.update({f'/{path}': path for path in (
     'insights/model.js', 'insights/analysis.js', 'trends/analysis.js', 'today/evidence.js',
     'quit/model.js', 'transfer/data.js', 'today/daily.js', 'nutrition/model.js',
     'journey/compare.js', 'training/analysis.js', 'insights/discovery.js',
-    'nutrition/templates.js', 'nutrition/suggestions.js', 'today/priorities.js', 'coach/context.js', 'quit/patterns.js', 'phone-sync.js', 'shortcut-setup.js', 'transfer/metrics.json',
+    'nutrition/templates.js', 'nutrition/suggestions.js', 'today/priorities.js', 'coach/context.js', 'quit/patterns.js', 'phone-sync.js', 'shortcut-setup.js', 'ui.js', 'icons.js', 'transfer/metrics.json',
 )})
 SHORTCUTS = {
     '/sync-pacefold.shortcut': 'Sync Pacefold.shortcut',

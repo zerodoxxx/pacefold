@@ -31,7 +31,6 @@
 }
 .pf-today button.primary { background: var(--today-accent); border-color: var(--today-accent); color: var(--pf-on-accent, #fff); font-weight: 650; }
 .pf-today button:disabled { cursor: wait; opacity: .65; }
-.pf-today :is(button, input, select, textarea, summary):focus-visible { outline: 3px solid var(--pf-focus, #17694e); outline-offset: 3px; }
 .pf-today .actions, .pf-today .links { display: flex; gap: 8px; flex-wrap: wrap; }
 .pf-today .hint, .pf-today .status, .pf-today .checkin > p, .pf-today .profile > p, .pf-today small { color: var(--today-muted); font-size: .9rem; }
 .pf-today .error { color: var(--pf-error, #9e2b32); }
@@ -95,20 +94,20 @@
   content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
   clip-path: polygon(0 0, calc(100% - 42px) 0, 100% 42px, 100% 100%, 0 100%);
   background:
-    radial-gradient(ellipse at 82% 74%, light-dark(#4fc09888, var(--pfd-fold-1, #4fc09820)), transparent 62%),
-    radial-gradient(ellipse at 54% 28%, light-dark(#96e0aa99, var(--pfd-fold-2, #96e0aa12)), transparent 67%),
-    radial-gradient(ellipse at 8% 42%, light-dark(#e3f4a0aa, var(--pfd-fold-3, #cbe76c0d)), transparent 68%),
-    light-dark(#f2f9f0, var(--pfd-fold, #38524c));
+    radial-gradient(ellipse at 82% 74%, var(--pf-fold-1), transparent 62%),
+    radial-gradient(ellipse at 54% 28%, var(--pf-fold-2), transparent 67%),
+    radial-gradient(ellipse at 8% 42%, var(--pf-fold-3), transparent 68%),
+    var(--pf-fold);
   background-size: 120% 120%, 120% 120%, 120% 120%, 100% 100%;
   background-position: center, center, center, center;
   background-repeat: no-repeat;
 }
 .pf-today .daily-plan[data-state=done]::after {
   background:
-    radial-gradient(ellipse at 82% 74%, light-dark(#fb9d6a88, var(--pfd-done-1, #87a8ff55)), transparent 62%),
-    radial-gradient(ellipse at 54% 28%, light-dark(#fe9e8e88, var(--pfd-done-2, #c6a8fc42)), transparent 67%),
-    radial-gradient(ellipse at 8% 42%, light-dark(#ffabab99, var(--pfd-done-3, #f7c2e430)), transparent 68%),
-    light-dark(#fff4ef, var(--pfd-fold-done, #24233b));
+    radial-gradient(ellipse at 82% 74%, var(--pf-done-1), transparent 62%),
+    radial-gradient(ellipse at 54% 28%, var(--pf-done-2), transparent 67%),
+    radial-gradient(ellipse at 8% 42%, var(--pf-done-3), transparent 68%),
+    var(--pf-fold-done);
   background-size: 120% 120%, 120% 120%, 120% 120%, 100% 100%;
   background-position: center, center, center, center;
   background-repeat: no-repeat;
@@ -122,7 +121,7 @@
 }
 .pf-today .daily-plan::before {
   content: ""; position: absolute; right: 0; top: 0; width: 42px; height: 42px;
-  background: linear-gradient(45deg, light-dark(#91cca5, var(--pfd-fold-corner, #628476)), light-dark(#c6e9b2, color-mix(in srgb, var(--pf-accent) 82%, #ffffff)) 50%, transparent 51%);
+  background: linear-gradient(45deg, var(--pf-fold-corner), light-dark(#c6e9b2, color-mix(in srgb, var(--pf-accent) 82%, #ffffff)) 50%, transparent 51%);
   border-bottom-left-radius: 11px; filter: drop-shadow(-2px 4px 3px #173b291a);
 }
 .pf-today .daily-plan[data-state=done]::before { background: linear-gradient(45deg, light-dark(#f6aa90, #8970be), light-dark(#ffd1bb, #ceb3ff) 50%, transparent 51%); }
@@ -163,7 +162,7 @@
 .pf-today .choice-options label:hover span { background: var(--pf-surface, #fff); }
 .pf-today .choice-options input:checked + span { background: var(--today-accent); color: var(--pf-on-accent, #fff); }
 .pf-today .choice-options :is(input[value=""], input[value=unknown]):checked + span { color: var(--today-muted); background: var(--pf-surface, #fff); outline: 1px dashed color-mix(in srgb, var(--pf-line-strong, #a5b9ad) 70%, var(--pf-surface, #fff)); outline-offset: -1px; }
-.pf-today .choice-options label input[type=radio]:focus-visible + span { outline: 3px solid light-dark(#123f30, #e0f5e4); outline-offset: 2px; }
+.pf-today .choice-options label input[type=radio]:focus-visible + span { outline: 2px solid var(--pf-focus); outline-offset: 2px; }
 .pf-today .week-review { background: transparent; border: 0; border-top: 1px solid var(--today-line); border-radius: 0; padding: 24px 0; }
 .pf-today .week-review p, .pf-today .evidence p, .pf-today .reading small { color: var(--today-muted); font-size: .875rem; line-height: 1.45; margin-top: 5px; }
 .pf-today .week-strip { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); margin: 18px 0; gap: 4px; }

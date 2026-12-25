@@ -1,48 +1,22 @@
 /* Shared defaults remain subordinate to feature-specific states. */
-/* The Matcha pools breathe at different points in a slow, continuous cycle. */
-@keyframes matcha-breathe {
-  0%, 100% { background-size: 100% 100%, 100% 100%, 100% 100%; }
-  33% { background-size: 104% 104%, 101% 101%, 103% 103%; }
-  66% { background-size: 101% 101%, 105% 105%, 100% 100%; }
-}
-@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  :root:has(#dark-theme option[value="matcha"]:checked):has(.appearance input[value="dark"]:checked) body::before {
-    background-repeat: no-repeat;
-    animation: matcha-breathe 42s ease-in-out infinite;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:has(#dark-theme option[value="matcha"]:checked):has(.appearance input[value="system"]:checked) body::before {
-      background-repeat: no-repeat;
-      animation: matcha-breathe 42s ease-in-out infinite;
-    }
-  }
-}
 html { scrollbar-gutter: stable; }
 :where(#feature) { width: 100%; max-width: none; margin: 0; color: var(--pf-ink); background: transparent; line-height: 1.5; text-align: left; }
 :where(#feature) :where(h1, h2, h3, p, label, li, dt, dd) { overflow-wrap: anywhere; }
 :where(#feature) :where(input, select, textarea, button) { font-family: inherit; max-width: 100%; }
-:where(#feature) :where(input:not([type=checkbox], [type=radio], [type=file], [type=range]), select, textarea) { min-width: 0; min-height: 44px; }
-:where(#feature) :where(input[type=checkbox], input[type=radio]) { accent-color: var(--pf-accent); }
-:where(#feature) :where(button) { min-height: 44px; }
-:where(#feature) :where(button:disabled) { cursor: default; }
 :where(#feature) :where(pre) { max-width: 100%; overflow-x: auto; }
 :where(#feature) :where(a) { color: var(--pf-accent-ink); }
-:where(#feature) :where(button, input, select, textarea, summary, a):focus-visible { outline: 3px solid var(--pf-focus); outline-offset: 2px; }
 
 /* Align feature gutters and page title scale across all nine areas. */
 #feature.pf-coach,
 #feature.pf-nutrition { padding-top: 0; padding-inline: 0; }
 #feature h1 {
-  font-size: clamp(1.75rem, 2.8vw, 2.25rem);
-  font-weight: 650;
-  line-height: 1.12;
-  letter-spacing: -.03em;
+  font-family: var(--pf-font-title);
+  font-size: var(--pf-text-xl);
+  font-weight: var(--pf-weight-xl);
+  line-height: var(--pf-leading-xl);
+  letter-spacing: 0;
   color: var(--pf-ink);
   text-wrap: balance;
-}
-#feature :is(button, input, select, textarea, summary, a):focus-visible {
-  outline: 3px solid var(--pf-focus);
-  outline-offset: 2px;
 }
 
 #feature.pf-transfer .shortcut-options { border-top: 1px solid var(--pf-line); margin-top: 1.2rem; padding-top: 1rem; }

@@ -15,7 +15,6 @@
 .pf-trends select,.pf-trends input{width:100%;font-size:.9rem;font-weight:500}
 .pf-trends button{cursor:pointer;font-size:.85rem;font-weight:650;white-space:nowrap}
 .pf-trends button:hover:not(:disabled){border-color:var(--pf-accent,#5146dd);color:var(--pf-accent,#5146dd)}
-.pf-trends :focus-visible{outline:3px solid var(--pf-focus,#5146dd);outline-offset:2px}
 .pf-trends .trends-presets{display:flex;flex-wrap:wrap;gap:.4rem}
 .pf-trends .trends-presets button{padding:.45rem .65rem}
 .pf-trends .trends-presets button[aria-pressed=true]{background:var(--pf-accent,#5146dd);border-color:var(--pf-accent,#5146dd);color:var(--pf-on-accent,#fff)}

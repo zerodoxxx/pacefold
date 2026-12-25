@@ -137,35 +137,7 @@ document.addEventListener('click', event => {
   if (path.includes(sidebarMenu) || path.includes(menuToggle)) return;
   closeMenu(false);
 }, true);
-// Appearance: CSS applies the chosen dark theme. Picking any theme while the page is light switches to Dark.
-// While light, a hidden "(in Dark)" option is selected so re-picking the current theme still fires change.
-// Session only: nothing is stored, and focus, drafts and the feature stay in place.
-const darkTheme = document.querySelector('#dark-theme');
-if (darkTheme) {
-  const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
-  const pending = new Option('', '', false, false);
-  pending.hidden = true; pending.disabled = true;
-  darkTheme.prepend(pending);
-  const themes = [...darkTheme.options].filter(option => option.value);
-  let theme = darkTheme.value || 'midnight';
-  const isDark = () => {
-    const choice = document.querySelector('.appearance input[name="appearance"]:checked')?.value;
-    return choice === 'dark' || (choice !== 'light' && systemDark.matches);
-  };
-  const syncTheme = () => {
-    if (isDark()) { darkTheme.value = theme; return; }
-    pending.textContent = `${themes.find(option => option.value === theme)?.textContent || 'Midnight Fold'} (in Dark)`;
-    pending.selected = true;
-  };
-  darkTheme.addEventListener('change', () => {
-    theme = themes.some(option => option.value === darkTheme.value) ? darkTheme.value : 'midnight';
-    if (!isDark()) document.querySelector('.appearance input[value="dark"]').checked = true;
-    syncTheme();
-  });
-  document.querySelectorAll('.appearance input[name="appearance"]').forEach(input => input.addEventListener('change', syncTheme));
-  systemDark.addEventListener('change', syncTheme);
-  syncTheme();
-}
+// Appearance is CSS only (base.css). Session only: nothing is stored, and focus, drafts and the feature stay in place.
 nav.addEventListener('click', event => {
   const link = event.target.closest('a');
   if (!link) return;
@@ -514,6 +486,8 @@ async function start() {
     if (assets.has('/transfer/data.js')) {
       try { ({mergeStrongHistory} = await import('/transfer/data.js')); } catch { /* Existing views remain available. */ }
     }
+    // Creates the toast live region before any section needs it.
+    if (assets.has('/ui.js')) { try { await import('/ui.js'); } catch { /* Sections that need it import it themselves. */ } }
     await Promise.all(sections.map(async ([id]) => {
       const css = '/' + id + '/style.css', js = '/' + id + '/index.js';
       if (assets.has(css)) { const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = css; document.head.append(link); }

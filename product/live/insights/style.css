@@ -15,7 +15,6 @@
 .pf-insights input,.pf-insights select,.pf-insights button { font:inherit; }
 .pf-insights input,.pf-insights select { width:100%; min-width:0; height:2.8rem; border:1px solid var(--pf-line-strong, #c8cddc); border-radius:.4rem; background:var(--pf-surface, #fff); color:var(--pf-ink, #191d2b); padding:.45rem .65rem; font-weight:400; }
 .pf-insights button { min-height:2.7rem; border:1px solid var(--pf-accent, #176749); border-radius:.4rem; padding:.55rem 1rem; cursor:pointer; font-weight:600; }
-.pf-insights button:focus-visible,.pf-insights input:focus-visible,.pf-insights select:focus-visible { outline:3px solid var(--pf-focus, #176749); outline-offset:2px; }
 .pf-insights .ins-primary { background:var(--pf-accent, #176749); color:var(--pf-on-accent, #fff); }
 .pf-insights .ins-secondary { background:transparent; color:var(--pf-accent-ink, #165d42); }
 .pf-insights button:disabled { opacity:.6; cursor:wait; }
@@ -40,7 +39,6 @@
 .pf-insights .ins-finding-details summary { min-height:44px; display:flex; align-items:center; cursor:pointer; color:var(--pf-accent-ink, #165d42); font-weight:600; }
 .pf-insights .ins-finding-details summary::before { content:'▸'; margin-right:.5rem; }
 .pf-insights .ins-finding-details[open] summary::before { content:'▾'; }
-.pf-insights .ins-finding-details summary:focus-visible { outline:3px solid var(--pf-focus, #176749); outline-offset:2px; }
 .pf-insights .ins-section > button + button { margin-left:.5rem; }
 @media (max-width:36rem) { .pf-insights .ins-discovery-group { grid-template-columns:1fr; } .pf-insights .ins-discovery-group .ins-discovery-value { text-align:left; } .pf-insights .ins-section > button + button { margin:.5rem .5rem 0 0; } }
 @media (max-width:36rem) { .pf-insights .ins-chart-row { grid-template-columns:1fr auto; gap:.3rem .75rem; } .pf-insights .ins-track { grid-column:1 / -1; grid-row:2; } }
@@ -49,7 +47,6 @@
 .pf-insights .ins-adjustments summary,.pf-insights .ins-more > summary { cursor:pointer; min-height:44px; display:flex; align-items:center; font-weight:600; color:var(--pf-accent-ink, #165d42); }
 .pf-insights .ins-adjustments summary::before,.pf-insights .ins-more > summary::before { content:'▸'; margin-right:.5rem; }
 .pf-insights .ins-adjustments[open] summary::before,.pf-insights .ins-more[open] > summary::before { content:'▾'; }
-.pf-insights summary:focus-visible { outline:3px solid var(--pf-focus, #176749); outline-offset:2px; }
 .pf-insights .ins-more { border-top:1px solid var(--pf-line, #dde1eb); padding:.7rem 0; }
 .pf-insights .ins-more .ins-section { padding:1rem 0; }
 .pf-insights .ins-heading { margin-bottom:1rem; }
@@ -67,10 +64,8 @@
 .pf-insights .ins-finding { padding:1rem; margin:.5rem 0; }
 .pf-insights .ins-finding h3 { font-size:1.1rem; }
 .pf-insights .ins-comparison-options summary { min-height:44px; display:flex; align-items:center; cursor:pointer; color:var(--pf-accent-ink, #165d42); font-weight:600; }
-.pf-insights .ins-comparison-options summary:focus-visible { outline:3px solid var(--pf-focus, #176749); outline-offset:2px; }
 .pf-insights .ins-comparison-options select { max-width:28rem; }
 .pf-insights .ins-coverage summary { cursor:pointer; color:var(--pf-accent-ink, #165d42); font-weight:600; min-height:44px; display:flex; align-items:center; }
-.pf-insights .ins-coverage summary:focus-visible { outline:3px solid var(--pf-focus, #176749); outline-offset:2px; }
 @media (max-width:36rem) { .pf-insights .ins-presets { flex-wrap:nowrap; } .pf-insights .ins-presets button { flex:1; padding:.5rem .3rem; font-size:.9rem; white-space:nowrap; } }
 
 /* Give the finding the room to lead, with details available when needed. */

@@ -20,19 +20,18 @@ div#feature.pf-coach {padding:36px 0 48px}
 .pf-coach button[data-action=codex-stop] {background:var(--pf-surface,#fff);border-color:var(--pf-line-strong,#c8cddc);color:var(--pf-ink,#191d2b)}
 .pf-coach button[data-action=codex-stop]:hover:not(:disabled) {border-color:var(--pf-error,#9e2b32);color:var(--pf-error,#9e2b32)}
 .pf-coach button:disabled {opacity:.5;cursor:default}
-.pf-coach :focus-visible {outline:3px solid var(--pf-focus,#5146dd);outline-offset:2px}
 .pf-coach .codex {margin-top:1.8rem;display:flex;flex-direction:column;gap:.75rem}
 .pf-coach .examples {display:flex;flex-wrap:wrap;gap:.45rem;margin:.25rem 0;padding:0;border:0}
 .pf-coach .examples p {width:100%;margin:0 0 .15rem;color:var(--pf-muted,#5c6274);font-size:.86rem}
 .pf-coach .examples button {padding:.45rem .8rem;border-color:var(--pf-line,#dde1eb);background:var(--pf-surface,#fff);color:var(--pf-ink,#191d2b);font-size:.86rem;font-weight:550;border-radius:999px}
 .pf-coach .examples button:hover:not(:disabled) {border-color:var(--pf-accent,#5146dd);color:var(--pf-accent-ink,#3930a9);background:var(--pf-tint,#efedff)}
 .pf-coach .codex-composer {background:var(--pf-surface,#fff);border:1px solid var(--pf-line-strong,#c8cddc);border-radius:14px;padding:1rem 1.1rem .8rem;transition:border-color .15s ease}
-.pf-coach .codex-composer:focus-within {border-color:var(--pf-accent,#5146dd);outline:3px solid var(--pf-focus,#5146dd);outline-offset:2px}
+.pf-coach .codex-composer:focus-within {border-color:var(--pf-accent);box-shadow:0 0 0 3px var(--pf-ring)}
 .pf-coach .codex-composer.is-pending {border-color:var(--pf-line-strong,#c8cddc);background:var(--pf-subtle,#f4f7f5)}
 .pf-coach .codex-input-label {margin:0;gap:.2rem}
 .pf-coach .codex-input-label > span {font-size:.78rem;font-weight:650;color:var(--pf-muted,#5c6274);letter-spacing:.01em}
 .pf-coach .codex-composer textarea {border:0;border-radius:6px;background:transparent;padding:.5rem 0 .7rem;min-height:6rem;resize:vertical;display:block;font-size:1rem;line-height:1.45;box-shadow:none}
-div#feature.pf-coach .codex-composer textarea:focus-visible,.pf-coach .codex-composer textarea:focus-visible {outline:none}
+div#feature.pf-coach .codex-composer textarea:focus-visible,.pf-coach .codex-composer textarea:focus-visible {outline:none;box-shadow:none}
 .pf-coach .codex-composer-actions {display:flex;flex-wrap:wrap;align-items:center;gap:.45rem;border-top:1px solid var(--pf-line,#dde1eb);padding-top:.55rem;margin-top:.2rem}
 .pf-coach .codex-extra-actions {display:contents}
 .pf-coach .codex-extra-actions button[hidden] {display:block!important;visibility:hidden}

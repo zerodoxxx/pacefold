@@ -34,7 +34,6 @@
 .pf-journey button:hover:not(:disabled){color:var(--pf-accent,#5146dd);border-color:var(--pf-accent,#5146dd)}
 .pf-journey .journey-preset-group button[aria-pressed="true"]{background:var(--pf-accent,#5146dd);border-color:var(--pf-accent,#5146dd);color:var(--pf-on-accent,#fff)}
 .pf-journey .journey-preset-group button[aria-pressed="true"]:hover:not(:disabled){background:var(--pf-accent-hover,#4237c4);border-color:var(--pf-accent-hover,#4237c4);color:var(--pf-on-accent,#fff)}
-.pf-journey :focus-visible{outline:3px solid var(--pf-focus,#5146dd);outline-offset:2px}
 .pf-journey .journey-error{position:fixed;right:1rem;bottom:1rem;z-index:20;max-width:min(26rem,calc(100vw - 2rem));padding:.75rem 1rem;border:1px solid var(--pf-error,#a22e3c);border-radius:8px;background:var(--pf-error-tint,#fff0f1);color:var(--pf-error,#a22e3c);font-weight:650;box-shadow:0 4px 16px #0003}
 .pf-journey .journey-error:empty{display:none}
 .pf-journey .journey-results{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:1.5rem 2rem;margin-top:1.4rem}

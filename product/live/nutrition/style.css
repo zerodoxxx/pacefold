@@ -56,7 +56,6 @@ div#feature.pf-nutrition { padding: 36px 0 48px; }
 .pf-nutrition button.secondary:hover:not(:disabled) { border-color: var(--pf-accent, #5146dd); }
 .pf-nutrition button.link-button { padding: 5px 8px; color: var(--pf-accent-ink, #3930a9); background: transparent; }
 .pf-nutrition button:disabled, .pf-nutrition input:disabled { opacity: .55; cursor: wait; }
-.pf-nutrition :focus-visible { outline: 3px solid var(--pf-focus, #5146dd); outline-offset: 2px; }
 .pf-nutrition summary { cursor: pointer; font-weight: 650; min-height: 44px; display: flex; align-items: center; }
 .pf-nutrition .note { background: var(--pf-subtle, #f4f5fa); color: var(--pf-muted, #5c6274); padding: 11px 13px; border-left: 3px solid var(--pf-teal, #096f70); border-radius: 0 8px 8px 0; font-size: .86rem; margin-top: 14px; }
 .pf-nutrition .estimate-value { margin: 12px 0 2px; font-size: 1.7rem; font-weight: 700; letter-spacing: -.03em; }

@@ -12,7 +12,6 @@
 .pf-quit .small {font-size:.85rem}
 .pf-quit button,.pf-quit input,.pf-quit select {font:inherit}
 .pf-quit button {cursor:pointer; min-height:44px; border-radius:8px; font-weight:600; padding:10px 16px; border:1px solid transparent; background:transparent; color:var(--ink)}
-.pf-quit button:focus-visible,.pf-quit input:focus-visible,.pf-quit select:focus-visible {outline:3px solid var(--pf-focus, #176749); outline-offset:2px}
 .pf-quit button.primary {background:var(--violet); color:var(--pf-on-accent, #fff)}
 .pf-quit button.secondary {background:var(--pf-surface, #fff); border-color:var(--pf-line-strong, #c8cddc)}
 .pf-quit button.primary:hover {background:var(--pf-accent-hover, #10563b)}
@@ -31,7 +30,6 @@
 .pf-quit > .disclosure {border-top:1px solid var(--pf-line, #dde1eb)}
 .pf-quit > .disclosure > summary {cursor:pointer; padding:18px 0; font-size:1.05rem; font-weight:650; line-height:1.5}
 .pf-quit > .disclosure > .section {border-top:0; padding:0 0 24px}
-.pf-quit .disclosure > summary:focus-visible {outline:3px solid var(--pf-focus, #176749); outline-offset:2px}
 .pf-quit .timer-row {display:flex; align-items:center; gap:18px; margin-top:16px}
 .pf-quit .timer {font-variant-numeric:tabular-nums; font-size:2rem; letter-spacing:-.04em; min-width:4.4ch}
 .pf-quit [data-timer-button] {min-width:8.5rem}
@@ -52,7 +50,7 @@
 .pf-quit .bar {height:5px; border-radius:4px; background:var(--pf-subtle, #f4f5fa); margin-top:6px; overflow:hidden}
 .pf-quit .bar span {display:block; height:100%; background:var(--pf-accent, #176749); border-radius:4px}
 .pf-quit .history-item {padding:16px 12px; border-top:1px solid var(--pf-line, #dde1eb); border-radius:8px}
-.pf-quit .history-item:focus,.pf-quit [data-history]:focus {outline:3px solid var(--pf-focus, #176749); outline-offset:3px}
+.pf-quit .history-item:focus,.pf-quit [data-history]:focus {outline:2px solid var(--pf-focus); outline-offset:3px}
 .pf-quit [data-history] {padding-inline:0}
 .pf-quit .history-top {display:flex; justify-content:space-between; gap:10px; align-items:baseline}
 .pf-quit .source {font-size:.8rem; color:var(--muted)}
@@ -77,6 +75,5 @@
 .pf-quit .plan {background:var(--pf-subtle, #f4f5fa); border-radius:9px; padding:16px; overflow-wrap:anywhere}
 .pf-quit .pattern-details {margin-top:20px}
 .pf-quit .pattern-details summary {cursor:pointer; color:var(--pf-accent-ink, #165d42); font-weight:600; min-height:42px; padding:10px 0}
-.pf-quit .pattern-details summary:focus-visible {outline:3px solid var(--pf-focus, #176749); outline-offset:2px}
 .pf-quit .follow-up:not(:empty) {margin-top:16px; padding:14px; border:1px solid var(--pf-line, #dde1eb); border-radius:9px}
 .pf-quit .pattern-highlights {margin-top:22px}

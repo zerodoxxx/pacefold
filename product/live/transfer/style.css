@@ -10,7 +10,6 @@
 .pf-transfer .primary { background: var(--pf-accent,#176749); border-color: var(--pf-accent,#176749); color: var(--pf-on-accent,#fff); }
 .pf-transfer button:disabled { cursor: default; opacity: .55; }
 .pf-transfer button, .pf-transfer input[type=file]::file-selector-button { min-height: 44px; }
-.pf-transfer :focus-visible { outline: 3px solid var(--pf-focus,#176749); outline-offset: 3px; }
 .pf-transfer .hint, .pf-transfer .status { color: var(--pf-muted,#5c6274); font-size: .95rem; }
 .pf-transfer .phone-pairing { margin: 1.5rem 0 2rem; padding: clamp(1.25rem, 3vw, 1.75rem); background: var(--pf-surface,#fff); border-radius: .75rem; }
 .pf-transfer .phone-pairing h2 { margin-top: 0; }
@@ -64,7 +63,6 @@
 .pf-transfer .shortcut-connected button { margin-right: .5rem; }
 .pf-transfer .shortcut-download { display: inline-block; background: var(--pf-accent,#176749); border-radius: .45rem; color: var(--pf-on-accent,#fff); font-weight: 650; padding: .65rem .9rem; text-decoration: none; }
 #feature.pf-transfer .shortcut-download { color: var(--pf-on-accent,#fff); }
-.pf-transfer .shortcut-download:focus-visible { outline: 3px solid var(--pf-focus,#176749); outline-offset: 3px; }
 .pf-transfer .shortcut-note { color: var(--pf-muted,#5c6274); font-size: .9rem; }
 .pf-transfer .shortcut-values { max-width: 40rem; }
 .pf-transfer .shortcut-value { border-top: 1px solid var(--pf-line,#dddde6); padding: .6rem 0; }

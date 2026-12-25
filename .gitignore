@@ -212,3 +212,15 @@
 !/product/testing/trends/check.mjs
 !/product/testing/trends/test_vitals.py
 !/product/testing/training/windows.test.mjs
+!/docs/adr/index.html
+!/docs/adr/0022-inline-surfaces.html
+!/docs/adr/0023-matcha-dew-dark.html
+!/docs/adr/0024-command-palette.html
+!/product/live/ui.css
+!/product/live/ui.js
+!/product/live/icons.js
+!/product/live/profile/
+!/product/live/profile/**
+!/product/live/today/fold-strip.js
+!/product/live/palette.js
+!/product/testing/runtime/ui-format.test.mjs
