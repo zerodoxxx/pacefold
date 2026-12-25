@@ -1,4 +1,5 @@
 import { DAY, parseDay, day, median, rounded, bounds, evidence, createConversation } from './context.js';
+import { openPanel, closePanel, formatRange } from '../ui.js';
 const safeQuestion = text => text.length > 0 && text.length <= 400 && !/[\x00-\x1f\x7f]/.test(text) && !/(https?:\/\/|www\.|\b\S+@\S+\.\S+|\bsk-[\w-]+|\b(?:api[ _-]?key|password|secret|token)\b|(?:\+?\d[\d ()-]{7,}\d))/i.test(text.replace(/(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/g, ''));
 
 export function summarize() { return null; }
@@ -20,18 +21,14 @@ export function mount(host, ctx) {
     if (text) element.textContent = text;
     return element;
   };
-  const field = (labelText, input) => {const label = node('label'); label.append(node('span', {}, labelText), input); return label;};
-  const button = (label, action) => node('button', {'type':'button', 'data-action':action}, label);
-  const statusBox = message => {
-    const box = node('div', {class:'coach-feedback'});
-    const dismiss = button('Dismiss', 'dismiss-status');
-    dismiss.setAttribute('aria-label', 'Dismiss message');
-    dismiss.addEventListener('click', () => {message.textContent = '';});
-    box.append(message, dismiss);
-    return box;
-  };
+  const field = (labelText, input) => {const label = node('label', {class:'pf-field'}); label.append(node('span', {class:'pf-field__label'}, labelText), input); return label;};
+  const option = (labelText, input) => {const label = node('label', {class:'pf-checklist__option'}); label.append(input, node('span', {}, labelText)); return label;};
+  const button = (label, action, variant = 'secondary') => node('button', {type:'button', class:`pf-btn pf-btn--${variant}`, 'data-action':action}, label);
+  const group = (cls, ...children) => {const element = node('div', {class:cls}); element.append(...children); return element;};
+  const setBusy = (control, busy) => {if (busy) control.setAttribute('aria-busy', 'true'); else control.removeAttribute('aria-busy');};
   const title = node('h1', {}, 'Coach');
   const intro = node('p', {}, 'Ask about recorded history. Answers and conversation stay on this Mac unless you choose to share a question.');
+  const header = node('header', {class:'pf-page-header'}); header.append(title, intro);
   const dateGroup = node('div', {class:'dates'}), from = node('input', {type:'date', name:'from'}), to = node('input', {type:'date', name:'to'});
   dateGroup.append(field('From', from), field('To', to));
   const source = node('select', {name:'source'}), steps = Array.isArray(ctx.history?.apple?.steps) ? ctx.history.apple.steps : [];
@@ -39,24 +36,28 @@ export function mount(host, ctx) {
   source.append(node('option', {value:''}, 'Automatic source')); for (const name of sources) source.append(node('option', {value:name}, name));
   const log = node('div', {class:'conversation', 'aria-live':'polite'});
   const question = node('input', {type:'text', name:'question', maxlength:'500', autocomplete:'off', placeholder:'How was my sleep?'});
-  const askLocal = button('Ask locally', 'local'), reset = button('Clear conversation', 'reset');
+  const askLocal = button('Ask locally', 'local', 'primary'), reset = button('Clear conversation', 'reset', 'quiet');
+  const localActions = group('actions', askLocal, reset);
   const localStatus = node('p', {class:'local-status', 'aria-live':'polite'});
   const online = node('section', {class:'online'}), onlineTitle = node('h2', {}, 'Ask OpenAI');
   const onlineInfo = node('p', {}, 'Write a separate question to share. Leave out names, notes and personal details. The filter cannot catch every detail. OpenAI may retain some data even with storage disabled.');
   const onlineQuestion = node('input', {type:'text',name:'onlineQuestion',maxlength:'400',autocomplete:'off',placeholder:'Write a question for OpenAI'});
-  const options = node('fieldset'), legend = node('legend', {}, 'Choose dated summaries'); options.append(legend);
+  const options = node('fieldset', {class:'pf-checklist'}), legend = node('legend', {}, 'Choose dated summaries'), choices = node('div', {class:'pf-checklist__options'});
+  options.append(legend, choices);
   const share = {};
   for (const [key, label] of [['Sleep','Sleep'], ['Steps','Steps'], ['Workouts','Workouts']]) {
-    share[key] = node('input', {type:'checkbox',name:`share${key}`}); options.append(field(label, share[key]));
+    share[key] = node('input', {type:'checkbox',name:`share${key}`}); choices.append(option(label, share[key]));
   }
   const previewButton = button('Preview what will be shared','preview');
-  const previewArea = node('dialog', {class:'preview',hidden:'', 'aria-labelledby':'coach-preview-title'});
-  const previewText = node('pre', {hidden:''}), previewSummary = node('div', {class:'preview-summary'}), consent = node('input', {type:'checkbox',name:'consent'}), send = button('Send to OpenAI','send'), cancel = button('Cancel','cancel');
-  send.disabled = true; previewArea.append(node('h3', {id:'coach-preview-title'}, 'Review what will be shared'), previewSummary, previewText, field('I intend to share this question and these summaries with OpenAI', consent), send, cancel);
-  const status = node('p', {role:'status'});
+  previewButton.setAttribute('aria-controls', 'coach-preview');
+  previewButton.setAttribute('aria-expanded', 'false');
+  const previewArea = node('div', {class:'preview pf-panel', id:'coach-preview', role:'region', 'aria-labelledby':'coach-preview-title', hidden:''});
+  const previewText = node('pre', {hidden:''}), previewSummary = node('div', {class:'preview-summary'}), consent = node('input', {type:'checkbox',name:'consent'}), send = button('Send to OpenAI','send','primary'), cancel = button('Cancel','cancel','quiet');
+  send.disabled = true; previewArea.append(node('h3', {id:'coach-preview-title', class:'pf-panel__title'}, 'Review what will be shared'), previewSummary, previewText, option('I intend to share this question and these summaries with OpenAI', consent), group('pf-panel__footer', cancel, send));
+  const status = node('p', {class:'online-status', role:'status'});
   const onlineForm = node('div');
-  onlineForm.append(onlineInfo, field('Question for OpenAI', onlineQuestion), options, previewButton, previewArea);
-  online.append(onlineTitle, statusBox(status), onlineForm);
+  onlineForm.append(onlineInfo, field('Question for OpenAI', onlineQuestion), options, group('online-actions', previewButton, previewArea));
+  online.append(onlineTitle, onlineForm, status);
   const examples = node('div', {class:'examples', 'aria-label':'Example questions'});
   examples.append(node('p', {}, 'Choose a starting question, then edit it if you like.'));
   for (const [label, prompt] of [
@@ -74,7 +75,7 @@ export function mount(host, ctx) {
   }
   const hint = node('p', {class:'hint'}, 'Try a follow-up such as “Why?” or “What about last week?”');
   const dateHelp = node('p', {class:'date-help'}, 'New questions use these dates. Follow-ups keep their previous dates until you change them.');
-  const adjustments = node('details', {class:'adjustments'});
+  const adjustments = node('details', {class:'adjustments pf-disclosure'});
   const quickDates = node('div', {class:'quick-dates'});
   for (const days of [7, 28]) {
     const choice = button(`Last ${days} days`, 'quick-date');
@@ -83,25 +84,23 @@ export function mount(host, ctx) {
   }
   adjustments.append(node('summary', {}, 'Adjust dates and source'), quickDates, dateGroup, dateHelp, ...(sources.length > 1 ? [field('Step source', source)] : [source]));
   if (sources.length <= 1) source.hidden = true;
-  const localFeedback = statusBox(localStatus);
-  host.replaceChildren(title, intro, field('Your question', question), askLocal, reset, localFeedback, examples, hint, adjustments, online, log);
+  host.replaceChildren(header, field('Your question', question), localActions, localStatus, examples, hint, adjustments, online, log);
   let clearCodex = () => {};
   if (typeof ctx.codexAvailable === 'boolean') {
     const available = ctx.codexAvailable && typeof ctx.askCodex === 'function';
     const claudeAvailable = ctx.claudeAvailable === true && typeof ctx.askClaude === 'function';
     intro.textContent = 'Ask about your history and ask follow-up questions.';
-    const legacy = node('details', {class:'legacy'});
+    const legacy = node('details', {class:'legacy pf-disclosure'});
     const summary = node('summary', {}, available ? 'Other ways to ask' : (onlineAvailable ? 'Local answers and OpenAI' : 'Local answers'));
-    if (available) legacy.classList.add('is-codex-secondary');
-    legacy.append(summary, field('Your question', question), askLocal, reset, localFeedback, examples, hint, adjustments, online, log);
+    legacy.append(summary, field('Your question', question), localActions, localStatus, examples, hint, adjustments, online, log);
     const codex = node('section', {class:'codex'});
     const input = node('textarea', {name:'codexQuestion', maxlength:'1000', rows:'3', placeholder:'What would you like to understand?'});
-    const ask = button('Ask Codex', 'codex'), clear = button('Clear conversation', 'codex-reset'), stop = button('Stop waiting', 'codex-stop');
+    const ask = button('Ask Codex', 'codex', 'primary'), clear = button('Clear conversation', 'codex-reset', 'quiet'), stop = button('Stop waiting', 'codex-stop');
     const askClaude = button('Ask Claude', 'claude');
     clear.hidden = true; stop.hidden = true;
     const composer = node('div', {class:'codex-composer'});
     const inputLabel = field('Your question', input);
-    inputLabel.className = 'codex-input-label';
+    inputLabel.classList.add('codex-input-label');
     const composerActions = node('div', {class:'codex-composer-actions'});
     composerActions.append(ask, askClaude);
     const extraActions = node('div', {class:'codex-extra-actions'});
@@ -126,6 +125,7 @@ export function mount(host, ctx) {
     const unavailableText = 'Codex CLI is unavailable. Install Codex and sign in, then restart Pacefold. Use the local composer above.';
     if (!available) { feedback.textContent = unavailableText; feedback.dataset.state = 'unavailable'; legacy.open = true; }
     ask.disabled = !available; askClaude.disabled = !claudeAvailable;
+    const idle = () => { ask.disabled = !available; askClaude.disabled = !claudeAvailable; setBusy(ask, false); setBusy(askClaude, false); stop.hidden = true; composer.classList.remove('is-pending'); };
     const addMessage = (container, who, text, cls) => {
       const item = node('p', cls ? {class:cls} : {});
       item.append(node('strong', {}, who), document.createTextNode(text));
@@ -140,6 +140,7 @@ export function mount(host, ctx) {
       if (!value) { feedback.textContent = 'Enter a question to get started.'; feedback.dataset.state = 'error'; input.focus({preventScroll:true}); return; }
       const request = new AbortController(), current = turn;
       pending = request; ask.disabled = true; askClaude.disabled = true; stop.hidden = false;
+      setBusy(isClaude ? askClaude : ask, true);
       composer.classList.add('is-pending');
       feedback.textContent = `Asking ${provider} about your history…`;
       feedback.dataset.state = 'pending';
@@ -152,7 +153,7 @@ export function mount(host, ctx) {
         addMessage(entry, provider, result.answer, 'codex-msg codex-msg-assistant');
         if (requestLabel(result.requestId)) entry.append(node('p', {class:'request-id'}, requestLabel(result.requestId)));
         if (result.evidence.length) {
-          const details = node('details', {class:'codex-evidence'});
+          const details = node('details', {class:'codex-evidence pf-disclosure'});
           details.append(node('summary', {}, 'View local evidence'));
           const list = node('ul');
           for (const line of result.evidence) if (typeof line === 'string') list.append(node('li', {}, line));
@@ -181,51 +182,28 @@ export function mount(host, ctx) {
         feedback.textContent = [messages[error?.code] || messages.unavailable, requestLabel(error?.requestId)].filter(Boolean).join(' ');
         feedback.dataset.state = 'error';
       } finally {
-        if (pending === request) { pending = null; ask.disabled = !available; askClaude.disabled = !claudeAvailable; stop.hidden = true; composer.classList.remove('is-pending'); }
+        if (pending === request) { pending = null; idle(); }
       }
     };
     ask.addEventListener('click', () => sendProvider('Codex'));
     askClaude.addEventListener('click', () => sendProvider('Claude'));
     input.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); sendProvider('Codex'); } });
-    clearCodex = () => { turn++; pending?.abort(); pending = null; codexContext = null; history.replaceChildren(); input.value = ''; ask.disabled = !available; askClaude.disabled = !claudeAvailable; clear.hidden = true; stop.hidden = true; suggestions.hidden = false; composer.classList.remove('is-pending'); feedback.textContent = available ? '' : unavailableText; if (available) delete feedback.dataset.state; else feedback.dataset.state = 'unavailable'; };
-    stop.addEventListener('click', () => { turn++; pending?.abort(); pending = null; ask.disabled = !available; askClaude.disabled = !claudeAvailable; stop.hidden = true; composer.classList.remove('is-pending'); feedback.textContent = 'Stopped waiting. Your question is still here.'; feedback.dataset.state = 'idle'; input.focus({preventScroll:true}); });
+    clearCodex = () => { turn++; pending?.abort(); pending = null; codexContext = null; history.replaceChildren(); input.value = ''; idle(); clear.hidden = true; suggestions.hidden = false; feedback.textContent = available ? '' : unavailableText; if (available) delete feedback.dataset.state; else feedback.dataset.state = 'unavailable'; };
+    stop.addEventListener('click', () => { turn++; pending?.abort(); pending = null; idle(); feedback.textContent = 'Stopped waiting. Your question is still here.'; feedback.dataset.state = 'idle'; input.focus({preventScroll:true}); });
     clear.addEventListener('click', () => { clearCodex(); input.focus({preventScroll:true}); });
-    codex.append(composer, statusBox(feedback), notice, claudeAvailability, suggestions);
-    const modes = node('div', {class:'coach-modes', 'aria-label':'Other ways to ask'});
-    const openLocal = button('Ask locally', 'open-local');
-    openLocal.setAttribute('aria-expanded', 'false');
-    openLocal.addEventListener('click', () => { legacy.open = true; });
-    modes.append(openLocal);
-    const modeButtons = [openLocal];
-    if (onlineAvailable) {
-      const openOnline = button('Ask OpenAI with a key', 'open-openai');
-      openOnline.setAttribute('aria-expanded', 'false');
-      openOnline.addEventListener('click', () => { legacy.open = true; });
-      modes.append(openOnline);
-      modeButtons.push(openOnline);
-    } else {
-      modes.append(node('span', {class:'coach-modes-note'}, 'OpenAI needs a server key.'));
-    }
-    legacy.addEventListener('toggle', () => {
-      for (const btn of modeButtons) btn.setAttribute('aria-expanded', String(legacy.open));
-    });
-    if (available) host.replaceChildren(title, intro, codex, modes, legacy, history);
-    else { intro.textContent = 'Ask about your history on this Mac. You can also use Codex when it is available.'; host.replaceChildren(title, intro, legacy, codex, history); }
+    codex.append(composer, feedback, notice, claudeAvailability, suggestions);
+    if (available) host.replaceChildren(header, codex, legacy, history);
+    else { intro.textContent = 'Ask about your history on this Mac. You can also use Codex when it is available.'; host.replaceChildren(header, legacy, codex, history); }
   }
-  const invalidate = () => {preview = null; consent.checked = false; send.disabled = true; previewText.textContent = ''; previewSummary.replaceChildren(); if (previewArea.open) previewArea.close(); previewArea.hidden = true;};
-  previewArea.addEventListener('cancel', event => {event.preventDefault(); invalidate(); previewButton.focus({preventScroll:true});});
+  // Closing the review by any route drops the preview and its consent, so the next one starts unchecked.
+  const clearPreview = () => {preview = null; consent.checked = false; send.disabled = true; previewText.textContent = ''; previewSummary.replaceChildren();};
+  const invalidate = () => {closePanel(previewArea, {restoreFocus:false}); clearPreview();};
+  previewArea.addEventListener('close', clearPreview);
   const setDefaults = () => {const today = parseDay(ctx.today()); to.value = today === null ? '' : day(today); from.value = today === null ? '' : day(today - 6 * DAY);};
   setDefaults();
   const append = (who, text, range) => {
     const p = node('p'); p.append(node('strong', {}, `${who} `), document.createTextNode(text));
-    if (range) {
-      const label = node('span', {class:'question-range'});
-      const format = value => new Intl.DateTimeFormat(undefined, {day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(value + 'T00:00:00Z'));
-      label.append(node('time', {datetime:range.from}, format(range.from)));
-      if (range.to !== range.from) label.append(document.createTextNode(' – '), node('time', {datetime:range.to}, format(range.to)));
-      label.append(document.createTextNode(` · ${range.span} ${range.span === 1 ? 'day' : 'days'}`));
-      p.append(label);
-    }
+    if (range) p.append(node('span', {class:'question-range', 'data-from':range.from, 'data-to':range.to}, `${formatRange(range.from, range.to)}, ${range.span} ${range.span === 1 ? 'day' : 'days'}`));
     log.append(p);
   };
   const sayLocal = () => {
@@ -296,12 +274,11 @@ export function mount(host, ctx) {
     if (Object.keys(summary).length === 2) { status.textContent = 'Choose at least one summary to share.'; return; }
     preview = {question: q, summary, confirmed: true};
     previewText.textContent = JSON.stringify({question: q, summary}, null, 2);
-    previewSummary.append(node('p', {}, `Question: ${q}`), node('p', {}, `Dates: ${summary.from} to ${summary.to}`));
+    previewSummary.append(node('p', {}, `Question: ${q}`), node('p', {}, `Dates: ${formatRange(summary.from, summary.to)}`));
     if (summary.sleepDays !== undefined) previewSummary.append(node('p', {}, `Sleep: median ${summary.medianSleepMinutes} minutes across ${summary.sleepDays} recorded days`));
     if (summary.stepDays !== undefined) previewSummary.append(node('p', {}, `Steps: median ${summary.medianSteps} across ${summary.stepDays} recorded days`));
     if (summary.workoutDays !== undefined) previewSummary.append(node('p', {}, `Workouts: ${summary.sessions} sessions across ${summary.workoutDays} recorded days`));
-    previewArea.hidden = false;
-    previewArea.showModal();
+    openPanel(previewButton, previewArea);
   };
   for (const input of [from, to, source, onlineQuestion, ...Object.values(share)]) input.addEventListener('input', invalidate);
   for (const input of [from, to]) input.addEventListener('input', () => conversation.setDates());
@@ -310,18 +287,20 @@ export function mount(host, ctx) {
   askLocal.addEventListener('click', sayLocal);
   question.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); sayLocal(); } });
   previewButton.addEventListener('click', makePreview);
-  cancel.addEventListener('click', () => {invalidate(); previewButton.focus({preventScroll:true});});
+  cancel.addEventListener('click', () => closePanel(previewArea));
   send.addEventListener('click', async () => {
     if (!preview || !consent.checked || activeRequest) return;
     const payload = preview, turn = generation;
     const request = {};
     activeRequest = request;
+    previewButton.focus({preventScroll:true});
     invalidate();
+    setBusy(send, true);
     status.textContent = 'Waiting for OpenAI…';
     try {
       const result = await ctx.ask(payload);
       if (turn === generation) {
-        append('You shared', `${payload.question} (${payload.summary.from} to ${payload.summary.to})`);
+        append('You shared', `${payload.question} (${formatRange(payload.summary.from, payload.summary.to)})`);
         append('OpenAI', typeof result?.answer === 'string' ? result.answer : 'No answer was available.');
         const answer = log.lastElementChild;
         if (requestLabel(result?.requestId)) log.append(node('p', {class:'request-id'}, requestLabel(result.requestId)));
@@ -335,6 +314,7 @@ export function mount(host, ctx) {
     } finally {
       if (activeRequest === request) {
         activeRequest = null;
+        setBusy(send, false);
         updateSend();
       }
     }
@@ -343,6 +323,7 @@ export function mount(host, ctx) {
     generation++;
     conversation.reset();
     activeRequest = null;
+    setBusy(send, false);
     invalidate();
     log.replaceChildren();
     question.value = '';

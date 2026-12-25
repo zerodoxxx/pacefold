@@ -8,7 +8,8 @@ const dir = await mkdtemp(join(tmpdir(), 'coach-browser-'));
 try {
   const moduleUrl = pathToFileURL(resolve('product/live/coach/index.js')).href;
   const cssUrl = pathToFileURL(resolve('product/live/coach/style.css')).href;
-  const html = `<!doctype html><link rel="stylesheet" href="${cssUrl}"><meta name="viewport" content="width=device-width"><div class="pf-coach"></div><output id="result">waiting</output><script type="module">
+  const shared = ['base.css', 'ui.css'].map(name => `<link rel="stylesheet" href="${pathToFileURL(resolve('product/live', name)).href}">`).join('');
+  const html = `<!doctype html>${shared}<link rel="stylesheet" href="${cssUrl}"><meta name="viewport" content="width=device-width"><div class="pf-coach"></div><output id="result">waiting</output><script type="module">
 import {mount} from ${JSON.stringify(moduleUrl)};
 const requests=[]; let pendingResolve, pending = false, failure = false; const host=document.querySelector('.pf-coach');
 mount(host,{today:()=> '2024-02-07', history:{apple:{sleep:[{date:'2024-02-05',minutes:420},{date:'2024-02-06',minutes:480}],steps:[{source:"A",date:"2024-02-05",count:500},{source:"Phone",date:"2024-02-05",count:0},{source:"Phone",date:"2024-02-06",count:20}]},strong:{sessions:[{start:'2024-02-05T10:00',notes:'SECRET_NOTE'},{start:'2024-02-06T10:00'}]}},summary:()=>null,aiAvailable:true,ask:async payload=>{requests.push(payload); if (failure) throw Object.assign(Error('private failure'),{requestId:'1111111111111111'}); if (pending) return await new Promise(resolve => pendingResolve = resolve); return {answer:'Test answer',requestId:'abcdef0123456789'}}});
@@ -19,21 +20,40 @@ if(!host.textContent.includes('Phone') || !host.textContent.includes('2 recorded
 change('[name=question]','How was sleep? SECRET_TRANSCRIPT');click('[data-action=local]');
 if(!host.textContent.includes('450')||!host.textContent.includes('2 recorded')) throw Error('local evidence');
 change('[name=onlineQuestion]','How can I fit strength training around short sleep?');click('[name=shareSleep]');click('[name=shareWorkouts]');
-const previewTop=$('[data-action=preview]').getBoundingClientRect().top, previewScroll=window.scrollY;
+// Opening the review may scroll to it, so compare the trigger's place in the document, not in the viewport.
+const pageTop=()=>$('[data-action=preview]').getBoundingClientRect().top+window.scrollY;
+const onScreen=s=>{const r=$(s).getBoundingClientRect();return r.top>=0 && r.bottom<=innerHeight;};
+const previewTop=pageTop();
+const escape=()=>document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+// A disabled button ignores clicks; re-enabling it here proves the handler itself refuses without a preview and consent.
+const forceSend=()=>{const b=$('[data-action=send]');b.disabled=false;b.click();b.disabled=true;};
+const sendShown=()=>$('[data-action=send]').getClientRects().length>0;
+if(sendShown() || !$('[data-action=send]').disabled) throw Error('send offered without a preview');
+forceSend();if(requests.length) throw Error('sent without a preview');
 click('[data-action=preview]');
-if(Math.abs($('[data-action=preview]').getBoundingClientRect().top-previewTop)>1 || window.scrollY!==previewScroll) throw Error('Preview moved page');
-if(!$('.preview').open || !$('.preview').matches(':modal')) throw Error('Preview is not a dialog');
-$('.preview').dispatchEvent(new Event('cancel',{cancelable:true}));
-if(!$('.preview').hidden || $('.preview').open || document.activeElement!==$('[data-action=preview]') || window.scrollY!==previewScroll) throw Error('Preview escape failed');
+const reviewTop=$('.preview').getBoundingClientRect().top;
+if(reviewTop<0 || reviewTop>=innerHeight || Math.abs(pageTop()-previewTop)>4) throw Error('review opened out of view or moved its trigger');
+if($('.preview').hidden || document.querySelector('dialog') || !sendShown() || $('.preview .pf-panel__footer [data-action=cancel]+[data-action=send]')===null) throw Error('review is not inline with send in its footer');
+if(document.activeElement!==$('[name=consent]') || !$('[data-action=send]').disabled) throw Error('review focus and consent');
+forceSend();if(requests.length) throw Error('sent before consent');
+escape();
+if(!$('.preview').hidden || document.activeElement!==$('[data-action=preview]') || !onScreen('[data-action=preview]') || requests.length) throw Error('Preview escape failed');
+click('[data-action=preview]');click('[name=consent]');if($('[data-action=send]').disabled) throw Error('consent does not enable send');
+$('[data-action=send]').focus();escape();
+if(!$('.preview').hidden || sendShown() || !$('[data-action=send]').disabled || document.activeElement!==$('[data-action=preview]') || !onScreen('[data-action=preview]')) throw Error('escape from send failed');
 click('[data-action=preview]');
+if($('[name=consent]').checked) throw Error('consent survived closing the review');
 if(requests.length) throw Error('sent before consent');
 let shown = JSON.parse(host.querySelector('.preview pre').textContent);
 if(!$('.preview-summary').textContent.includes('median 450 minutes') || !$('.preview-summary').textContent.includes('2 sessions')) throw Error('human-readable preview');
 click('[name=consent]');click('[name=shareWorkouts]');if(!$('[data-action=send]').disabled || $('[name=consent]').checked) throw Error('stale consent');
 click('[name=shareWorkouts]');click('[data-action=preview]');
 if(!host.textContent.includes('450')||!host.textContent.includes('How can I fit')) throw Error('preview missing');
-click('[name=consent]');click('[data-action=send]');await Promise.resolve();
-if(Math.abs($('[data-action=preview]').getBoundingClientRect().top-previewTop)>1 || window.scrollY!==previewScroll) throw Error('Online answer moved page');
+click('[name=consent]');
+// The review is already open and in view; sending and answering must leave the page where it is.
+const sendTop=$('[data-action=preview]').getBoundingClientRect().top, sendScroll=window.scrollY;
+click('[data-action=send]');await Promise.resolve();
+if(Math.abs($('[data-action=preview]').getBoundingClientRect().top-sendTop)>1 || window.scrollY!==sendScroll || !$('.preview').hidden) throw Error('Online answer moved page');
 if(!host.textContent.includes('Request ID abcdef0123456789')) throw Error('OpenAI success ID missing');
 if(document.activeElement.textContent !== 'OpenAI Test answer') throw Error('OpenAI answer lost focus');
 if(JSON.stringify(shown)!==JSON.stringify({question:requests[0].question,summary:requests[0].summary})) throw Error('preview differs from request');
@@ -55,14 +75,14 @@ if(host.textContent.includes('abcdef0123456789')) throw Error('OpenAI ID survive
 change('[name=from]','2024-01-01');change('[name=to]','2024-02-07');
 change('[name=question]','sleep last 7 days');click('[data-action=local]');
 const labels=()=>[...host.querySelectorAll('.question-range')];
-const dates=label=>[...label.querySelectorAll('time')].map(t=>t.dateTime).join(',');
+const dates=label=>[...new Set([label.dataset.from,label.dataset.to])].join(',');
 if(dates(labels().at(-1))!=='2024-02-01,2024-02-07' || !labels().at(-1).textContent.includes('7 days')) throw Error('explicit question range');
 change('[name=question]','Why?');click('[data-action=local]');
 if(dates(labels().at(-1))!=='2024-02-01,2024-02-07') throw Error('follow-up lost range');
 change('[name=question]','How was my workout frequency?');click('[data-action=local]');
 const savedLabel=labels().at(-1);
 if(dates(savedLabel)!=='2024-01-01,2024-02-07' || !savedLabel.textContent.includes('38 days') || !host.textContent.includes('2 recorded workouts')) throw Error('new question selected range');
-if(savedLabel.parentElement.nextElementSibling.textContent.includes('2024-01-01 to 2024-02-07')) throw Error('duplicate answer dates');
+if(savedLabel.textContent.includes('2024-01-01') || savedLabel.parentElement.nextElementSibling.textContent.includes('2024-01-01 to 2024-02-07')) throw Error('duplicate answer dates');
 change('[name=from]','2024-02-05');change('[name=to]','2024-02-05');
 if(dates(savedLabel)!=='2024-01-01,2024-02-07') throw Error('earlier range changed');
 change('[name=question]','Why?');click('[data-action=local]');
@@ -147,8 +167,8 @@ unavailableCleanup();
 let claudeCalls=[], codexOnlyCalls=[], resolveClaude, rejectClaude;
 const claudeCleanup=mount(host,{today:()=> '2024-02-07',history:{apple:{},strong:{}},codexAvailable:true,claudeAvailable:true,askCodex:payload=>{codexOnlyCalls.push(payload);return Promise.resolve({answer:'Codex reply',evidence:[],context:{metrics:['sleep']}});},askClaude:(payload,signal)=>{claudeCalls.push({payload,signal});return new Promise((resolve,reject)=>{resolveClaude=resolve;rejectClaude=reject;});}});
 if(!$('[data-action=claude]') || !host.textContent.includes('Enter sends to Codex') || !host.textContent.includes('structured follow-up context')) throw Error('Claude action and disclosure');
-change('[name=codexQuestion]','My sleep');$('[name=codexQuestion]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));await Promise.resolve();await Promise.resolve();
-if(codexOnlyCalls.length!==1 || claudeCalls.length) throw Error('Enter must select Codex');
+change('[name=codexQuestion]','My sleep');if(!$('.preview').hidden) throw Error('review open before Codex');$('[name=codexQuestion]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));await Promise.resolve();await Promise.resolve();
+if(codexOnlyCalls.length!==1 || claudeCalls.length || !$('.preview').hidden) throw Error('Enter must select Codex and open no review');
 change('[name=codexQuestion]','Follow up');click('[data-action=claude]');
 if(claudeCalls.length!==1 || claudeCalls[0].payload.context.metrics[0]!=='sleep' || codexOnlyCalls.length!==1 || !$('[data-action=codex]').disabled) throw Error('Claude request and shared context');
 click('[data-action=claude]');if(claudeCalls.length!==1) throw Error('Claude duplicate request');

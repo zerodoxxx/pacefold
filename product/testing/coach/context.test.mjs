@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createConversation} from '../../live/coach/context.js';
+import {formatDay,formatRange} from '../../live/ui.js';
 const fixture = () => {
   let requests = 0;
   const ctx = {today:()=> '2024-02-07', history:{apple:{sleep:[{date:'2024-02-05',minutes:420},{date:'2024-02-06',minutes:480}],steps:[{date:'2024-02-05',source:'Phone',count:0},{date:'2024-02-06',source:'Phone',count:20}]},strong:{sessions:[]}}, summary:id=>id==='nutrition'?{todayProteinG:987,templateCount:2}:null, get:()=>({profile:{goals:'SECRET_PRIVATE'}}), ask:()=>{requests++;}};
@@ -77,7 +78,7 @@ test('recap connects dated observations with a local goal without leaking its te
     get:()=>({profile:{goals:'Eat more protein PRIVATE'}}),
     summary:id=>id==='nutrition'?{todayProteinG:53}:null});
   const result=ask(c,'weekly recap');
-  assert.match(result.text,/415.*2024-02-07.*53 g/);
+  assert.match(result.text,new RegExp(`415.*${formatDay('2024-02-07')}.*53 g`));
   assert.equal(result.target,'nutrition');
   assert.doesNotMatch(JSON.stringify(result),/PRIVATE/);
   assert.doesNotMatch(ask(c,'what about last week?').text,/53 g/);
@@ -88,7 +89,7 @@ test('separate Insights dates and empty comparison groups are explicit', () => {
     quit:{interventionAttempts:2,knownOutcomes:0,helpedOutcomes:0},
     training:{asOf:'2024-02-07',comparableLifts:0,improvingLifts:0,decliningLifts:0}
   }[id])});
-  assert.match(ask(c,'energy').text,/2024-01-01.*2024-02-06.*12 of 37/);
+  assert.match(ask(c,'energy').text,new RegExp(`${formatRange('2024-01-01','2024-02-06')}.*12 of 37`));
   assert.doesNotMatch(ask(c,'quit').text,/out of 0/);
   assert.doesNotMatch(ask(c,'strength').text,/out of 0/);
 });
@@ -138,7 +139,7 @@ test('historical strength uses matching dated lift evidence, never a current sna
  const sessions=[];
  for (const [date,load] of [['2025-01-05',50],['2025-01-07',50],['2025-02-03',55],['2025-02-07',55]]) sessions.push({start:date+' 10:00:00',sets:[{exercise:'Bench Press',reps:5,load,unit:'kg'}]});
  const c=createConversation({today:()=> '2026-02-21',history:{strong:{sessions}},get:()=>({}),summary:()=>({asOf:'2025-02-07',comparableLifts:99,improvingLifts:99,decliningLifts:0})});
- const r=ask(c,'strength in February 2025'); assert.match(r.text,/1 improving.*1 comparable/); assert.doesNotMatch(r.text,/99/); assert.match(r.text,/2025-01-04.*2025-01-31/);
+ const r=ask(c,'strength in February 2025'); assert.match(r.text,/1 improving.*1 comparable/); assert.doesNotMatch(r.text,/99/); assert.match(r.text,new RegExp(formatRange('2025-01-04','2025-01-31')));
 });
 test('unsupported relative dates and multiple years request clarification',()=>{
  const {c}=fixture();
@@ -166,7 +167,7 @@ test('local movement questions show frequency, sets and safely comparable progre
  const result=ask(c,'How are push, pull and legs progressing?');
  assert.equal(result.target,'training'); assert.match(result.text,/2 workouts.*2.*week.*4.*sets/i);
  assert.match(result.text,/Push.*\+10%/i); assert.match(result.text,/Legs.*unavailable/i);
- assert.match(result.text,/confirm.*unit/i); assert.match(result.text,/2024-01-25.*2024-01-31/);
+ assert.match(result.text,/confirm.*unit/i); assert.match(result.text,new RegExp(formatRange('2024-01-25','2024-01-31')));
  assert.match(ask(c,'Why?').text,/Push.*\+10%/i);
  assert.match(ask(c,'PPL').text,/Push.*\+10%/i);
  assert.match(ask(c,'How are my leg days progressing?').text,/Legs.*unavailable/i);
