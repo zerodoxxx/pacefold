@@ -141,6 +141,12 @@ export function foldStrip(week, {selected, roving, onSelect, onRove, onEscape}) 
     item.append(swatch, el('span', title));
     list.append(item);
   }
+  const done = el('li');
+  const corner = el('span', '', 'fold-swatch');
+  corner.dataset.done = '';
+  corner.setAttribute('aria-hidden', 'true');
+  done.append(corner, el('span', 'Plan done'));
+  list.append(done);
   legend.append(el('span', 'Rows from the top:', 'fold-order'), list);
   element.append(grid, legend);
   return {

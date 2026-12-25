@@ -1,4 +1,5 @@
 import {formatMoment, previewFile, resolvePreview, sessionSummary} from './transfer/data.js';
+import {duration} from './transfer/index.js';
 import {askFirst, button, createPanel, openSteady} from './shortcut-setup.js';
 import {closePanel, formatDay} from './ui.js';
 
@@ -229,7 +230,7 @@ export function mountSync(host, app) {
       const list = make('ul');
       for (const change of state.changes) {
         const [label, unit] = labels[change.field] || [change.field,''];
-        const value = reading => change.field === 'strongSessions' ? sessionSummary(reading) : `${Number(reading).toLocaleString()}${unit}`;
+        const value = reading => change.field === 'strongSessions' ? sessionSummary(reading) : change.field === 'sleepMinutes' ? duration(reading) : `${Number(reading).toLocaleString()}${unit}`;
         const date = change.field === 'strongSessions' ? formatMoment(change.date) : formatDay(change.date);
         list.append(make('li', `${date}, ${change.field === 'strongSessions' ? 'Strong session' : label}: saved ${value(change.saved)}, phone ${value(change.phone)}`));
       }

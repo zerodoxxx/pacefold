@@ -26,7 +26,9 @@
 .pf-today .fold-head { position: relative; display: flex; flex: none; flex-direction: column; align-items: center; justify-content: center; height: 40px; padding-top: 6px; border-radius: var(--pf-radius-sm); font-size: var(--pf-text-xs); line-height: var(--pf-leading-xs); font-variant-numeric: tabular-nums; }
 .pf-today .fold-day:last-child .fold-head { font-weight: 600; }
 /* Plan done: the plan card's folded corner at 12px, in the column's corner, above the date. */
-.pf-today .fold-head[data-done]::after { content: ""; position: absolute; top: -2px; right: -2px; width: 12px; height: 12px; border-bottom-left-radius: 2px; background: linear-gradient(225deg, var(--pf-paper) 0 50%, var(--pf-fold-corner) 50%); }
+.pf-today .fold-head[data-done]::after, .pf-today .fold-swatch[data-done]::after { content: ""; position: absolute; top: -2px; right: -2px; width: 12px; height: 12px; border-bottom-left-radius: 2px; background: linear-gradient(225deg, var(--pf-paper) 0 50%, var(--pf-fold-corner) 50%); }
+.pf-today .fold-swatch[data-done] { position: relative; }
+.pf-today .fold-swatch[data-done]::after { top: 0; right: 0; }
 .pf-today .fold-cell { position: relative; display: block; flex: none; height: 22px; overflow: hidden; border-radius: var(--pf-radius-sm); background: color-mix(in srgb, var(--metric) 14%, var(--pf-surface)); text-align: left; }
 .pf-today .fold-cell[data-empty] { border: 1.5px dashed var(--pf-line-strong); background: transparent; }
 /* A lighter fill with a solid end keeps the value on top of it readable. */
@@ -101,6 +103,6 @@
 @media (forced-colors: active) {
   .pf-today .fold-cell:not([data-empty]) { border: 1px solid CanvasText; }
   .pf-today .fold-bar { top: auto; height: 4px; border: 0; background: CanvasText; forced-color-adjust: none; }
-  .pf-today .fold-head[data-done]::after { background: CanvasText; clip-path: polygon(0 0, 100% 100%, 0 100%); forced-color-adjust: none; }
+  .pf-today .fold-head[data-done]::after, .pf-today .fold-swatch[data-done]::after { background: CanvasText; clip-path: polygon(0 0, 100% 100%, 0 100%); forced-color-adjust: none; }
   .pf-today .fold-swatch:not([data-row=none]) { forced-color-adjust: none; }
 }

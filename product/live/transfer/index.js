@@ -12,6 +12,13 @@ const element = (tag, text, className) => {
 };
 const dayLabel = n => `${n} recorded ${n === 1 ? 'day' : 'days'}`;
 const number = n => Number(n).toLocaleString();
+// Apple Health totals can be fractional minutes, which would otherwise show as "20.4 m"
+export const duration = value => {
+  const minutes = Math.round(value);
+  if (minutes < 60) return `${minutes} m`;
+  const rest = minutes % 60;
+  return rest ? `${Math.floor(minutes / 60)} h ${rest} m` : `${Math.floor(minutes / 60)} h`;
+};
 
 export function readingGroups(day) {
   const groups = new Map();
@@ -19,7 +26,8 @@ export function readingGroups(day) {
     if (!Object.hasOwn(day, field) || !Number.isFinite(day[field])) continue;
     if (!groups.has(definition.group)) groups.set(definition.group, []);
     const unit = definition.unit === 'count' ? '' : ` ${definition.unit}`;
-    groups.get(definition.group).push(`${definition.label.toLowerCase()} ${number(day[field])}${unit}`);
+    const value = definition.unit === 'min' ? duration(day[field]) : `${number(day[field])}${unit}`;
+    groups.get(definition.group).push(`${definition.label.toLowerCase()} ${value}`);
   }
   return groups;
 }
@@ -38,14 +46,14 @@ function sessionDetails(parent, sessions) {
   parent.append(details);
 }
 
-function readingRow(list, label, records, units = '') {
+function readingRow(list, label, records, units = '', format = value => `${number(value)}${units}`) {
   const valid = records.filter(record => typeof record.date === 'string' && Number.isFinite(record.value));
   if (!valid.length) return;
   const dates = new Set(valid.map(record => record.date));
   const newest = valid.reduce((latest, record) => !latest || record.date > latest.date ? record : latest, null);
   const row = element('div', undefined, 'reading');
   const title = element('dt', label);
-  const detail = element('dd', `${number(newest.value)}${units} on ${formatDay(newest.date)}`);
+  const detail = element('dd', `${format(newest.value)} on ${formatDay(newest.date)}`);
   detail.append(element('span', dayLabel(dates.size), 'reading-count'));
   row.append(title, detail);
   list.append(row);
@@ -61,7 +69,7 @@ function coverage(ctx) {
     const records = days.filter(day => day[field] !== undefined).map(day => ({date:day.date, value:day[field]}));
     if (!records.length) continue;
     if (!metricGroups.has(definition.group)) metricGroups.set(definition.group, element('dl'));
-    readingRow(metricGroups.get(definition.group), definition.label, records, definition.unit === 'count' ? '' : ` ${definition.unit}`);
+    readingRow(metricGroups.get(definition.group), definition.label, records, definition.unit === 'count' ? '' : ` ${definition.unit}`, definition.unit === 'min' ? duration : undefined);
   }
   const events = ctx.get('transfer')?.events || [];
   const newestEvent = events.reduce((latest, event) => !latest || Date.parse(event.at) > Date.parse(latest) ? event.at : latest, null);
@@ -76,7 +84,7 @@ function coverage(ctx) {
   sessionDetails(section, ctx.get('transfer')?.strongSessions || []);
   const history = ctx.history || {};
   const historical = element('dl');
-  readingRow(historical, 'Apple sleep', (history.apple?.sleep || []).map(day => ({date: day.date, value: day.minutes})), ' min');
+  readingRow(historical, 'Apple sleep', (history.apple?.sleep || []).map(day => ({date: day.date, value: day.minutes})), ' min', duration);
   const steps = history.apple?.steps || [];
   const sources = [...new Set(steps.map(day => day.source))].sort();
   if (!sources.length) readingRow(historical, 'Apple steps', []);
