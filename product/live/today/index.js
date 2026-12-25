@@ -119,11 +119,17 @@ export function mount(host, ctx) {
   function updateControls() {
     host.querySelectorAll('button, input, select, textarea').forEach(control => { control.disabled = busy; });
   }
+  function currentJournal() {
+    const latest = ctx.get('today');
+    return {...latest, version: 1,
+      profile: latest.profile && typeof latest.profile === 'object' ? latest.profile : {},
+      days: latest.days && typeof latest.days === 'object' ? latest.days : {}};
+  }
   function saveAction(action, completed, message) {
     const saved = journal.days[date] || {};
     const completionChange = Boolean(text(saved.plan).trim() && saved.done) !== Boolean(text(action).trim() && completed);
     const current = {...journal.days[date], plan: action, done: completed};
-    return persist(() => saveDay(ctx, journal, date, current), message, () => {
+    return persist(() => saveDay(ctx, currentJournal(), date, current), message, () => {
       draft.plan = action;
       draft.done = completed;
       customOpen = false;
@@ -139,7 +145,7 @@ export function mount(host, ctx) {
       if (Object.hasOwn(draft, key)) current[key] = structuredClone(draft[key]);
       else delete current[key];
     }
-    return persist(() => saveDay(ctx, journal, date, current), 'Check-in saved.');
+    return persist(() => saveDay(ctx, currentJournal(), date, current), 'Check-in saved.');
   }
   function input(labelText, name, value, onInput) {
     const field = el('div', null, 'pf-field');

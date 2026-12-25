@@ -245,6 +245,26 @@ export function formatRange(isoStart, isoEnd, {now = new Date()} = {}) {
   return dayFormat([start, end].some(date => date.getFullYear() !== now.getFullYear())).formatRange(start, end);
 }
 
+function flag(control, invalid) {
+  const id = control.closest?.('.pf-field')?.querySelector('.pf-field__error')?.id;
+  if (invalid === ('pfInvalid' in control.dataset)) return;
+  const described = (control.getAttribute('aria-describedby') || '').split(' ').filter(item => item && item !== id);
+  if (invalid) {
+    control.dataset.pfInvalid = '';
+    control.setAttribute('aria-invalid', 'true');
+    if (id) described.push(id);
+  } else {
+    delete control.dataset.pfInvalid;
+    control.removeAttribute('aria-invalid');
+  }
+  if (described.length) control.setAttribute('aria-describedby', described.join(' '));
+  else control.removeAttribute('aria-describedby');
+}
+
+export function refreshFieldValidity(control) {
+  flag(control, !control.validity.valid);
+}
+
 if (typeof document !== 'undefined') {
   toastRegion();
   // Escape reaches a message without buttons from anywhere; one with an action only from inside it.
@@ -260,21 +280,6 @@ if (typeof document !== 'undefined') {
     event.stopImmediatePropagation();
   }, true);
   // Field errors appear after blur or a submit attempt, and are linked to the control only while shown.
-  const flag = (control, invalid) => {
-    const id = control.closest?.('.pf-field')?.querySelector('.pf-field__error')?.id;
-    if (invalid === ('pfInvalid' in control.dataset)) return;
-    const described = (control.getAttribute('aria-describedby') || '').split(' ').filter(item => item && item !== id);
-    if (invalid) {
-      control.dataset.pfInvalid = '';
-      control.setAttribute('aria-invalid', 'true');
-      if (id) described.push(id);
-    } else {
-      delete control.dataset.pfInvalid;
-      control.removeAttribute('aria-invalid');
-    }
-    if (described.length) control.setAttribute('aria-describedby', described.join(' '));
-    else control.removeAttribute('aria-describedby');
-  };
   const inField = control => control.validity && control.closest?.('.pf-field');
   document.addEventListener('focusout', ({target}) => { if (inField(target) && target.matches(':user-invalid')) flag(target, true); });
   document.addEventListener('invalid', ({target}) => { if (inField(target)) flag(target, true); }, true);

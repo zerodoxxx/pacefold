@@ -1,5 +1,5 @@
 // The Profile page. The profile itself is stored in the Today journal, in the same shape as before.
-import {toast} from '../ui.js';
+import {refreshFieldValidity, toast} from '../ui.js';
 
 const preferences = [
   ['timing', 'Preferred time', ['Morning', 'Afternoon', 'Evening', 'Flexible']],
@@ -64,6 +64,8 @@ export function mount(host, ctx) {
   let saved = object(source.profile);
   let draft = structuredClone(pendingDraft ?? saved);
   let busy = false;
+  let disposed = false;
+  let detachedDraft = null;
   const form = el('form', '', 'profile-form');
   const grid = el('div', '', 'profile-fields');
   const recovery = el('p', 'Your unsaved changes are still here.', 'profile-recovery');
@@ -88,7 +90,10 @@ export function mount(host, ctx) {
     control.type = 'text';
     if (key === 'targetWeight') Object.assign(control, {type: 'number', min: '0.1', step: 'any', inputMode: 'decimal'});
     control.addEventListener('input', () => { draft[key] = control.value; });
-    controls.push(() => { control.value = typeof draft[key] === 'string' ? draft[key] : ''; });
+    controls.push(() => {
+      control.value = typeof draft[key] === 'string' ? draft[key] : '';
+      if (key === 'targetWeight') refreshFieldValidity(control);
+    });
     const wrap = field(key, title, control);
     if (key === 'targetWeight') wrap.append(Object.assign(el('p', 'Enter a number of 0.1 or more.', 'pf-field__error'), {id: 'profile-weight-error'}));
     grid.append(wrap);
@@ -116,6 +121,7 @@ export function mount(host, ctx) {
     event.preventDefault();
     if (busy) return;
     busy = true;
+    cancel.disabled = true;
     save.setAttribute('aria-busy', 'true');
     status.textContent = '';
     const profile = cleaned(draft);
@@ -123,7 +129,7 @@ export function mount(host, ctx) {
     try {
       await ctx.save('today', {...latest, version: 1, profile, days: object(latest.days)});
       saved = profile;
-      pendingDraft = null;
+      if (!disposed || (pendingDraft === detachedDraft && detachedDraft && same(detachedDraft, profile))) pendingDraft = null;
       recovery.hidden = true;
       // Keep anything typed while the save was running.
       if (same(draft, profile)) { draft = structuredClone(profile); fill(); }
@@ -132,6 +138,7 @@ export function mount(host, ctx) {
       status.textContent = 'Could not save. Your changes are still here. Try again.';
     } finally {
       busy = false;
+      cancel.disabled = false;
       save.removeAttribute('aria-busy');
     }
   });
@@ -139,7 +146,9 @@ export function mount(host, ctx) {
   fill();
   host.append(header, form, ...rest);
   return () => {
-    pendingDraft = same(draft, saved) ? null : structuredClone(draft);
+    disposed = true;
+    detachedDraft = !busy && same(draft, saved) ? null : structuredClone(draft);
+    pendingDraft = detachedDraft;
     host.replaceChildren();
   };
 }

@@ -201,8 +201,10 @@
 !/product/testing/today/daily.test.mjs
 !/product/testing/today/evidence.test.mjs
 !/product/testing/today/priorities.test.mjs
+!/product/testing/today/profile-races.mjs
 !/product/testing/training/analysis.test.mjs
 !/product/testing/training/journal.test.mjs
+!/product/testing/training/undo-browser.mjs
 !/product/testing/transfer/data.test.mjs
 !/product/testing/transfer/sync.test.mjs
 !/product/testing/transfer/test_shortcut.py
