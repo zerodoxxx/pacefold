@@ -78,7 +78,22 @@
 :root:has(.appearance input[value="light"]:checked) { color-scheme: light; }
 :root:has(.appearance input[value="dark"]:checked) { color-scheme: dark; }
 * { box-sizing: border-box; }
-body { margin: 0; line-height: 1.5; background-color: var(--pf-paper); color: var(--pf-ink); }
+/* Matcha Dew pools: three diffused washes at the top right, in light and dark. */
+:root {
+  --pf-wash-1: light-dark(#4fc09840, #4fc09866);
+  --pf-wash-2: light-dark(#96e0aa4d, #96e0aa3c);
+  --pf-wash-3: light-dark(#e3f4a088, #e3f4a04a);
+}
+body { margin: 0; line-height: 1.5; background-color: var(--pf-paper); color: var(--pf-ink); isolation: isolate; }
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(ellipse 46% 50% at 97% -6%, var(--pf-wash-1), transparent 72%),
+    radial-gradient(ellipse 40% 44% at 74% 4%, var(--pf-wash-2), transparent 70%),
+    radial-gradient(ellipse 38% 54% at 102% 40%, var(--pf-wash-3), transparent 72%);
+  background-repeat: no-repeat;
+}
+@media (forced-colors: active) { body::before { display: none; } }
 :where(button, input, select, textarea) { font: inherit; }
 /* Unconverted pages get the .pf-btn--secondary and .pf-field looks. Zero specificity: any class rule wins. */
 :where(button, input[type=button], input[type=submit], input[type=reset]) {
