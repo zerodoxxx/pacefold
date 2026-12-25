@@ -49,3 +49,15 @@ test('bulk confirmation saves eligible lifts once and never overwrites a saved u
   await assert.rejects(saveTrainingEdit({save:async()=>{throw Error('conflict')}}, state, {type:'bulkUnits', exercises:['Squat'],unit:'kg',ranges}), /conflict/);
   assert.equal(state.preferences.units.length, 1);
 });
+
+// Undo after clearing a confirmation must bring back the whole entry, or a saved field is silently lost.
+test('a cleared unit confirmation can be restored as the same entry', async () => {
+  const ctx = {save: async () => {}};
+  const state = initial();
+  const ranges = [{from:'2026-10-27',to:'2026-11-23'},{from:'2026-11-24',to:'2026-12-21'}];
+  const entry = {exercise:'Squat', unit:'kg', ranges, future:'keep'};
+  state.preferences.units = [entry, {exercise:'Bench', unit:'lb', ranges}];
+  const cleared = await saveTrainingEdit(ctx, state, {type:'clearUnit', exercise:'Squat'});
+  const restored = await saveTrainingEdit(ctx, cleared, {type:'restoreUnit', entry, index:0});
+  assert.deepEqual(restored, state);
+});

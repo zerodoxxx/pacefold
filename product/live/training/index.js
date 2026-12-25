@@ -1,4 +1,6 @@
 import { analyze, isDate, readTraining, windows } from './analysis.js';
+import { formatDay, formatRange, initChecklist, toast } from '../ui.js';
+import { icon } from '../icons.js';
 export { summarize } from './analysis.js';
 
 const DAY = 86400000;
@@ -32,10 +34,11 @@ const el = (tag, text, cls) => {
   if (cls) node.className = cls;
   return node;
 };
-const fmt = n => Number.isFinite(n) ? String(Math.round(n * 10) / 10) : '—';
+const fmt = n => Number.isFinite(n) ? String(Math.round(n * 10) / 10) : 'no data';
 const signed = n => Number.isFinite(n) ? `${n > 0 ? '+' : ''}${fmt(n)}` : 'Unavailable';
 const copy = value => structuredClone(value);
 const LIFT_PREVIEW_LIMIT = 6;
+const TIMELINE_PREVIEW_LIMIT = 7;
 const LIFT_REASONS = {
   unknown: 'The load unit is missing.',
   mixed: 'Load units conflict in these records.',
@@ -47,7 +50,7 @@ const unitText = item => item.unit
   || (item.issue === 'unknown' ? 'unit unconfirmed'
     : item.issue === 'mixed' ? 'mixed units'
     : item.issue === 'unsupported' ? 'unsupported unit'
-    : '—');
+    : 'no unit');
 
 export async function saveTrainingEdit(ctx, state, edit) {
   let next = copy(state);
@@ -66,6 +69,8 @@ export async function saveTrainingEdit(ctx, state, edit) {
       if (typeof name !== 'string' || !name.trim()) throw Error('Invalid exercise');
       if (!existing.has(name)) next.preferences.units.push({exercise:name, unit:edit.unit, ranges:copy(edit.ranges)});
     }
+  } else if (edit.type === 'restoreUnit') {
+    next.preferences.units.splice(edit.index, 0, copy(edit.entry));
   } else if (edit.type === 'clearUnit') {
     next.preferences.units = next.preferences.units.filter(u => u.exercise !== edit.exercise);
   } else throw new Error('Unknown training edit');
@@ -84,16 +89,22 @@ export function mount(host, ctx) {
   let ranges = windows(ctx.today()), draftRanges = copy(ranges), exercise = '', reps = '', keyDraft = [...state.preferences.keyLifts];
   let waistDate = ctx.today(), waistValue = '', undo = null, active = true, pending = false;
   const unitDrafts = new Map();
-  let restoreFocus = '', statusArea = 'periods', manualOpen = false, compareMoreOpen = false, detailsOpen = false, bulkOpen = false, bulkUnit = '';
-  let inspectOpen = false, inspectedOpener = '';
+  let restoreFocus = '', statusArea = 'periods', manualOpen = false, compareMoreOpen = false, keysOpen = false, earlierOpen = false, bulkUnit = '';
+  let openRow = '';
+  // Problems stay beside their controls. Confirmations use the shared toast.
   const say = message => {
     if (!active) return;
+    let shown = false;
     host.querySelectorAll('[data-training-status]').forEach(node => {
-      node.textContent = node.dataset.trainingStatus === statusArea ? message : '';
+      const here = node.dataset.trainingStatus === statusArea;
+      node.textContent = here ? message : '';
+      shown ||= here;
     });
+    if (message && !shown) toast(message);
   };
+  const notify = message => { if (active) { say(''); toast(message); } };
   const addStatus = (parent, area) => {
-    const node = el('p', '', 'pf-training-status');
+    const node = el('p', '', 'pf-training-message');
     node.dataset.trainingStatus = area;
     node.setAttribute('role', 'status');
     parent.append(node);
@@ -102,8 +113,8 @@ export function mount(host, ctx) {
     [...host.querySelectorAll('[data-training-control]')]
       .find(node => node.dataset.trainingControl === name)?.focus({preventScroll:true});
   };
-  const button = (parent, label, fn, cls) => {
-    const b = el('button', label, cls);
+  const button = (parent, label, fn, variant = 'secondary') => {
+    const b = el('button', label, `pf-btn pf-btn--${variant}`);
     b.type = 'button';
     b.dataset.trainingControl = label;
     b.addEventListener('click', () => {
@@ -115,13 +126,13 @@ export function mount(host, ctx) {
     return b;
   };
   const field = (parent, label, type, value, change) => {
-    const wrap = el('label', undefined, 'pf-training-field');
-    wrap.append(el('span', label));
+    const wrap = el('label', undefined, 'pf-field');
+    wrap.append(el('span', label, 'pf-field__label'));
     const input = el('input'); input.type = type; input.value = value;
     input.addEventListener('input', () => change(input.value)); wrap.append(input); parent.append(wrap); return input;
   };
   const select = (parent, label, choices, value, change) => {
-    const wrap = el('label', undefined, 'pf-training-field'); wrap.append(el('span', label));
+    const wrap = el('label', undefined, 'pf-field pf-training-select'); wrap.append(el('span', label, 'pf-field__label'));
     const input = el('select');
     for (const [v, name] of choices) { const option = el('option', name); option.value = v; input.append(option); }
     input.value = value; input.dataset.trainingControl = label; input.addEventListener('change', () => { restoreFocus = label; change(input.value); }); wrap.append(input); parent.append(wrap); return input;
@@ -129,19 +140,31 @@ export function mount(host, ctx) {
   async function save(edit, done, message) {
     if (pending) return;
     pending = true;
-    host.querySelectorAll('button,input,select').forEach(n => { n.disabled = true; });
-    say('Saving…');
+    host.querySelectorAll('button,input,select').forEach(n => {
+      n.disabled = true;
+      if (n.tagName === 'BUTTON' && n.dataset.trainingControl === restoreFocus) n.setAttribute('aria-busy', 'true');
+    });
+    say('');
     try {
+      const at = state.preferences.units.findIndex(u => u.exercise === edit.exercise);
+      const removed = edit.type === 'clearUnit' ? state.preferences.units[at] : null;
       state = await saveTrainingEdit(ctx, state, edit);
       done?.();
       if (edit.type === 'undo') restoreFocus = 'Save waist measurement';
       if (edit.type === 'clearUnit') restoreFocus = 'Save unit confirmation';
-      if (active) { render(); say(message); }
+      if (!active) return;
+      render();
+      if (removed) toast('Unit confirmation removed.', { actionLabel: 'Undo', onAction: () => {
+        statusArea = 'unit';
+        restoreFocus = 'Clear unit confirmation';
+        save({ type:'restoreUnit', entry:removed, index:at }, null, 'Unit confirmation restored.');
+      } });
+      else notify(message);
     } catch { say('Could not save. Your draft is still here. Copy it before reloading if another tab changed the journal.'); }
     finally {
       pending = false;
       if (active) {
-        host.querySelectorAll('button,input,select').forEach(n => { n.disabled = false; });
+        host.querySelectorAll('button,input,select').forEach(n => { n.disabled = false; n.removeAttribute('aria-busy'); });
         if (restoreFocus) { focusControl(restoreFocus); restoreFocus = ''; }
       }
     }
@@ -158,16 +181,21 @@ export function mount(host, ctx) {
       exercise = ordered[0]?.exercise || ''; reps = '';
     }
     const lift = result.lifts.find(l => l.exercise === exercise);
+    const selected = result.lifts.filter(l => !state.preferences.keyLifts.length || state.preferences.keyLifts.includes(l.exercise));
+    if (openRow !== exercise || !selected.some(l => l.exercise === openRow)) openRow = '';
+    const today = ctx.today();
+    const dates = range => formatRange(range.from, range.to);
+    const bothRanges = () => ranges.map(dates).join(' and ');
+    const missing = (text, tag = 'span') => el(tag, text, 'pf-missing');
     host.replaceChildren();
     const root = el('div', undefined, 'pf-training'); host.append(root);
-    const head = el('header', undefined, 'pf-training-head');
-    head.append(el('h1', 'Training')); root.append(head);
+    const head = el('header', undefined, 'pf-page-header');
+    head.append(el('h1', 'Training'), el('p', 'Compare recorded training with weight and optional measured waist.')); root.append(head);
     function renderPeriods(parent) {
-      const today = ctx.today();
       const view = describeRanges(ranges, today, result.lastWorkout);
       const windowPanel = el('section', undefined, 'pf-training-panel'); windowPanel.dataset.trainingArea = 'periods';
       const bar = el('div', undefined, 'pf-training-switch-bar');
-      const group = el('div', undefined, 'pf-training-switch');
+      const group = el('div', undefined, 'pf-segmented');
       group.setAttribute('role', 'group');
       group.setAttribute('aria-label', 'Comparison length');
       for (const length of [7, 28]) {
@@ -181,24 +209,24 @@ export function mount(host, ctx) {
           draftRanges = copy(ranges);
           reps = '';
           render();
-          say(`Showing ${length}-day windows ending ${end === today ? `today (${end})` : `at last workout (${end})`}.`);
-        }, isActive ? 'pf-training-switch-btn is-active' : 'pf-training-switch-btn');
+          notify(`Showing ${length}-day windows ending ${end === today ? 'today' : 'at your last workout'}, ${formatDay(end)}.`);
+        });
+        switchBtn.className = '';
         switchBtn.setAttribute('aria-pressed', String(isActive));
       }
       bar.append(group);
-      const formattedEnd = new Date(`${view.end}T12:00:00Z`).toLocaleDateString(undefined, {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
       const endpointText = view.preset === 'custom'
-        ? `Custom range · ending ${formattedEnd}`
+        ? `Custom range ending ${formatDay(view.end)}`
         : view.endpoint === 'lastWorkout'
-          ? `Ending at last workout · ${formattedEnd}`
-          : `Ending today · ${formattedEnd}`;
+          ? `Ending at last workout, ${formatDay(view.end)}`
+          : `Ending today, ${formatDay(view.end)}`;
       bar.append(el('p', endpointText, view.preset === 'custom' ? 'pf-training-endpoint is-custom' : 'pf-training-endpoint'));
       const shortcuts = el('div', undefined, 'pf-training-shortcuts');
       if (view.endpoint !== 'today') button(shortcuts, 'End today', () => {
         const nextRanges = comparisonWindows(today, view.preset === 7 ? 7 : 28);
         if (!sameRanges(ranges, nextRanges)) { unitDrafts.clear(); bulkUnit = ''; }
-        ranges = nextRanges; draftRanges = copy(ranges); reps = ''; render(); say('Showing periods ending today.');
-      });
+        ranges = nextRanges; draftRanges = copy(ranges); reps = ''; render(); notify('Showing periods ending today.');
+      }, 'quiet');
       if (result.lastWorkout) {
         button(shortcuts, 'End at last workout', () => {
           const length = view.preset === 7 ? 7 : 28;
@@ -208,12 +236,12 @@ export function mount(host, ctx) {
           draftRanges = copy(ranges);
           reps = '';
           render();
-          say(`Showing ${length}-day windows ending at last workout (${result.lastWorkout}).`);
-        });
+          notify(`Showing ${length}-day windows ending at your last workout, ${formatDay(result.lastWorkout)}.`);
+        }, 'quiet');
       }
       bar.append(shortcuts);
       windowPanel.append(bar);
-      const manual = el('details', undefined, 'pf-training-manual');
+      const manual = el('details', undefined, 'pf-disclosure pf-training-manual');
       manual.open = manualOpen || view.preset === 'custom';
       manual.addEventListener('toggle', () => { manualOpen = manual.open; });
       manual.append(el('summary', 'Custom dates'));
@@ -227,8 +255,8 @@ export function mount(host, ctx) {
         const [a,b] = draftRanges;
         if (![a.from,a.to,b.from,b.to].every(isDate) || a.from > a.to || a.to >= b.from || b.from > b.to || b.to > today) { say('Choose valid, ordered, non-overlapping dates up to today. The previous comparison remains shown.'); return; }
         if (!sameRanges(ranges, draftRanges)) { unitDrafts.clear(); bulkUnit = ''; }
-        ranges = copy(draftRanges); reps = ''; render(); say('Comparison updated.');
-      }, 'pf-training-primary');
+        ranges = copy(draftRanges); reps = ''; render(); notify('Comparison updated.');
+      }, 'primary');
       button(actions, 'Reset periods', () => {
         const nextRanges = windows(today);
         if (!sameRanges(ranges, nextRanges)) { unitDrafts.clear(); bulkUnit = ''; }
@@ -237,8 +265,8 @@ export function mount(host, ctx) {
         reps = '';
         manualOpen = false;
         render();
-        say(`Periods reset to 28 days ending today (${today}).`);
-      });
+        notify(`Periods reset to 28 days ending today, ${formatDay(today)}.`);
+      }, 'quiet');
       manual.append(actions);
       windowPanel.append(manual);
       addStatus(windowPanel, 'periods');
@@ -246,41 +274,38 @@ export function mount(host, ctx) {
     }
     function renderOverview() {
       const overview = el('section', undefined, 'pf-training-panel'); overview.append(el('h2', 'Your comparison'));
-      const selected = result.lifts.filter(l => !state.preferences.keyLifts.length || state.preferences.keyLifts.includes(l.exercise));
       const comparable = selected.filter(l => l.delta !== null);
-      overview.append(el('p', `${state.preferences.keyLifts.length ? 'Key lifts' : 'All lifts'} · ${comparable.length} comparable of ${selected.length} · ${comparable.filter(l => l.delta > 0).length} higher, ${comparable.filter(l => l.delta < 0).length} lower, ${comparable.filter(l => l.delta === 0).length} unchanged.`, 'pf-training-summary-line'));
+      const outcomesLine = comparable.length ? ` ${comparable.filter(l => l.delta > 0).length} higher, ${comparable.filter(l => l.delta < 0).length} lower, ${comparable.filter(l => l.delta === 0).length} unchanged.` : '';
+      overview.append(el('p', `${state.preferences.keyLifts.length ? 'Key lifts' : 'All lifts'}: ${comparable.length} of ${selected.length} comparable.${outcomesLine}`, 'pf-training-muted'));
       const outcomes = el('div', undefined, 'pf-training-outcomes');
       const addOutcome = (label, value, detail, isUnavailable) => {
         const item = el('div', undefined, 'pf-training-outcome');
         item.append(
           el('p', label, 'pf-training-outcome-label'),
-          el('p', value, isUnavailable ? 'pf-training-outcome-value is-unavailable' : 'pf-training-outcome-value'),
+          el('p', value, isUnavailable ? 'pf-training-outcome-value pf-missing' : 'pf-training-outcome-value pf-num'),
           el('p', detail, 'pf-training-outcome-detail')
         );
         outcomes.append(item);
       };
       const [p0, p1] = result.periods;
-      const liftLabel = lift ? `${lift.exercise} · ${lift.reps === null ? 'reps unavailable' : `${lift.reps} reps`}` : 'Selected lift';
+      const liftLabel = lift ? `${lift.exercise}, ${lift.reps === null ? 'reps unavailable' : `${lift.reps} reps`}` : 'Selected lift';
       const liftValue = lift && lift.delta !== null ? `${signed(lift.delta)} ${lift.unit}` : 'Unavailable';
-      const liftDetail = lift && lift.delta !== null
-        ? `${fmt(lift.periods[0].median)} → ${fmt(lift.periods[1].median)} ${lift.unit} · ${lift.periods[0].days}/${p0.days} vs ${lift.periods[1].days}/${p1.days} days`
-        : lift ? 'Inspect recorded sets below' : 'No recorded lifts';
-      addOutcome(liftLabel, liftValue, liftDetail, !(lift && lift.delta !== null));
-      const weightSparse = (p0.weightDays && p0.weightDays < 3) || (p1.weightDays && p1.weightDays < 3) ? ' (sparse)' : '';
-      const weightValue = result.weightDeltaKg !== null ? `${signed(result.weightDeltaKg)} kg` : 'Unavailable';
-      const weightDetail = p0.kg !== null || p1.kg !== null
-        ? `${fmt(p0.kg)} → ${fmt(p1.kg)} kg · ${p0.weightDays}/${p0.days} vs ${p1.weightDays}/${p1.days} days${weightSparse}`
-        : `${p0.weightDays}/${p0.days} vs ${p1.weightDays}/${p1.days} recorded days`;
-      addOutcome('Weight', weightValue, weightDetail, result.weightDeltaKg === null);
-      const waistSparse = (p0.waistDays && p0.waistDays < 3) || (p1.waistDays && p1.waistDays < 3) ? ' (sparse)' : '';
-      const waistValue = result.waistDeltaCm !== null ? `${signed(result.waistDeltaCm)} cm` : 'Unavailable';
-      const waistDetail = p0.cm !== null || p1.cm !== null
-        ? `${fmt(p0.cm)} → ${fmt(p1.cm)} cm · ${p0.waistDays}/${p0.days} vs ${p1.waistDays}/${p1.days} days${waistSparse}`
-        : `${p0.waistDays}/${p0.days} vs ${p1.waistDays}/${p1.days} recorded days`;
-      addOutcome('Waist', waistValue, waistDetail, result.waistDeltaCm === null);
+      const liftNote = lift && lift.delta !== null
+        ? `${fmt(lift.periods[0].median)} to ${fmt(lift.periods[1].median)} ${lift.unit}. Matching days: ${lift.periods[0].days} of ${p0.days}, then ${lift.periods[1].days} of ${p1.days}.`
+        : lift ? 'See the recorded sets under Recorded lifts.' : 'No recorded lifts';
+      addOutcome(liftLabel, liftValue, liftNote, !(lift && lift.delta !== null));
+      const measure = (label, delta, unit, medians, counts) => {
+        const none = medians.every(value => value === null);
+        const sparse = counts.some(count => count && count < 3) ? ' These records are sparse.' : '';
+        const coverage = `Recorded days: ${counts[0]} of ${p0.days}, then ${counts[1]} of ${p1.days}.`;
+        const value = delta !== null ? `${signed(delta)} ${unit}` : none ? 'No data' : 'Unavailable';
+        addOutcome(label, value, none ? coverage : `${fmt(medians[0])} to ${fmt(medians[1])} ${unit}. ${coverage}${sparse}`, delta === null);
+      };
+      measure('Weight', result.weightDeltaKg, 'kg', [p0.kg, p1.kg], [p0.weightDays, p1.weightDays]);
+      measure('Waist', result.waistDeltaCm, 'cm', [p0.cm, p1.cm], [p0.waistDays, p1.waistDays]);
       if ((!lift || lift.delta === null) && result.weightDeltaKg === null && result.waistDeltaCm === null) {
         overview.append(el('p', 'A change is not available yet. Compare matching lifts with at least two recorded days in each period, and add weight or waist measurements to compare those values.', 'pf-training-empty'));
-        const coverage = el('details');
+        const coverage = el('details', undefined, 'pf-disclosure');
         coverage.append(el('summary', 'View measurement coverage'), outcomes);
         overview.append(coverage);
       } else overview.append(outcomes);
@@ -311,8 +336,9 @@ export function mount(host, ctx) {
         compare.append(colHead);
         const buildRow = item => {
           const isInspected = item.exercise === exercise;
+          const isOpen = item.exercise === openRow;
           const isComparable = item.delta !== null;
-          const row = el('li', undefined, `pf-training-compare-row ${isComparable ? 'is-comparable' : 'is-unavailable'}${isInspected ? ' is-inspected' : ''}`);
+          const row = el('li', undefined, `pf-training-compare-row ${isComparable ? 'is-comparable' : 'is-unavailable'}${isOpen ? ' is-open' : ''}`);
           row.dataset.exercise = item.exercise;
           const liftCell = el('div', undefined, 'pf-training-compare-lift');
           const nameLine = el('div', undefined, 'pf-training-compare-name-line');
@@ -320,7 +346,7 @@ export function mount(host, ctx) {
           if (isInspected) nameLine.append(el('span', 'Selected', 'pf-training-compare-badge'));
           liftCell.append(
             nameLine,
-            el('span', `${item.reps === null ? 'reps unavailable' : `${item.reps} reps`} · ${unitText(item)}`, 'pf-training-compare-meta')
+            el('span', `${item.reps === null ? 'reps unavailable' : `${item.reps} reps`}, ${unitText(item)}`, 'pf-training-compare-meta')
           );
           const evidenceCell = el('div', undefined, 'pf-training-compare-evidence');
           const earlier = item.periods[0].median;
@@ -345,32 +371,43 @@ export function mount(host, ctx) {
           const daysCell = el('div', undefined, 'pf-training-compare-days');
           daysCell.append(
             el('span', 'Matching days', 'pf-training-compare-cell-label'),
-            el('span', `${item.periods[0].days}/${p0.days} vs ${item.periods[1].days}/${p1.days} days`)
+            el('span', `${item.periods[0].days}/${p0.days} vs ${item.periods[1].days}/${p1.days} days`, 'pf-training-compare-count')
           );
-          const deltaCell = el('div', undefined, isComparable ? 'pf-training-compare-delta' : 'pf-training-compare-delta is-unavailable');
+          const deltaCell = el('div', undefined, 'pf-training-compare-delta');
           deltaCell.append(
             el('span', 'Change', 'pf-training-compare-cell-label'),
-            el('span', isComparable ? `${signed(item.delta)} ${item.unit}` : 'Unavailable')
+            isComparable ? el('span', `${signed(item.delta)} ${item.unit}`) : missing('Unavailable')
           );
           const actCell = el('div', undefined, 'pf-training-compare-act');
-          const inspectBtn = el('button', 'Inspect', 'pf-training-compare-action');
+          const inspectBtn = el('button', 'Inspect', 'pf-btn pf-btn--secondary pf-btn--sm pf-training-inspect');
           inspectBtn.type = 'button';
-          inspectBtn.dataset.trainingControl = `Inspect ${item.exercise}`;
-          inspectBtn.setAttribute('aria-label', `Inspect ${item.exercise}`);
-          if (isInspected) inspectBtn.setAttribute('aria-current', 'true');
-          inspectBtn.addEventListener('click', () => {
+          inspectBtn.append(icon('chevron'));
+          const control = `Inspect ${item.exercise}`;
+          inspectBtn.dataset.trainingControl = control;
+          inspectBtn.setAttribute('aria-label', control);
+          inspectBtn.setAttribute('aria-expanded', String(isOpen));
+          const toggle = () => {
+            openRow = isOpen ? '' : item.exercise;
             if (item.exercise !== exercise) {
               exercise = item.exercise;
               reps = '';
             }
-            inspectOpen = true;
-            inspectedOpener = `Inspect ${item.exercise}`;
-            restoreFocus = 'Inspect lift';
-            statusArea = 'lifts';
+            restoreFocus = control;
             render();
-          });
+            // Closing the row above can move this one out of view.
+            document.activeElement?.scrollIntoView({ block:'nearest' });
+          };
+          inspectBtn.addEventListener('click', toggle);
           actCell.append(inspectBtn);
           row.append(liftCell, evidenceCell, daysCell, deltaCell, actCell);
+          if (isOpen) {
+            row.append(liftDetail('h4'));
+            row.addEventListener('keydown', event => {
+              if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+              event.preventDefault();
+              toggle();
+            });
+          }
           return row;
         };
         const primaryList = el('ul', undefined, 'pf-training-compare-list');
@@ -378,7 +415,7 @@ export function mount(host, ctx) {
         compare.append(primaryList);
         if (selected.length > LIFT_PREVIEW_LIMIT) {
           const rest = selected.slice(LIFT_PREVIEW_LIMIT);
-          const more = el('details', undefined, 'pf-training-compare-more');
+          const more = el('details', undefined, 'pf-disclosure pf-training-compare-more');
           more.open = compareMoreOpen;
           more.addEventListener('toggle', () => { compareMoreOpen = more.open; });
           more.append(el('summary', `Show ${rest.length} more ${rest.length === 1 ? 'lift' : 'lifts'}`));
@@ -392,94 +429,141 @@ export function mount(host, ctx) {
       const periods = el('div', undefined, 'pf-training-periods');
       result.periods.forEach((p,i) => {
         const col = el('div', undefined, 'pf-training-period');
-        col.append(el('h3', i ? 'Later period' : 'Earlier period'), el('p', `${ranges[i].from} to ${ranges[i].to}`, 'pf-training-date-range'));
+        col.append(el('h3', i ? 'Later period' : 'Earlier period'), el('p', dates(ranges[i]), 'pf-training-date-range'));
         const dl = el('dl', undefined, 'pf-training-metrics');
         const row = (term, desc) => { dl.append(el('dt', term), el('dd', desc)); };
-        row('Sessions', `${p.sessions}`);
-        row('Training days', `${p.trainingDays} / ${p.days}`);
-        row('Weekly rate', p.weekly === null ? 'Unavailable' : `${fmt(p.weekly)} days/wk`);
-        row('Weight median', `${p.kg === null ? 'Unavailable' : `${fmt(p.kg)} kg`} (${p.weightDays} / ${p.days} days${p.weightDays && p.weightDays < 3 ? ', sparse' : ''})`);
-        row('Waist median', `${p.cm === null ? 'Unavailable' : `${fmt(p.cm)} cm`} (${p.waistDays} / ${p.days} days${p.waistDays && p.waistDays < 3 ? ', sparse' : ''})`);
+        const coverage = count => `(${count} of ${p.days} days${count && count < 3 ? ', sparse' : ''})`;
+        row('Sessions', p.sessions ? `${p.sessions}` : 'None recorded');
+        row('Training days', p.trainingDays ? `${p.trainingDays} of ${p.days}` : `None recorded in ${p.days} days`);
+        row('Weekly rate', p.weekly === null ? 'Unavailable' : `${fmt(p.weekly)} days a week`);
+        row('Weight median', `${p.kg === null ? 'No data' : `${fmt(p.kg)} kg`} ${coverage(p.weightDays)}`);
+        row('Waist median', `${p.cm === null ? 'No data' : `${fmt(p.cm)} cm`} ${coverage(p.waistDays)}`);
         col.append(dl);
         periods.append(col);
       });
       overview.append(periods);
-      const latest = predicate => result.days.filter(predicate).at(-1)?.date || 'unavailable';
+      const shown = date => date ? formatDay(date) : 'no data';
+      const latest = predicate => shown(result.days.filter(predicate).at(-1)?.date);
       const liftDates = lift?.periods.flatMap(period => period.sessions.map(session => session.start.slice(0, 10))).sort() || [];
-      overview.append(el('p', `Latest in these periods · weight ${latest(day => day.kg !== null)} · waist ${latest(day => day.cm !== null)} · selected lift ${liftDates.at(-1) || 'unavailable'}. Dated observations may be stale.`, 'pf-training-muted'));
-      overview.append(el('p', !result.periods.some(p => p.sessions) && result.lastWorkout ? `Next step: use End at last workout to compare around ${result.lastWorkout}.` : !result.lifts.length ? 'Next step: record a workout when it suits you.' : lift?.issue === 'unknown' ? 'Next step: check the original unit for this lift and confirm it if you know it.' : lift?.delta === null ? 'Next step: record another comparable session when it suits you.' : result.weightDeltaKg === null ? 'Next step: add a dated weight measurement when it suits you.' : 'Next step: inspect the recorded sessions for a lift.', 'pf-training-callout'));
+      overview.append(el('p', `Latest in these periods: weight ${latest(day => day.kg !== null)}; waist ${latest(day => day.cm !== null)}; selected lift ${shown(liftDates.at(-1))}. Dated observations may be stale.`, 'pf-training-muted'));
+      overview.append(el('p', !result.periods.some(p => p.sessions) && result.lastWorkout ? `Next step: use End at last workout to compare around ${formatDay(result.lastWorkout)}.` : !result.lifts.length ? 'Next step: record a workout when it suits you.' : lift?.issue === 'unknown' ? 'Next step: check the original unit for this lift and confirm it if you know it.' : lift?.delta === null ? 'Next step: record another comparable session when it suits you.' : result.weightDeltaKg === null ? 'Next step: add a dated weight measurement when it suits you.' : 'Next step: inspect the recorded sessions for a lift.', 'pf-training-callout'));
       overview.append(el('p', 'Weight and waist describe measurements. They do not establish changes in muscle or fat or their cause.', 'pf-training-muted'));
       root.append(overview);
+    }
+    // The evidence for the selected lift. It sits in the open comparison row, otherwise under the lift selector.
+    function liftDetail(heading) {
+      const detail = el('div', undefined, 'pf-training-detail'); detail.dataset.trainingArea = 'lifts';
+      if (lift.repOptions.length) select(detail, 'Repetitions', [['', `Most comparable${lift.reps === null ? '' : ` (${lift.reps} repetitions)`}`], ...lift.repOptions.map(n => [String(n), String(n)])], reps, value => { reps = value; render(); });
+      detail.append(el('p', lift.delta === null ? `${lift.reps === null ? 'No repetition group selected.' : `Selected group: ${lift.reps} repetitions.`} Direction unavailable. ${LIFT_REASONS[lift.issue] || 'More comparable records are needed.'}` : `At ${lift.reps} repetitions, median session load changed ${signed(lift.delta)} ${lift.unit}.`));
+      const method = el('details', undefined, 'pf-explain');
+      const methodBody = el('div', undefined, 'pf-explain__body');
+      methodBody.append(
+        el('p', 'The median of matching sets represents each session. The median of those sessions represents each period. Equal medians alone do not establish a plateau.'),
+        el('p', 'Comparison needs at least two distinct matching days in each period. The default repetition group has the most days in the less represented period, then the most combined days, then the lower repetition count.'));
+      method.append(el('summary', 'How is this calculated?'), methodBody);
+      detail.append(method);
+      const sessions = el('div', undefined, 'pf-training-sessions');
+      lift.periods.forEach((p,i) => {
+        const column = el('div');
+        column.append(el(heading, `${i ? 'Later' : 'Earlier'} period`), el('p', `${p.days} matching ${p.days === 1 ? 'day' : 'days'}, median ${p.median === null ? 'unavailable' : `${fmt(p.median)}${lift.unit ? ` ${lift.unit}` : ''}`}`, 'pf-training-muted'));
+        if (!p.sessions.length) column.append(el('p', 'No matching sets recorded.'));
+        const list = el('ul');
+        p.sessions.forEach(s => list.append(el('li', `${formatDay(s.start.slice(0, 10))}: loads ${s.loads.map(fmt).join(', ')}${lift.unit ? ` ${lift.unit}` : ' (unit unconfirmed)'}, session median ${s.median === null ? 'unavailable' : fmt(s.median)}`)));
+        column.append(list);
+        sessions.append(column);
+      });
+      detail.append(sessions);
+      const savedUnit = state.preferences.units.find(u => u.exercise === exercise);
+      detail.append(el(heading, 'Confirm load unit'));
+      detail.append(el('p', savedUnit ? `Saved ${savedUnit.unit} for ${savedUnit.ranges.map(dates).join(' and ')}.` : 'Imported loads have no unit. Confirm a consistent unit only if you know it applies to this lift in both displayed periods.', 'pf-training-muted'));
+      detail.append(el('p', `Confirmation will cover ${bothRanges()} only.`, 'pf-training-muted'));
+      select(detail, 'Unit for unlabelled loads in these periods', [['','Choose a unit'],['kg','kg'],['lb','lb']], unitDrafts.get(exercise) || '', value => {
+        if (value) unitDrafts.set(exercise, value); else unitDrafts.delete(exercise);
+      });
+      const unitActions = el('div', undefined, 'pf-training-actions'); unitActions.dataset.trainingArea = 'unit';
+      button(unitActions, 'Save unit confirmation', () => {
+        const unit = unitDrafts.get(exercise);
+        if (!unit) { say('Choose kg or lb before saving.'); return; }
+        const confirmedExercise = exercise;
+        save({type:'unit', exercise, unit, ranges}, () => { unitDrafts.delete(confirmedExercise); }, 'Unit confirmation saved for the displayed dates.');
+      });
+      if (savedUnit) button(unitActions, 'Clear unit confirmation', () => {
+        const clearedExercise = exercise;
+        save({type:'clearUnit', exercise}, () => { unitDrafts.delete(clearedExercise); });
+      }, 'danger');
+      detail.append(unitActions); addStatus(detail, 'unit');
+      return detail;
     }
     function renderLifts() {
       const training = el('section', undefined, 'pf-training-panel'); training.dataset.trainingArea = 'lifts'; training.append(el('h2', 'Recorded lifts'));
       if (!result.lifts.length) training.append(el('p', 'No recorded lifts in the available history. Add a workout to build a comparison.'));
       else {
         const choices = result.lifts.map(l => [l.exercise, l.exercise]);
-        select(training, 'Inspect lift', choices, exercise, value => { exercise = value; reps = ''; render(); });
+        select(training, 'Inspect lift', choices, exercise, value => { exercise = value; reps = ''; openRow = ''; render(); });
+        const favourites = el('details', undefined, 'pf-disclosure'); favourites.dataset.trainingArea = 'keys';
+        favourites.open = keysOpen;
+        favourites.addEventListener('toggle', () => { keysOpen = favourites.open; });
+        favourites.append(el('summary', 'Choose key lifts'));
+        const fav = el('fieldset', undefined, 'pf-checklist'); fav.append(el('legend', 'Key lifts'));
+        const options = el('div', undefined, 'pf-checklist__options');
+        for (const item of result.lifts) {
+          const label = el('label', undefined, 'pf-checklist__option'); const check = el('input'); check.type = 'checkbox'; check.value = item.exercise; check.checked = keyDraft.includes(item.exercise);
+          label.append(check, document.createTextNode(item.exercise)); options.append(label);
+        }
+        fav.append(options);
+        fav.addEventListener('change', () => {
+          const boxes = [...options.querySelectorAll('input')];
+          const unchecked = new Set(boxes.filter(box => !box.checked).map(box => box.value));
+          keyDraft = [...new Set([...keyDraft.filter(name => !unchecked.has(name)), ...boxes.filter(box => box.checked).map(box => box.value)])];
+        });
+        initChecklist(fav);
+        favourites.append(fav, el('p', 'Key lifts choose the summary. With none selected, all lifts are included. You can inspect every lift here.', 'pf-training-muted'));
+        const actions = el('div', undefined, 'pf-training-actions');
+        button(actions, 'Save key lifts', () => save({type:'keys', lifts:keyDraft}, null, 'Key lifts saved.'));
+        favourites.append(actions);
+        addStatus(favourites, 'keys');
+        training.append(favourites);
         if (lift) {
-          const favourites = el('details'); favourites.dataset.trainingArea = 'keys'; favourites.open = restoreFocus === 'Save key lifts'; favourites.append(el('summary', 'Choose key lifts'));
-          const fav = el('fieldset', undefined, 'pf-training-favourites'); fav.append(el('legend', 'Key lifts'));
-          for (const item of result.lifts) {
-            const label = el('label'); const check = el('input'); check.type = 'checkbox'; check.checked = keyDraft.includes(item.exercise);
-            check.addEventListener('change', () => { keyDraft = check.checked ? [...new Set([...keyDraft, item.exercise])] : keyDraft.filter(x => x !== item.exercise); });
-            label.append(check, document.createTextNode(` ${item.exercise}`)); fav.append(label);
-          }
-          favourites.append(fav); training.append(favourites); button(favourites, 'Save key lifts', () => save({type:'keys', lifts:keyDraft}, null, 'Key lifts saved.'));
-          addStatus(favourites, 'keys');
-          training.append(el('p', 'Key lifts choose the summary. With none selected, all lifts are included. You can inspect every lift here.', 'pf-training-muted'));
-          if (lift.repOptions.length) select(training, 'Repetitions', [['', `Most comparable${lift.reps === null ? '' : ` (${lift.reps} repetitions)`}`], ...lift.repOptions.map(n => [String(n), String(n)])], reps, value => { reps = value; render(); });
-          training.append(el('p', lift.delta === null ? `${lift.reps === null ? 'No repetition group selected.' : `Selected group: ${lift.reps} repetitions.`} Direction unavailable. ${LIFT_REASONS[lift.issue] || 'More comparable records are needed.'}` : `At ${lift.reps} repetitions, median session load changed ${signed(lift.delta)} ${lift.unit}.`));
-          training.append(el('p', 'The median of matching sets represents each session. The median of those sessions represents each period. Equal medians alone do not establish a plateau.', 'pf-training-muted'));
-          const details = el('details'); details.append(el('summary', 'View session evidence'));
-          details.append(el('p', 'Comparison needs at least two distinct matching days in each period. The default repetition group has the most days in the less represented period, then the most combined days, then the lower repetition count.'));
-          lift.periods.forEach((p,i) => {
-            details.append(el('h3', `${i ? 'Later' : 'Earlier'} period · ${p.days} matching days · median ${fmt(p.median)}${lift.unit ? ` ${lift.unit}` : ''}`));
-            if (!p.sessions.length) details.append(el('p', 'No matching sets recorded.'));
-            const list = el('ul');
-            p.sessions.forEach(s => list.append(el('li', `${s.start} · recorded loads ${s.loads.map(fmt).join(', ')}${lift.unit ? ` ${lift.unit}` : ' (unit unconfirmed)'} · session median ${fmt(s.median)}`)));
-            details.append(list);
-          }); training.append(details);
-          const savedUnit = state.preferences.units.find(u => u.exercise === exercise);
-          training.append(el('h3', 'Confirm load unit'));
-          training.append(el('p', savedUnit ? `Saved ${savedUnit.unit} for ${savedUnit.ranges.map(r => `${r.from} to ${r.to}`).join(' and ')}.` : 'Imported loads have no unit. Confirm a consistent unit only if you know it applies to this lift in both displayed periods.', 'pf-training-muted'));
-          training.append(el('p', `Confirmation will cover ${ranges.map(r => `${r.from} to ${r.to}`).join(' and ')} only.`));
-          select(training, 'Unit for unlabelled loads in these periods', [['','Choose a unit'],['kg','kg'],['lb','lb']], unitDrafts.get(exercise) || '', value => {
-            if (value) unitDrafts.set(exercise, value); else unitDrafts.delete(exercise);
-          });
-          const unitActions = el('div', undefined, 'pf-training-actions'); unitActions.dataset.trainingArea = 'unit';
-          button(unitActions, 'Save unit confirmation', () => {
-            const unit = unitDrafts.get(exercise);
-            if (!unit) { say('Choose kg or lb before saving.'); return; }
-            const confirmedExercise = exercise;
-            save({type:'unit', exercise, unit, ranges}, () => { unitDrafts.delete(confirmedExercise); }, 'Unit confirmation saved for the displayed dates.');
-          });
-          if (savedUnit) button(unitActions, 'Clear unit confirmation', () => {
-            const clearedExercise = exercise;
-            save({type:'clearUnit', exercise}, () => { unitDrafts.delete(clearedExercise); }, 'Unit confirmation cleared.');
-          });
-          training.append(unitActions); addStatus(training, 'unit');
+          if (openRow) training.append(el('p', `${openRow} is open in the comparison above.`, 'pf-training-muted'));
+          else training.append(el('h3', lift.exercise), liftDetail('h4'));
         }
       }
       root.append(training);
     }
     function renderTimeline() {
       const timeline = el('section', undefined, 'pf-training-panel'); timeline.append(el('h2', 'Shared timeline'));
-      const timelineDetails = el('details'); timelineDetails.append(el('summary', `View ${result.days.length} recorded dates`));
-      if (!result.days.length) timelineDetails.append(el('p', 'No observations in these periods.'));
-      const list = el('ul', undefined, 'pf-training-timeline');
-      result.days.forEach(d => {
+      if (!result.days.length) timeline.append(el('p', 'No observations in these periods.'));
+      const entry = d => {
         const sessions = lift?.periods[d.period].sessions.filter(session => session.start.slice(0, 10) === d.date) || [];
-        const liftEvidence = sessions.map(session =>
-          `${lift.exercise}, ${lift.reps} repetitions: loads ${session.loads.map(fmt).join(', ')} ${lift.unit || '(unit unconfirmed)'}, session median ${fmt(session.median)}`
-        ).join(' · ');
-        list.append(el('li', `${d.date} · ${d.period ? 'Later' : 'Earlier'} · ${d.sessions} sessions · weight ${d.kg === null ? 'unavailable' : `${fmt(d.kg)} kg (${d.source})`} · waist ${d.cm === null ? 'unavailable' : `${fmt(d.cm)} cm`}${liftEvidence ? ` · ${liftEvidence}` : ''}`));
-      });
-      timelineDetails.append(list); timeline.append(timelineDetails);
+        const item = el('li');
+        item.append(
+          el('strong', formatDay(d.date)),
+          el('span', d.period ? 'Later period' : 'Earlier period', 'pf-training-muted'),
+          el('span', d.sessions ? `${d.sessions} ${d.sessions === 1 ? 'session' : 'sessions'}` : 'No workout recorded'),
+          el('span', d.kg === null ? 'Weight: no data' : `Weight ${fmt(d.kg)} kg (${d.source})`),
+          el('span', d.cm === null ? 'Waist: no data' : `Waist ${fmt(d.cm)} cm`));
+        sessions.forEach(session => item.append(el('span', `${lift.exercise}, ${lift.reps} repetitions: loads ${session.loads.map(fmt).join(', ')} ${lift.unit || '(unit unconfirmed)'}, session median ${session.median === null ? 'unavailable' : fmt(session.median)}`, 'pf-training-timeline-lift')));
+        return item;
+      };
+      const newest = [...result.days].reverse();
+      const addList = (parent, days) => {
+        const list = el('ul', undefined, 'pf-training-timeline');
+        list.append(...days.map(entry));
+        parent.append(list);
+      };
+      if (newest.length) addList(timeline, newest.slice(0, TIMELINE_PREVIEW_LIMIT));
+      if (newest.length > TIMELINE_PREVIEW_LIMIT) {
+        const rest = newest.slice(TIMELINE_PREVIEW_LIMIT);
+        const earlier = el('details', undefined, 'pf-disclosure');
+        earlier.open = earlierOpen;
+        earlier.addEventListener('toggle', () => { earlierOpen = earlier.open; });
+        earlier.append(el('summary', `Show ${rest.length} earlier ${rest.length === 1 ? 'date' : 'dates'}`));
+        addList(earlier, rest);
+        timeline.append(earlier);
+      }
       if (result.gaps.length) {
-        const gaps = el('details'); gaps.append(el('summary', 'Gaps and returns in recorded workouts'));
-        for (const g of result.gaps) gaps.append(el('p', `${g.before} to ${g.after} · ${g.days} intervening days between recorded workouts. The return is ${g.after}. This gap does not establish inactivity.`));
-        timeline.append(gaps);
+        timeline.append(el('h3', 'Gaps and returns in recorded workouts'));
+        for (const g of result.gaps) timeline.append(el('p', `No workouts are recorded for ${g.days} days, ${formatRange(shiftDate(g.before, 1), shiftDate(g.after, -1))}, between ${formatDay(g.before)} and ${formatDay(g.after)}. The return is ${formatDay(g.after)}. This gap does not establish inactivity.`));
       }
       result.warnings.forEach(w => timeline.append(el('p', w, 'pf-training-muted')));
       timeline.append(el('p', 'Nutrition weight takes priority on the same date. Apple weights use the median of distinct values when the daily spread is no more than 2 kg.', 'pf-training-muted'));
@@ -488,9 +572,10 @@ export function mount(host, ctx) {
     function renderWaist() {
       const waist = el('section', undefined, 'pf-training-panel'); waist.dataset.trainingArea = 'waist'; waist.append(el('h2', 'Measured waist'), el('p', 'Optional. Enter a measured waist in centimetres for a date.'));
       const wf = el('div', undefined, 'pf-training-dates');
-      const dateInput = field(wf, 'Measurement date', 'date', waistDate, value => { waistDate = value; existing.textContent = state.waist[value] === undefined ? 'No saved waist measurement for this date.' : `Saved for this date: ${fmt(state.waist[value])} cm. Saving will replace it.`; }); dateInput.max = ctx.today();
+      const savedText = date => state.waist[date] === undefined ? 'No saved waist measurement for this date.' : `Saved for this date: ${fmt(state.waist[date])} cm. Saving will replace it.`;
+      const dateInput = field(wf, 'Measurement date', 'date', waistDate, value => { waistDate = value; existing.textContent = savedText(value); }); dateInput.max = today;
       const valueInput = field(wf, 'Waist in cm', 'number', waistValue, value => { waistValue = value; }); valueInput.min = '0.01'; valueInput.step = 'any'; waist.append(wf);
-      const existing = el('p', state.waist[waistDate] === undefined ? 'No saved waist measurement for this date.' : `Saved for this date: ${fmt(state.waist[waistDate])} cm. Saving will replace it.`, 'pf-training-muted'); waist.append(existing);
+      const existing = el('p', savedText(waistDate), 'pf-training-muted'); waist.append(existing);
       addStatus(waist, 'waist');
       const waistActions = el('div', undefined, 'pf-training-actions');
       button(waistActions, 'Save waist measurement', () => {
@@ -498,20 +583,19 @@ export function mount(host, ctx) {
         if (!isDate(waistDate) || waistDate > ctx.today() || !waistValue.trim() || !Number.isFinite(n) || n <= 0) { say('Enter a valid date up to today and a positive waist measurement.'); return; }
         const previous = state.waist[waistDate], date = waistDate;
         save({type:'waist', date, value:n}, () => { undo = {date, previous}; waistValue = ''; }, 'Waist measurement saved.');
-      }, 'pf-training-primary');
-      if (undo) button(waistActions, 'Undo latest waist edit', () => save({type:'undo', ...undo}, () => { undo = null; }, 'Latest waist edit undone.'));
+      }, 'primary');
+      if (undo) button(waistActions, 'Undo latest waist edit', () => save({type:'undo', ...undo}, () => { undo = null; }, 'Latest waist edit undone.'), 'quiet');
       waist.append(waistActions); root.append(waist);
     }
     function renderWorkoutOverview() {
       const panel = el('section', undefined, 'pf-training-panel pf-workout-overview');
-      const dateText = d => new Date(`${d}T12:00:00Z`).toLocaleDateString(undefined, {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
-      const rangeText = i => `${dateText(ranges[i].from)} – ${dateText(ranges[i].to)}`;
       const [previous, latest] = result.periods;
+      const counted = p => `${p.sessions} ${p.sessions === 1 ? 'workout' : 'workouts'} on ${p.trainingDays} of ${p.days} days`;
       const hero = el('div', undefined, 'pf-workout-hero');
-      hero.append(el('h2', 'Workout frequency'), el('p', rangeText(1), 'pf-workout-date'));
-      hero.append(el('p', latest.sessions ? `${fmt(latest.sessionsPerWeek)} workouts / week` : 'No workouts recorded', 'pf-workout-rate'));
-      hero.append(el('p', `${latest.sessions} ${latest.sessions === 1 ? 'workout' : 'workouts'} · ${latest.trainingDays} of ${latest.days} days · ${latest.sets} ${latest.sets === 1 ? 'set' : 'sets'}`, 'pf-workout-count'));
-      hero.append(el('p', `Previous (${rangeText(0)}): ${previous.sessions ? `${fmt(previous.sessionsPerWeek)} workouts/week` : 'no workouts recorded'} · ${previous.sessions} ${previous.sessions === 1 ? 'workout' : 'workouts'} · ${previous.trainingDays} of ${previous.days} days`, 'pf-workout-previous'));
+      hero.append(el('h2', 'Workout frequency'), el('p', dates(ranges[1]), 'pf-workout-date'));
+      hero.append(latest.sessions ? el('p', `${fmt(latest.sessionsPerWeek)} workouts / week`, 'pf-workout-rate pf-num') : missing('No workouts recorded', 'p'));
+      if (latest.sessions) hero.append(el('p', `${counted(latest)}, ${latest.sets} ${latest.sets === 1 ? 'set' : 'sets'}`, 'pf-workout-count'));
+      hero.append(el('p', `Previous, ${dates(ranges[0])}: ${previous.sessions ? `${fmt(previous.sessionsPerWeek)} workouts a week, ${counted(previous)}` : 'no workouts recorded'}.`, 'pf-workout-previous'));
       if (latest.days === 28 && latest.sessions) {
         const chart = el('div', undefined, 'pf-workout-calendar'); chart.setAttribute('aria-hidden', 'true');
         chart.append(el('p', 'Recorded workout days'));
@@ -521,14 +605,14 @@ export function mount(host, ctx) {
           const date = shiftDate(ranges[1].from, i);
           dots.append(el('span', '', trainedDates.has(date) ? 'is-recorded' : ''));
         }
-        chart.append(dots, el('p', 'Filled = recorded · empty = unknown'));
+        chart.append(dots, el('p', 'Filled: recorded. Dashed: unknown.'));
         hero.append(chart);
       }
       panel.append(hero);
       renderPeriods(panel);
       if (!result.periods.some(p => p.sessions)) {
         panel.append(el('p', result.lastWorkout ? 'No workouts in these periods. Try ending at your latest workout.' : 'Import workout history to see frequency and progress.', 'pf-training-muted'));
-        if (!result.lastWorkout) { const open = el('button', 'Add workout history'); open.type = 'button'; open.dataset.openHistory = ''; panel.append(open); }
+        if (!result.lastWorkout) { const open = el('button', 'Add workout history', 'pf-btn pf-btn--secondary'); open.type = 'button'; open.dataset.openHistory = ''; panel.append(open); }
       } else if (result.groups?.length) {
         const groupSection = el('section', undefined, 'pf-workout-movements');
         groupSection.append(el('h3', 'Movement progress'));
@@ -539,72 +623,52 @@ export function mount(host, ctx) {
         for (const group of result.groups) {
           const row = el('div', undefined, 'pf-workout-row');
           const [before, after] = group.periods;
-          const rate = item => item.days ? fmt(item.daysPerWeek) : '—';
-          const change = group.changePct == null ? '—' : `${signed(group.changePct)}%`;
+          const rate = item => item.days ? fmt(item.daysPerWeek) : 'No data';
+          const change = group.changePct == null ? 'Unavailable' : `${signed(group.changePct)}%`;
           const name = el('strong', group.name);
-          const progress = el('span', change, 'pf-workout-change');
+          const progress = el('span', change, group.changePct == null ? 'pf-workout-change pf-missing' : 'pf-workout-change');
           progress.setAttribute('aria-label', group.changePct == null ? `${group.name} load change unavailable` : `${group.name} load change ${change}`);
           const frequency = el('span', `${rate(before)} → ${rate(after)}`, 'pf-workout-frequency');
           frequency.setAttribute('aria-label', `${group.name} days per week, previous ${before.days ? rate(before) : 'unavailable'}, latest ${after.days ? rate(after) : 'unavailable'}`);
-          const sets = el('span', after.days ? String(after.sets) : '—', 'pf-workout-sets');
+          const sets = el('span', after.days ? String(after.sets) : 'No data', 'pf-workout-sets');
           sets.setAttribute('aria-label', `${group.name} latest period recorded sets ${after.days ? after.sets : 'unavailable'}`);
           row.append(name, progress, frequency, sets); groupSection.append(row);
         }
-        groupSection.append(el('p', 'Sets are for the latest period. A dash means there are no comparable loads or recorded group days.', 'pf-workout-caption'));
-        const breakdown = el('details', undefined, 'pf-workout-method');
-        breakdown.append(el('summary', 'How these compare'), el('p', 'Load change is the equally weighted average percentage change of comparable lifts. Movement groups are approximate; a workout can include more than one group.'));
+        groupSection.append(el('p', 'Sets are for the latest period. Unavailable means no loads can be compared. No data means no recorded group days.', 'pf-training-muted'));
+        const breakdown = el('details', undefined, 'pf-explain');
+        const body = el('div', undefined, 'pf-explain__body');
+        body.append(el('p', 'Load change is the equally weighted average percentage change of comparable lifts. Movement groups are approximate; a workout can include more than one group.'));
+        breakdown.append(el('summary', 'How these compare'), body);
         for (const group of result.groups) {
           const describe = p => p.days ? `${p.days} recorded ${p.days === 1 ? 'day' : 'days'}, ${fmt(p.setsPerDay)} ${p.setsPerDay === 1 ? 'set' : 'sets'} per day` : 'no recorded group days';
-          breakdown.append(el('p', `${group.name}: ${group.comparable} comparable ${group.comparable === 1 ? 'lift' : 'lifts'}${group.exercises.length ? ` (${group.exercises.join(', ')})` : ''}. Previous ${describe(group.periods[0])}. Latest ${describe(group.periods[1])}.`));
+          body.append(el('p', `${group.name}: ${group.comparable} comparable ${group.comparable === 1 ? 'lift' : 'lifts'}${group.exercises.length ? ` (${group.exercises.join(', ')})` : ''}. Previous ${describe(group.periods[0])}. Latest ${describe(group.periods[1])}.`));
         }
         groupSection.append(breakdown); panel.append(groupSection);
       }
       if (result.unitCandidates?.length) {
-        const review = el('details', undefined, 'pf-workout-unit-review'); review.dataset.trainingArea = 'bulk'; review.open = bulkOpen;
-        review.addEventListener('toggle', () => { bulkOpen = review.open; });
-        review.append(el('summary', 'Review missing load units'), el('p', 'Confirm a unit only if it applies to all listed exercises in both displayed periods. Existing confirmations are kept.'), el('p', result.unitCandidates.join(', ')), el('p', `Applies to ${ranges.map(r => `${r.from} to ${r.to}`).join(' and ')} only.`, 'pf-training-muted'));
+        const review = el('section', undefined, 'pf-workout-unit-review'); review.dataset.trainingArea = 'bulk';
+        review.append(el('h3', 'Missing load units'), el('p', 'Confirm a unit only if it applies to all listed exercises in both displayed periods. Existing confirmations are kept.'), el('p', result.unitCandidates.join(', ')), el('p', `Applies to ${bothRanges()} only.`, 'pf-training-muted'));
         select(review, 'Unit for listed exercises', [['','Choose a unit'],['kg','kg'],['lb','lb']], bulkUnit, value => { bulkUnit = value; });
-        button(review, 'Confirm listed units', () => {
+        const actions = el('div', undefined, 'pf-training-actions');
+        button(actions, 'Confirm listed units', () => {
           if (!bulkUnit) { say('Choose kg or lb before saving.'); return; }
-          save({type:'bulkUnits', exercises:result.unitCandidates, unit:bulkUnit, ranges}, () => { bulkUnit = ''; bulkOpen = false; }, 'Units saved for the displayed periods.');
-        });
+          save({type:'bulkUnits', exercises:result.unitCandidates, unit:bulkUnit, ranges}, () => { bulkUnit = ''; }, 'Units saved for the displayed periods.');
+        }, 'primary');
+        review.append(actions);
         panel.append(review);
       }
       if (result.unclassified?.length) {
-        const other = el('details'); other.append(el('summary', `${result.unclassified.length} unclassified ${result.unclassified.length === 1 ? 'exercise' : 'exercises'}`), el('p', result.unclassified.join(', '))); panel.append(other);
+        panel.append(el('p', `Unclassified ${result.unclassified.length === 1 ? 'exercise' : 'exercises'}: ${result.unclassified.join(', ')}. Movement groups are approximate.`, 'pf-training-muted'));
       }
       addStatus(panel, 'bulk');
       panel.append(el('p', 'Missing workout records do not establish inactivity.', 'pf-training-muted'));
       root.append(panel);
     }
     renderWorkoutOverview();
-    const details = el('details', undefined, 'pf-training-deep-dive'); details.open = detailsOpen;
-    details.addEventListener('toggle', () => { detailsOpen = details.open; });
-    details.append(el('summary', 'Explore lifts, weight and measurements'));
-    root.append(details);
-    // Existing detail sections retain their controls and state inside one disclosure.
+    // Kept as one wrapper around the detail sections; nothing here is collapsed.
+    const deepDive = el('div', undefined, 'pf-training-deep-dive'); root.append(deepDive);
     renderOverview(); renderLifts(); renderTimeline(); renderWaist();
-    while (details.nextSibling) details.append(details.nextSibling);
-    if (inspectOpen) {
-      const training = details.querySelector('[data-training-area="lifts"]');
-      if (training) {
-        const slot = document.createComment('Recorded lifts');
-        training.replaceWith(slot);
-        const dialog = el('dialog', undefined, 'pf-training-inspect-dialog');
-        training.querySelector('h2').id = 'training-inspect-title';
-        dialog.setAttribute('aria-labelledby', 'training-inspect-title');
-        const close = el('button', 'Close', 'pf-training-inspect-close'); close.type = 'button';
-        close.addEventListener('click', () => dialog.close());
-        dialog.append(close, training); root.append(dialog);
-        dialog.addEventListener('close', () => {
-          inspectOpen = false;
-          slot.replaceWith(training);
-          dialog.remove();
-          focusControl(inspectedOpener);
-        });
-        dialog.showModal();
-      }
-    }
+    while (deepDive.nextSibling) deepDive.append(deepDive.nextSibling);
     if (restoreFocus) {
       focusControl(restoreFocus);
       restoreFocus = '';
