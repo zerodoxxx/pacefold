@@ -8,6 +8,8 @@ const dir = await mkdtemp(join(tmpdir(), 'pacefold-shell-'));
 let server, chrome, socket;
 try {
   await mkdir(join(dir, 'product/live/today'), {recursive:true});
+  await cp(resolve('product/live/nutrition'), join(dir, 'product/live/nutrition'), {recursive:true});
+  await cp(resolve('product/live/ui.js'), join(dir, 'product/live/ui.js'));
   for (const file of ['serve.py', 'apple.py', 'strong.py', 'coach_diagnostics.py']) await cp(resolve('product', file), join(dir, 'product', file));
   for (const file of ['index.html', 'main.js', 'base.css', 'ui.css', 'icons.js', 'palette.js']) await cp(resolve('product/live', file), join(dir, 'product/live', file));
   await writeFile(join(dir, 'product/live/today/index.js'), `
@@ -95,6 +97,29 @@ export function mount(host, ctx) {
   await fourth.send('Input.insertText', {text:'dark'});
   await enter();
   assert.deepEqual(await fourth.evaluate(`[getComputedStyle(document.documentElement).colorScheme, document.querySelector('.appearance input:checked').value, location.hash]`), ['dark', 'dark', ''], 'Dark applies in place');
+  // A real Nutrition save can outlive the mounted page. Hold it at the network boundary.
+  const waitFor = expression => fourth.evaluate(`new Promise(ok=>{const check=()=>{if(${expression}){observer.disconnect();ok()}};const observer=new MutationObserver(check);observer.observe(document.querySelector('#feature'),{childList:true,subtree:true,attributes:true});check()})`);
+  const navigate = async hash => {await fourth.evaluate(`location.hash=${JSON.stringify(hash)}`); await waitFor(hash === 'nutrition' ? `document.querySelector('#section-name').textContent==='Nutrition' && document.querySelector('.weight-form')` : `document.querySelector('#section-name').textContent==='Today' && document.querySelector('#feature input')`);};
+  const holdSave = async value => fourth.evaluate(`(()=>{const oldFetch=window.fetch;window.fetch=(...args)=>args[0]==='/api/save'?new Promise(resolve=>{window.releaseNutrition=()=>{window.fetch=oldFetch;const response=oldFetch(...args);resolve(response);return response.then(()=>{})}}):oldFetch(...args);const label=[...document.querySelectorAll('label')].find(x=>x.textContent==='Weight (kg)');const input=document.getElementById(label.htmlFor);input.value=${JSON.stringify(value)};input.dispatchEvent(new Event('input',{bubbles:true}));[...document.querySelectorAll('#feature button')].find(x=>x.textContent==='Save weight').click()})()`);
+  const addFoodFromPalette = async () => {await commandK();await fourth.send('Input.insertText',{text:'Add food'});await enter();await waitFor(`document.querySelector('#feature').textContent.includes('Saving your previous entry')`);};
+  await navigate('nutrition');
+  await holdSave('70');
+  await navigate('today');
+  await addFoodFromPalette();
+  await fourth.evaluate(`window.releaseNutrition()`);
+  await waitFor(`document.querySelector('.add-food')`);
+  assert.equal(await fourth.evaluate(`document.querySelector('.add-food').getAttribute('aria-expanded')`), 'true', 'Add food opens after the pending save');
+  assert.equal(await fourth.evaluate(`document.activeElement === document.querySelector('.food-add input:not([type=hidden])')`), true, 'the food field receives focus after the pending save');
+  await fourth.evaluate(`document.querySelector('.food-add button.pf-btn--quiet').click()`);
+  await holdSave('71');
+  await navigate('today');
+  await addFoodFromPalette();
+  await navigate('today');
+  await fourth.evaluate(`window.releaseNutrition()`);
+  assert.equal(await fourth.evaluate(`location.hash`), '#today', 'navigation cancels the pending action');
+  await navigate('nutrition');
+  assert.equal(await fourth.evaluate(`document.querySelector('.add-food').getAttribute('aria-expanded')`), 'false', 'cancelled action does not run on a later visit');
+  await navigate('today');
   await commandK();
   await fourth.send('Input.insertText', {text:'tre'});
   await enter();
@@ -102,7 +127,7 @@ export function mount(host, ctx) {
   await fourth.evaluate(`new Promise(ok=>{const name=document.querySelector('#section-name');if(name.textContent!=='Today')return ok();new MutationObserver((_,o)=>{o.disconnect();ok()}).observe(name,{childList:true})})`);
   assert.deepEqual(await fourth.evaluate(`[location.hash, document.querySelector('#section-name').textContent, document.activeElement.id]`), ['#trends', 'Trends', 'content'], 'a page command goes there');
   assert.equal(await palette(), null, 'running a command closes the palette');
-  assert(requests.every(request => request.startsWith(url) || request === 'about:blank'), 'Unexpected external request');
+  assert(requests.every(request => request.startsWith(url) || request === 'about:blank' || request.startsWith('data:')), 'Unexpected external request');
   console.log('PASS fictional browser save, conflict, reload, invalid input, missing section, keyboard, command palette, narrow layout and local requests');
 } finally {
   socket?.close(); chrome?.kill(); server?.kill(); await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:100});

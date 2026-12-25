@@ -19,7 +19,7 @@ const searchButton = sidebarMenu.querySelector('.side-search');
 const profileLink = sidebarMenu.querySelector('.side-profile');
 const avatar = profileLink.querySelector('.avatar');
 const heading = document.querySelector('#section-name');
-let state, currentCleanup, generation = 0, routing = false, pending;
+let state, currentCleanup, generation = 0, routing = false, pending, cancelDeferredFood;
 let phoneSync, syncView, shortcutSync, shortcutView;
 let mergeStrongHistory;
 const loaded = new Map();
@@ -332,10 +332,20 @@ function showHistory() {
 }
 // The same button a click would use, so the page keeps its own rules about unsaved food.
 function addFood() {
-  const add = feature.querySelector('.add-food');
-  if (!add) return;
-  if (add.getAttribute('aria-expanded') !== 'true') add.click();
-  else feature.querySelector('.food-add input:not([type=hidden])')?.focus();
+  cancelDeferredFood?.();
+  const turn = generation;
+  function open() {
+    if (selectedRoute() !== 'nutrition' || turn !== generation) { cancelDeferredFood?.(); return; }
+    const add = feature.querySelector('.add-food');
+    if (!add) return;
+    cancelDeferredFood?.();
+    if (add.getAttribute('aria-expanded') !== 'true') add.click();
+    else feature.querySelector('.food-add input:not([type=hidden])')?.focus();
+  }
+  const observer = new MutationObserver(open);
+  cancelDeferredFood = () => { observer.disconnect(); cancelDeferredFood = undefined; };
+  observer.observe(feature, {childList:true, subtree:true});
+  open();
 }
 const aliases = {
   today: ['home'], nutrition: ['food', 'meals', 'calories', 'weight'], training: ['workouts', 'exercise', 'strength'],
@@ -440,6 +450,7 @@ document.querySelector('.skip').addEventListener('click', event => {
   document.querySelector('#content').focus();
 });
 async function route(moveFocus = false) {
+  cancelDeferredFood?.();
   const selected = selectedRoute();
   if (pending?.id !== selected) pending = undefined;
   const turn = ++generation;
