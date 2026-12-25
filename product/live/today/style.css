@@ -60,6 +60,8 @@
   .pf-today .fold-bar { border: 0; background: var(--metric); }
 }
 
+/* Registered so the corner can move smoothly (below). */
+@property --fold { syntax: "<length>"; inherits: true; initial-value: 0px; }
 /* Plan card: a flat tint with a folded top-right corner. The clip removes the corner, so the page and pools show
    there; the flap is a square that the same clip halves, which keeps the crease and the inner corner sharp. */
 .pf-today .daily-plan { --fold: 28px; --flap: light-dark(color-mix(in srgb, var(--pf-fold-corner) 66%, var(--pf-surface)), color-mix(in srgb, var(--pf-accent) 28%, var(--pf-surface))); position: relative; padding: var(--pf-space-5); border: 1px solid var(--pf-line); border-radius: var(--pf-radius) 0 var(--pf-radius) var(--pf-radius); background: var(--pf-tint); clip-path: polygon(0 0, calc(100% - var(--fold)) 0, 100% var(--fold), 100% 100%, 0 100%); overflow-wrap: anywhere; }
@@ -76,6 +78,18 @@
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   .pf-today .daily-plan[data-completion-change] { animation: plan-settle var(--pf-dur) var(--pf-ease) both; }
   @keyframes plan-settle { from { background-color: var(--pf-tint); } }
+  /* Plan done: the card's corner and today's corner in the strip lift once and settle. The card animates --fold, so
+     the cut and the flap stay one piece of paper. */
+  .pf-today .daily-plan[data-lift] { animation: plan-lift var(--pf-dur-moment) var(--pf-ease); }
+  /* It also carries the settle to the done tint, in the first --pf-dur of its run. */
+  @keyframes plan-lift { from { background-color: var(--pf-tint); } 15% { background-color: var(--pf-completion-tint); } 30% { --fold: 44px; } 70% { --fold: 26px; } }
+  .pf-today .fold-day[data-lift] .fold-head[data-done]::after { transform-origin: 100% 0; animation: fold-lift var(--pf-dur-moment) var(--pf-ease); }
+  @keyframes fold-lift { from { transform: scale(0); } 30% { transform: scale(1.57); } 70% { transform: scale(.92); } }
+  /* The page's one load moment: the week draws itself, oldest day first. */
+  .pf-today .fold[data-draw] .fold-bar { transform-origin: 0 50%; animation: fold-grow var(--pf-dur-draw) var(--pf-ease) calc(var(--day) * var(--pf-stagger)) backwards; }
+  .pf-today .fold[data-draw] .fold-cell[data-empty] { animation: fold-appear var(--pf-dur-draw) var(--pf-ease) calc(var(--day) * var(--pf-stagger)) backwards; }
+  @keyframes fold-grow { from { transform: scaleX(0); } }
+  @keyframes fold-appear { from { opacity: 0; } }
 }
 
 .pf-today .plan-editor .pf-field { max-width: 32rem; }

@@ -36,6 +36,17 @@ function hasRecordedDay(days, today) {
   });
 }
 
+// The one rewarding moment: base.css blooms the pools while <html> carries data-moment.
+let momentTimer;
+function moment(on) {
+  clearTimeout(momentTimer);
+  const root = document.documentElement;
+  delete root.dataset.moment;
+  if (!on) return;
+  root.dataset.moment = 'done';
+  momentTimer = setTimeout(() => delete root.dataset.moment, 1200);
+}
+
 export function mount(host, ctx) {
   const source = ctx.get('today');
   if (Number.isInteger(source.version) && source.version > 1) {
@@ -68,6 +79,7 @@ export function mount(host, ctx) {
   let problem = false;
   let focusAfterSave = '';
   let animatePlan = false;
+  let lift = false;
   const safeSummary = id => { try { return ctx.summary(id); } catch { return null; } };
   const summaryIds = ['training', 'nutrition', 'quit', 'insights', 'trends'];
   let summaries = Object.fromEntries(summaryIds.map(id => [id, safeSummary(id)]));
@@ -117,6 +129,8 @@ export function mount(host, ctx) {
       customOpen = false;
       focusAfterSave = 'completion';
       animatePlan = completionChange;
+      lift = completionChange && completed;
+      if (completionChange && !completed) moment(false);
     });
   }
   function saveCheckin() {
@@ -293,6 +307,13 @@ export function mount(host, ctx) {
         event.preventDefault(); explain.open = false; explanationOpen = false; summary.focus();
       });
       plan.append(explain);
+    }
+
+    if (lift) {
+      lift = false;
+      plan.dataset.lift = '';
+      strip.button(date).dataset.lift = '';
+      moment(true);
     }
 
     let editor;

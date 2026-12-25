@@ -45,8 +45,10 @@ export function toast(message, {actionLabel, onAction, timeout} = {}) {
     if (current?.dismiss === dismiss) current = undefined;
     announcer.textContent = '';
     const hadFocus = box.contains(document.activeElement);
+    if (!now) box.dataset.leaving = '';
+    // Read after the attribute, so this is the leaving duration.
     const leave = now ? 0 : parseFloat(getComputedStyle(box).transitionDuration) * 1000 || 0;
-    if (leave) { box.dataset.leaving = ''; setTimeout(() => box.remove(), leave); }
+    if (leave) setTimeout(() => box.remove(), leave);
     else box.remove();
     if (hadFocus && returnTo?.isConnected) returnTo.focus();
   };
@@ -93,6 +95,24 @@ export function toast(message, {actionLabel, onAction, timeout} = {}) {
 // Inline panel: rendered in flow, one open per [data-panel-group].
 const panels = new WeakMap();
 const firstVisible = (root, selector) => [...root.querySelectorAll(selector)].find(element => element.getClientRects().length);
+// Open panels. A page that redraws itself reopens its panel on a new element in the same task, before the observer
+// forgets the old one. That is not an opening, so it does not animate.
+const shown = new Set();
+let watch;
+// Dropped once it has run, so showing the panel's surroundings again does not replay it.
+const entered = ({target, currentTarget}) => { if (target === currentTarget) delete currentTarget.dataset.enter; };
+function enter(panel) {
+  const redrawn = [...shown].some(other => !other.isConnected && other.className === panel.className);
+  shown.add(panel);
+  watch ??= new MutationObserver(() => {
+    for (const other of shown) if (!other.isConnected) shown.delete(other);
+    if (!shown.size) watch.disconnect();
+  });
+  watch.observe(document.body, {childList: true, subtree: true});
+  if (redrawn) return;
+  panel.addEventListener('animationend', entered);
+  panel.dataset.enter = '';
+}
 
 export function openPanel(trigger, panel) {
   const group = panel.closest('[data-panel-group]');
@@ -100,6 +120,7 @@ export function openPanel(trigger, panel) {
     if (other !== panel && !other.hidden && other.closest('[data-panel-group]') === group) closePanel(other, {restoreFocus: false});
   }
   let entry = panels.get(panel);
+  const opening = !entry;
   if (!entry) {
     entry = {onKey(event) {
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
@@ -112,6 +133,7 @@ export function openPanel(trigger, panel) {
   }
   entry.trigger = trigger;
   panel.hidden = false;
+  if (opening) enter(panel);
   trigger?.setAttribute('aria-expanded', 'true');
   const target = firstVisible(panel, 'input:not([type=hidden], :disabled), select:not(:disabled), textarea:not(:disabled)')
     ?? firstVisible(panel, 'button:not(:disabled), a[href], summary, [tabindex]:not([tabindex="-1"])');
@@ -125,6 +147,8 @@ export function closePanel(panel, {restoreFocus = true} = {}) {
   const entry = panels.get(panel);
   if (entry) panel.removeEventListener('keydown', entry.onKey);
   panels.delete(panel);
+  shown.delete(panel);
+  delete panel.dataset.enter;
   panel.hidden = true;
   entry?.trigger?.setAttribute('aria-expanded', 'false');
   panel.dispatchEvent(new Event('close'));

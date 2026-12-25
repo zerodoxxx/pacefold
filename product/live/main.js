@@ -487,6 +487,25 @@ async function route(moveFocus = false) {
     syncHistoryEmpty();
   }
 }
+const motion = window.matchMedia('(prefers-reduced-motion: no-preference) and (forced-colors: none)');
+let transition;
+// A change of page crossfades the main column where the browser can (base.css). Otherwise it swaps at once.
+function changePage() {
+  if (!document.startViewTransition || !motion.matches || feature.className === 'pf-' + selectedRoute()) return route(true);
+  // The browser calls back a frame later. Until then nothing may run against the page on screen.
+  routing = true;
+  const main = document.querySelector('#content'), root = document.documentElement;
+  const top = main.getBoundingClientRect().top;
+  root.dataset.routeChange = '';
+  const current = transition = document.startViewTransition(async () => {
+    await route(true);
+    root.style.setProperty('--pf-vt-shift', `${top - main.getBoundingClientRect().top}px`);
+  });
+  // A newer change of page skips this one; that is not an error.
+  current.ready.catch(() => {});
+  const done = () => { if (transition === current) delete root.dataset.routeChange; };
+  current.finished.then(done, done);
+}
 async function start() {
   try {
     const response = await fetch('/api/bootstrap', {headers:{'X-Pacefold':'1'}});
@@ -555,7 +574,7 @@ async function start() {
     }
     if (state.phoneSync === true) await startSync(false);
     if (state.shortcutSync === true) await startSync(true);
-    renderHistoryEmpty(); window.addEventListener('hashchange', () => route(true)); await route();
+    renderHistoryEmpty(); window.addEventListener('hashchange', changePage); await route();
   } catch {
     showNotice('Pacefold could not connect to its local service. Check that it is running, then reload this page.');
   }

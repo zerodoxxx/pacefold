@@ -212,6 +212,8 @@ try {
   assert.equal(await evaluate(() => [...document.querySelectorAll('.pf-transfer button')]
     .find(el => el.textContent.trim() === 'Import')?.disabled), true);
   await clickText('View quit log');
+  // The page arrives a frame later while the view transition starts.
+  await waitFor(() => !!document.querySelector('.pf-quit [data-history] .history-item'), 'quit log after the duplicate review');
   assert.equal(await evaluate(() => document.querySelectorAll('.pf-quit [data-history] .history-item').length), 1);
   await clickText('Craving');
   await waitFor(() => document.querySelectorAll('.pf-quit [data-history] .history-item').length === 2, 'local craving saved');

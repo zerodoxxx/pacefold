@@ -81,6 +81,15 @@
 .pf-explain__body { max-width: 60ch; margin-top: var(--pf-space-2); padding: 12px 14px; border-radius: var(--pf-radius); background: var(--pf-subtle); font-size: var(--pf-text-sm); line-height: var(--pf-leading-md); }
 .pf-explain__body > :first-child { margin-top: 0; }
 .pf-explain__body > :last-child { margin-bottom: 0; }
+/* Content height follows the toggle where the browser can animate to auto. Elsewhere it opens at once. */
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  @supports selector(::details-content) and (interpolate-size: allow-keywords) {
+    .pf-disclosure, .pf-explain { interpolate-size: allow-keywords; }
+    :is(.pf-disclosure, .pf-explain)::details-content { block-size: 0; overflow: clip; transition: block-size var(--pf-dur) var(--pf-ease), content-visibility var(--pf-dur) allow-discrete; }
+    /* Opening shows the content at once, so it can take focus. Clipping lifts once it is fully open, so focus rings are never cut. */
+    :is(.pf-disclosure, .pf-explain)[open]::details-content { block-size: auto; overflow: visible; transition: block-size var(--pf-dur) var(--pf-ease), overflow 0s var(--pf-dur) allow-discrete; }
+  }
+}
 
 /* Inline panel */
 .pf-panel { display: grid; gap: var(--pf-space-4); min-width: 0; padding: var(--pf-space-4); border: 1px solid var(--pf-line); border-radius: var(--pf-radius); background: var(--pf-surface); }
@@ -91,6 +100,11 @@
 @media (max-width: 480px) {
   .pf-panel__footer { flex-direction: column-reverse; align-items: stretch; }
 }
+/* ui.js sets data-enter when a person opens a panel. Closing is instant, so focus and the row it replaced return at once. */
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .pf-panel[data-enter] { animation: pf-panel-in var(--pf-dur) var(--pf-ease) backwards; }
+  @keyframes pf-panel-in { from { opacity: 0; transform: translateY(-4px); } }
+}
 
 /* Toast. ui.js keeps one region with a hidden announcer and at most one toast. */
 .pf-toast-region { position: fixed; z-index: 50; left: var(--pf-sidebar-width); right: 0; bottom: var(--pf-space-4); display: flex; justify-content: center; padding: 0 var(--pf-space-4); pointer-events: none; }
@@ -98,15 +112,18 @@
   display: flex; align-items: center; gap: var(--pf-space-4); max-width: 32rem; min-width: 0; padding: 10px 14px;
   border-radius: var(--pf-radius); background: var(--pf-inverse); color: var(--pf-on-inverse); box-shadow: var(--pf-shadow-float);
   font-size: var(--pf-text-sm); line-height: var(--pf-leading-sm); pointer-events: auto;
-  transition: opacity var(--pf-dur) var(--pf-ease), transform var(--pf-dur) var(--pf-ease);
 }
 .pf-toast > span { min-width: 0; overflow-wrap: anywhere; }
 .pf-toast button { min-height: var(--pf-control-sm); flex: none; padding: 0 var(--pf-space-2); border: 0; border-radius: var(--pf-radius-sm); background: transparent; color: inherit; font-size: inherit; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
 .pf-toast button:hover:not(:disabled) { background: color-mix(in srgb, currentColor 14%, transparent); }
 .pf-toast button:focus-visible { outline-color: var(--pf-on-inverse); }
 .pf-toast .pf-toast__close { display: inline-grid; place-items: center; width: var(--pf-control-sm); margin-left: calc(-1 * var(--pf-space-2)); padding: 0; }
-@starting-style { .pf-toast { opacity: 0; transform: translateY(8px); } }
-.pf-toast[data-leaving] { opacity: 0; transform: translateY(8px); }
+.pf-toast[data-leaving] { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .pf-toast { transition: opacity var(--pf-dur) var(--pf-ease), transform var(--pf-dur) var(--pf-ease); }
+  .pf-toast[data-leaving] { transition-duration: var(--pf-dur-fast); }
+  @starting-style { .pf-toast { opacity: 0; transform: translateY(8px); } }
+}
 
 /* Segmented control: labelled radios, or buttons with aria-pressed. */
 .pf-segmented { display: inline-flex; width: fit-content; max-width: 100%; gap: 2px; margin: 0; padding: 2px; border: 0; border-radius: var(--pf-radius-pill); background: var(--pf-subtle); }
@@ -158,5 +175,4 @@
 
 @media (prefers-reduced-motion: reduce) {
   .pf-btn[aria-busy="true"]::before { animation: none; }
-  .pf-toast, .pf-toast[data-leaving] { transform: none; }
 }

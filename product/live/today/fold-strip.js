@@ -8,6 +8,8 @@ const ROWS = [
 ];
 
 const el = (tag, textContent = '', className = '') => Object.assign(document.createElement(tag), {textContent, className});
+// The bars grow in once per page load; later redraws show them at full width.
+let drawn = false;
 
 // Daily energy totals only. A day without foods, or a journal Nutrition cannot read, is missing data.
 export function foodTotals(nutrition) {
@@ -106,9 +108,10 @@ export function foldStrip(week, {selected, roving, onSelect, onRove, onEscape}) 
   const labels = el('div', '', 'fold-labels');
   labels.setAttribute('aria-hidden', 'true');
   labels.append(el('span', '', 'fold-head'), ...ROWS.map(row => el('span', row.title)));
-  const buttons = week.map(day => {
+  const buttons = week.map((day, index) => {
     const button = el('button', '', 'fold-day');
     button.type = 'button';
+    button.style.setProperty('--day', index);
     button.dataset.date = day.date;
     button.dataset.focus = `day-${day.date}`;
     button.tabIndex = day.date === roving ? 0 : -1;
@@ -149,6 +152,12 @@ export function foldStrip(week, {selected, roving, onSelect, onRove, onEscape}) 
   list.append(done);
   legend.append(el('span', 'Rows from the top:', 'fold-order'), list);
   element.append(grid, legend);
+  if (!drawn) {
+    drawn = true;
+    element.dataset.draw = '';
+    // Longer than the last bar's delay and growth, so a later repaint does not grow again.
+    setTimeout(() => delete element.dataset.draw, 1000);
+  }
   return {
     element,
     select(date) {
