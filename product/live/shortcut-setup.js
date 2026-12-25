@@ -89,26 +89,41 @@ export function renderShortcutGuide() {
   more.dataset.panelGroup = '';
   more.append(element('h2', 'Sync with Apple Shortcuts'),
     element('p', 'Connect your iPhone to this Mac to share Health readings and Strong workouts.'));
-  const download = (text, path, file, label) => {
+  const download = (text, path, file, label, updated) => {
     const link = element('a', text, 'pf-btn pf-btn--secondary shortcut-download');
     link.href = path; link.download = file;
     link.setAttribute('aria-label', label);
+    if (updated) {
+      const tag = element('span', 'Updated');
+      tag.style.cssText = 'padding:1px 8px;border-radius:var(--pf-radius-pill);background:var(--pf-tint);color:var(--pf-accent-ink);font-size:var(--pf-text-xs);font-weight:600';
+      link.append(tag);
+    }
     return link;
   };
   const links = element('div', undefined, 'shortcut-option-links');
   links.append(
-    download('Health', '/sync-health.shortcut', 'Sync Pacefold Health.shortcut', 'Download Sync Pacefold Health, experimental'),
-    download('Activity', '/sync-activity.shortcut', 'Sync Pacefold Activity.shortcut', 'Download Sync Pacefold Activity'),
+    download('Health', '/sync-health.shortcut', 'Sync Pacefold Health.shortcut', 'Download Health shortcut, updated replacement, experimental', true),
+    download('Activity', '/sync-activity.shortcut', 'Sync Pacefold Activity.shortcut', 'Download Activity shortcut, updated replacement', true),
     download('Strong', '/share-strong.shortcut', 'Share Strong to Pacefold.shortcut', 'Download Share Strong to Pacefold'),
     download('Steps', '/sync-pacefold.shortcut', 'Sync Pacefold.shortcut', 'Download Sync Pacefold for steps'));
   const downloads = element('h3', 'Download shortcuts');
   downloads.dataset.downloads = '';
+  const replacement = element('div');
+  replacement.style.cssText = 'padding:12px 14px;border-radius:var(--pf-radius);background:var(--pf-tint);font-size:var(--pf-text-sm)';
+  replacement.append(element('strong', 'Already using Pacefold shortcuts?'),
+    element('p', 'Install the replacement Health or Activity shortcut on your iPhone once. Use your existing Mac name, account, port and SSH key. Reapply any custom list in the first Text action.'));
   const steps = element('ol', undefined, 'shortcut-guide-steps');
   steps.append(
     element('li', 'Open Pacefold.app on your Mac, then choose Set up iPhone sync in Phone import to find your Mac Host and User. Keep Pacefold open, your Mac awake and both devices on a local connection.'),
     element('li', 'Download the shortcuts here and AirDrop them to your iPhone. Open each in Shortcuts, choose Add Shortcut and enter the Host and User shown in setup. Approve the iPhone public key in Pacefold.'),
     element('li', 'Run Activity or Health and allow Health access. Compare the first readings before saving. To share workouts, export the CSV in Strong and choose Share Strong to Pacefold.')
   );
+  const readings = element('details', undefined, 'pf-disclosure');
+  readings.append(element('summary', 'How Health and Activity read your iPhone data'),
+    element('p', 'Each Shortcut checks the most recent sample date in the past 365 days on your iPhone. It skips days without readings when earlier samples exist. Sleep uses a two-day window. A valid recorded zero stays zero.'));
+  const noSamples = element('details', undefined, 'pf-disclosure');
+  noSamples.append(element('summary', 'If “No Samples Found” appears'),
+    element('p', 'If No Samples Found appears, remove the named measurement, such as Exercise Minutes, from the first Text action and run again. The checklist here is for Sync Pacefold Health only.'));
 
   const {panel: picker, heading: pickerTitle} = createPanel('Choose Health measurements', 'shortcut-measurements');
   const openPicker = button('Choose Health measurements');
@@ -170,7 +185,7 @@ export function renderShortcutGuide() {
     help.open = false; helpSummary.focus({preventScroll:true});
   });
   const actions = element('div', undefined, 'shortcut-guide-actions'); actions.append(openPicker);
-  more.append(downloads, links, steps, element('p', 'Health supports additional measurements and is experimental. Leave unavailable measurements out. Activity and the original steps shortcut remain available.', 'shortcut-note'), actions, picker, help);
+  more.append(downloads, replacement, links, steps, readings, noSamples, element('p', 'Health supports additional measurements and is experimental. Leave unavailable measurements out. Activity and the original steps shortcut remain available.', 'shortcut-note'), actions, picker, help);
   return more;
 }
 

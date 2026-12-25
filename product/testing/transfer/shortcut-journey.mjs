@@ -121,6 +121,21 @@ async function escape() {
   await send("Input.dispatchKeyEvent", { type: "keyDown", ...key });
   await send("Input.dispatchKeyEvent", { type: "keyUp", ...key });
 }
+// Tab and Enter go through CDP key events, so the browser's own focus and activation rules decide the result.
+async function tabUntil(text) {
+  for (let i = 0; i < 300; i++) {
+    if (await evaluate((text) => document.activeElement?.tagName === "SUMMARY" && document.activeElement.textContent.trim() === text, text)) return;
+    const key = { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 };
+    await send("Input.dispatchKeyEvent", { type: "keyDown", ...key });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", ...key });
+  }
+  throw Error("Tab did not reach " + text);
+}
+async function pressEnter() {
+  const key = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
+  await send("Input.dispatchKeyEvent", { type: "keyDown", ...key, text: "\r" });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", ...key });
+}
 function phone(action, data) {
   return new Promise((ok, fail) => {
     const id = ++seq;
@@ -260,6 +275,35 @@ try {
       link.checkVisibility() && link.getBoundingClientRect().width > 0);
   }));
   assert.equal(visibleDownloads, true, "All four Shortcut downloads are visible before setup");
+  const replacementGuide = await evaluate(() => {
+    const guide = document.querySelector(".shortcut-guide");
+    return {
+      callout: guide.textContent.includes("Already using Pacefold shortcuts?") && guide.textContent.includes("Install the replacement Health or Activity shortcut on your iPhone once. Use your existing Mac name, account, port and SSH key. Reapply any custom list in the first Text action."),
+      links: [...guide.querySelectorAll(".shortcut-option-links a")].map((link) => ({
+        href: link.getAttribute("href"),
+        label: link.getAttribute("aria-label"),
+        updated: link.querySelector(":scope > span")?.textContent === "Updated",
+      })),
+      summaries: [...guide.querySelectorAll(":scope > details > summary")].map((summary) => summary.textContent.trim()),
+    };
+  });
+  assert.equal(replacementGuide.callout, true, "replacement callout is shown above the downloads");
+  assert.deepEqual(replacementGuide.links, [
+    { href: "/sync-health.shortcut", label: "Download Health shortcut, updated replacement, experimental", updated: true },
+    { href: "/sync-activity.shortcut", label: "Download Activity shortcut, updated replacement", updated: true },
+    { href: "/share-strong.shortcut", label: "Download Share Strong to Pacefold", updated: false },
+    { href: "/sync-pacefold.shortcut", label: "Download Sync Pacefold for steps", updated: false },
+  ], "Health and Activity are marked Updated and keep their hrefs");
+  assert.ok(replacementGuide.summaries.includes("How Health and Activity read your iPhone data"), "Health and Activity disclosure is present");
+  assert.ok(replacementGuide.summaries.includes("If “No Samples Found” appears"), "No Samples Found disclosure is present");
+  const disclosureOpen = (text) => evaluate((text) => [...document.querySelectorAll(".shortcut-guide > details")].find((details) => details.querySelector(":scope > summary").textContent.trim() === text).open, text);
+  for (const text of ["How Health and Activity read your iPhone data", "If “No Samples Found” appears"]) {
+    await tabUntil(text);
+    await pressEnter();
+    assert.equal(await disclosureOpen(text), true, `Enter opens ${text}`);
+    await pressEnter();
+    assert.equal(await disclosureOpen(text), false, `Enter closes ${text}`);
+  }
   const unavailableShortcuts = await evaluate(async () => {
     const {mount} = await import('/transfer/index.js');
     const host = document.createElement('div');
