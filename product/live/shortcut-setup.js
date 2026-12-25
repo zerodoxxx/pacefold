@@ -90,6 +90,18 @@ const callout = () => {
   return node;
 };
 
+const shortcutDownload = (text, path, file, label, updated) => {
+  const link = element('a', text, 'pf-btn pf-btn--secondary shortcut-download');
+  link.href = path; link.download = file;
+  link.setAttribute('aria-label', label);
+  if (updated) {
+    const tag = element('span', 'Updated');
+    tag.style.cssText = 'padding:1px 8px;border-radius:var(--pf-radius-pill);background:var(--pf-tint);color:var(--pf-accent-ink);font-size:var(--pf-text-xs);font-weight:600';
+    link.append(tag);
+  }
+  return link;
+};
+
 // The full export comes first. Once a preset has a day to catch up from, the steps fold away.
 function fillExportGuide(host, started) {
   const steps = element('ol');
@@ -117,23 +129,12 @@ export function renderShortcutGuide() {
   fillExportGuide(exportGuide, false);
   more.append(element('h2', 'Sync with Apple Shortcuts'),
     element('p', 'Connect your iPhone to this Mac to share Health readings and Strong workouts.'), exportGuide);
-  const download = (text, path, file, label, updated) => {
-    const link = element('a', text, 'pf-btn pf-btn--secondary shortcut-download');
-    link.href = path; link.download = file;
-    link.setAttribute('aria-label', label);
-    if (updated) {
-      const tag = element('span', 'Updated');
-      tag.style.cssText = 'padding:1px 8px;border-radius:var(--pf-radius-pill);background:var(--pf-tint);color:var(--pf-accent-ink);font-size:var(--pf-text-xs);font-weight:600';
-      link.append(tag);
-    }
-    return link;
-  };
   const links = element('div', undefined, 'shortcut-option-links');
   links.append(
-    download('Health', '/sync-health.shortcut', 'Sync Pacefold Health.shortcut', 'Download Health shortcut, updated replacement, experimental', true),
-    download('Activity', '/sync-activity.shortcut', 'Sync Pacefold Activity.shortcut', 'Download Activity shortcut, updated replacement', true),
-    download('Strong', '/share-strong.shortcut', 'Share Strong to Pacefold.shortcut', 'Download Share Strong to Pacefold'),
-    download('Steps', '/sync-pacefold.shortcut', 'Sync Pacefold.shortcut', 'Download Sync Pacefold for steps'));
+    shortcutDownload('Health', '/sync-health.shortcut', 'Sync Pacefold Health.shortcut', 'Download Health shortcut, updated replacement, experimental', true),
+    shortcutDownload('Activity', '/sync-activity.shortcut', 'Sync Pacefold Activity.shortcut', 'Download Activity shortcut, updated replacement', true),
+    shortcutDownload('Strong', '/share-strong.shortcut', 'Share Strong to Pacefold.shortcut', 'Download Share Strong to Pacefold'),
+    shortcutDownload('Steps', '/sync-pacefold.shortcut', 'Sync Pacefold.shortcut', 'Download Sync Pacefold for steps'));
   const downloads = element('h3', 'Download shortcuts');
   downloads.dataset.downloads = '';
   const replacement = callout();
@@ -281,11 +282,14 @@ export function mountShortcutSetup(host, app) {
   if (original) original.replaceWith(section); else host.prepend(section);
 
   panels[0].append(element('h4', 'Add the shortcut to your iPhone', 'pf-panel__title'),
-    element('p', 'Download on this Mac, then share the shortcut to your iPhone with AirDrop. On your iPhone, open it and tap Add Shortcut.'),
+    element('p', 'Download the latest Activity or Health shortcut on this Mac, then share it to your iPhone with AirDrop. On your iPhone, open it and tap Add Shortcut.'),
     element('p', 'On your iPhone, replace the example Host and User values with the ones below. Tap Next for each prompt and do not skip setup. This one-time transfer contains instructions only.'));
-  const download = element('a', 'Download Sync Pacefold', 'pf-btn pf-btn--secondary shortcut-download');
-  download.href = '/sync-pacefold.shortcut'; download.download = 'Sync Pacefold.shortcut';
-  panels[0].append(download);
+  const wizardDownloads = element('div', undefined, 'shortcut-option-links');
+  const activityDownload = shortcutDownload('Activity', '/sync-activity.shortcut', 'Sync Pacefold Activity.shortcut', 'Download Activity shortcut, updated replacement', true);
+  const healthDownload = shortcutDownload('Health', '/sync-health.shortcut', 'Sync Pacefold Health.shortcut', 'Download Health shortcut, updated replacement, experimental', true);
+  wizardDownloads.append(activityDownload, healthDownload);
+  panels[0].append(wizardDownloads,
+    element('p', 'Activity covers activity and sleep. Health adds heart and recovery readings and is experimental. The steps-only Sync Pacefold shortcut stays available under Download shortcuts.', 'shortcut-note'));
 
   panels[1].append(element('h4', 'Connect the shortcut to this Mac', 'pf-panel__title'),
     element('p', 'AirDrop the downloaded shortcut to your iPhone and open it in Shortcuts. It asks for Host and User only. Replace the examples with the values below and tap Next for each. Port 8744 is already set. After installation, select Continue here to allow your iPhone to connect.'));
@@ -316,7 +320,7 @@ export function mountShortcutSetup(host, app) {
   const address = element('p', '', 'shortcut-address'); panels[1].append(address);
 
   panels[2].append(element('h4', 'Allow your iPhone to connect', 'pf-panel__title'),
-    element('p', 'On your iPhone, open Shortcuts. Tap the three dots on Sync Pacefold and scroll to Run Script over SSH. Choose Authentication, select SSH Key, then generate an Ed25519 key and tap Copy Public Key.'),
+    element('p', 'On your iPhone, open Shortcuts. Tap the three dots on the shortcut you added and scroll to Run Script over SSH. Choose Authentication, select SSH Key, then generate an Ed25519 key and tap Copy Public Key.'),
     element('p', 'Paste the public key below using Universal Clipboard, or share the public key text to this Mac with AirDrop. Do not paste a private key or your password.'));
   const keyField = element('div', undefined, 'pf-field');
   const label = element('label', 'Public key from your iPhone'); label.htmlFor = 'shortcut-public-key';
@@ -342,19 +346,19 @@ export function mountShortcutSetup(host, app) {
   panels[2].append(keyField, authorize, element('p', 'Keep your configured shortcut private. It can contain your connection key.', 'shortcut-note'));
 
   panels[3].append(element('h4', 'Check the connection', 'pf-panel__title'),
-    element('p', 'On your iPhone, run Sync Pacefold and allow access to Steps. If Shortcuts asks you to verify this Mac, compare the fingerprint with the one below before accepting.'),
-    element('p', 'Check the first count against today’s total in Health. Watch and iPhone records can overlap. We will ask you to confirm that they match before adding it.'),
-    element('p', 'If the shortcut says it needs one step total, check today’s Steps in Health and allow Shortcuts to read Steps. It needs one grouped result. The message does not mean your count is zero and does not test the connection.', 'shortcut-note'));
+    element('p', 'On your iPhone, run the shortcut you added and allow Health access. If Shortcuts asks you to verify this Mac, compare the fingerprint with the one below before accepting.'),
+    element('p', 'Check the first readings against Health on your iPhone. Watch and iPhone records can overlap. We will ask you to confirm that they match before adding them.'),
+    element('p', 'If you use the steps-only Sync Pacefold shortcut and it says it needs one step total, check today’s Steps in Health and allow Shortcuts to read Steps. It needs one grouped result. The message does not mean your count is zero and does not test the connection.', 'shortcut-note'));
   const fingerprint = element('p', 'Mac fingerprint will appear when the connection is ready.', 'shortcut-fingerprint');
   panels[3].append(fingerprint, element('p', 'Your iPhone and Mac must be connected locally. Personal Hotspot support still needs testing.', 'shortcut-note'));
   const check = button('Check connection'); check.onclick = () => app.poll(); panels[3].append(check);
 
   // The examples are visual landmarks. The real controls remain in the instructions.
   const examples = [
-    ['From this Mac', 'Sync Pacefold', 'AirDrop to iPhone', 'On your iPhone', 'Add Shortcut'],
+    ['From this Mac', 'Pacefold shortcut', 'AirDrop to iPhone', 'On your iPhone', 'Add Shortcut'],
     ['On your iPhone', 'Connect to Mac', 'Mac name', 'Account name', 'Continue'],
     ['On your iPhone', 'Run Script over SSH', 'Authentication   SSH Key', 'Ed25519', 'Copy Public Key'],
-    ['On your iPhone', 'Health', 'Today’s steps', 'Compare with Pacefold', 'Check before saving']
+    ['On your iPhone', 'Health', 'Today’s readings', 'Compare with Pacefold', 'Check before saving']
   ];
   panels.forEach((panel, index) => {
     const content = element('div', undefined, 'shortcut-step-content');
@@ -385,12 +389,14 @@ export function mountShortcutSetup(host, app) {
   }
   start.onclick = () => toggleWizard(start, 0);
   showDetails.onclick = () => toggleWizard(showDetails, 1);
-  download.addEventListener('click', event => {
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    step = 1;
-    showStep();
-    focusHeading();
-  });
+  for (const link of [activityDownload, healthDownload]) {
+    link.addEventListener('click', event => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      step = 1;
+      showStep();
+      focusHeading();
+    });
+  }
   back.onclick = () => { step = Math.max(0, step - 1); showStep(); focusHeading(); };
   next.onclick = () => { step = Math.min(3, step + 1); showStep(); focusHeading(); };
   wizard.addEventListener('close', () => {

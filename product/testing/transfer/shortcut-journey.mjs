@@ -303,7 +303,7 @@ try {
     const guide = document.querySelector(".shortcut-guide");
     return {
       callout: guide.textContent.includes("Already using Pacefold shortcuts?") && guide.textContent.includes("Install the replacement Health or Activity shortcut on your iPhone once. Use your existing Mac name, account, port and SSH key. Reapply any custom list in the first Text action."),
-      links: [...guide.querySelectorAll(".shortcut-option-links a")].map((link) => ({
+      links: [...guide.querySelectorAll(":scope > .shortcut-option-links a")].map((link) => ({
         href: link.getAttribute("href"),
         label: link.getAttribute("aria-label"),
         updated: link.querySelector(":scope > span")?.textContent === "Updated",
@@ -501,6 +501,16 @@ try {
       mobile: true,
     });
   }
+  const wizardLinks = await evaluate(() => [...document.querySelectorAll(".shortcut-wizard .shortcut-step:not([hidden]) a.shortcut-download")].map((link) => ({
+    href: link.getAttribute("href"),
+    download: link.getAttribute("download"),
+    label: link.getAttribute("aria-label"),
+    updated: link.querySelector(":scope > span")?.textContent === "Updated",
+  })));
+  assert.deepEqual(wizardLinks, [
+    { href: "/sync-activity.shortcut", download: "Sync Pacefold Activity.shortcut", label: "Download Activity shortcut, updated replacement", updated: true },
+    { href: "/sync-health.shortcut", download: "Sync Pacefold Health.shortcut", label: "Download Health shortcut, updated replacement, experimental", updated: true },
+  ], "guided setup Step 1 offers the latest Activity and Health shortcuts");
   let downloadResolve;
   const downloaded = new Promise((resolve) => { downloadResolve = resolve; });
   const previousMessage = socket.onmessage;
@@ -509,11 +519,13 @@ try {
     if (message.method === "Browser.downloadProgress" && message.params.state === "completed") downloadResolve();
     previousMessage(event);
   };
-  await click("Download Sync Pacefold");
+  await evaluate(() => document.querySelector('.shortcut-wizard a[href="/sync-activity.shortcut"]').click());
   await until(() => document.body.innerText.includes("Step 2 of 4"), "download advances setup");
   await Promise.race([downloaded, new Promise((_, reject) => setTimeout(() => reject(Error("download timed out")), 10000))]);
   socket.onmessage = previousMessage;
-  assert.equal((await readFile(join(dir, "Sync Pacefold.shortcut"))).subarray(0, 4).toString(), "AEA1");
+  const downloadedActivity = await readFile(join(dir, "Sync Pacefold Activity.shortcut"));
+  assert.equal(downloadedActivity.subarray(0, 4).toString(), "AEA1");
+  assert.deepEqual(downloadedActivity, await readFile(resolve("apple/Shortcuts/Signed/Sync Pacefold Activity.shortcut")), "wizard downloads the latest signed Activity shortcut");
   await click("Back");
   await until(() => document.body.innerText.includes("Step 1 of 4"), "back to download");
   await click("Continue");
