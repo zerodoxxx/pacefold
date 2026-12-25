@@ -66,36 +66,33 @@ def build(preset='health'):
     def group_end(name):
         add('conditional', name + ':end', GroupingIdentifier=ident(name + ':group'), WFControlFlowMode=2)
 
-    def health_find(name, picker, last_two=False, grouped=False, recent=False):
+    def health_find(name, picker, grouped=False):
         predicates = [{'Bounded': True, 'Operator': 4, 'Property': 'Type', 'Removable': False,
                        'Values': {'Enumeration': {'Value': picker, 'WFSerializationType': 'WFStringSubstitutableState'}}},
-                      {'Bounded': True, 'Operator': 1001 if last_two or recent else 1002, 'Property': 'Start Date',
-                       'Removable': False, 'Values': {'Number': '365' if recent else '2' if last_two else '7', 'Unit': 16}}]
+                      {'Bounded': True, 'Operator': 1001, 'Property': 'Start Date',
+                       'Removable': False, 'Values': {'Number': '2', 'Unit': 16}}]
         params = {'WFContentItemFilter': {'Value': {'WFActionParameterFilterPrefix': 1,
                   'WFContentPredicateBoundedDate': False, 'WFActionParameterFilterTemplates': predicates},
                   'WFSerializationType': 'WFContentPredicateTableTemplate'}}
         if grouped:
             params.update(WFHKSampleFilteringGroupBy='Day', WFHKSampleFilteringFillMissing=False)
-        if recent:
-            params.update(WFContentItemSortProperty='Start Date', WFContentItemSortOrder='Latest First',
-                          WFContentItemLimitEnabled=True, WFContentItemLimitNumber=1)
         return add('filter.health.quantity', name + ':find', **params)
 
-    def count_guard(name, source, exact):
+    def count_guard(name, source, exact, output_name='Health Samples'):
         if exact:
-            attachment = ref('Health Samples', source)
+            attachment = ref(output_name, source)
             count = add('count', name + ':count', WFCountType='Items', WFInput=attachment, Input=attachment)
             count_text = add('gettext', name + ':count-text', WFTextActionText=token(('Count', count)))
             group_begin(name + ':guard', ref('Text', count_text), 1)
         else:
             group_begin(name + ':guard', ref('Health Samples', source))
 
-    def repeat_start(name, source):
+    def repeat_start(name, source, output_name='Health Samples'):
         add('repeat.each', name + ':repeat', GroupingIdentifier=ident(name + ':loop'),
-            WFControlFlowMode=0, WFInput=ref('Health Samples', source))
+            WFControlFlowMode=0, WFInput=ref(output_name, source))
 
     def repeat_end(name):
-        add('repeat.each', name + ':repeat-end', GroupingIdentifier=ident(name + ':loop'), WFControlFlowMode=2)
+        return add('repeat.each', name + ':repeat-end', GroupingIdentifier=ident(name + ':loop'), WFControlFlowMode=2)
 
     def detail(name, field):
         return add('properties.health.quantity', name + ':detail-' + field,
@@ -124,28 +121,24 @@ def build(preset='health'):
     header = add('gettext', 'header', WFTextActionText=token('Pacefold Health 1\n', ('Matches', date)))
     add('setvariable', 'initialize', WFVariableName='Pacefold Lines', WFInput=ref('Text', header))
 
-    def recent_guard(name, picker, sleep=False):
-        latest = health_find(name + ':recent', picker, recent=True)
-        group_begin(name + ':recent', ref('Health Samples', latest))
-        start = add('properties.health.quantity', name + ':recent-start',
-                    WFContentItemPropertyName='Start Date', WFInput=ref('Health Samples', latest))
-        if sleep:
-            add('conditional', name + ':recent-date:if',
-                GroupingIdentifier=ident(name + ':recent-date:group'), WFControlFlowMode=0, WFCondition=1001,
-                WFInput={'Type': 'Variable', 'Variable': ref('Details of Health Samples', start)},
-                WFDuration={'Value': {'Magnitude': 2, 'Unit': 'days'}, 'WFSerializationType': 'WFQuantityFieldValue'})
-        else:
-            formatted = add('format.date', name + ':recent-date',
-                            WFDate=token(('Details of Health Samples', start)), WFDateFormatStyle='ISO 8601',
-                            WFISO8601IncludeTime=False, WFTimeFormatStyle='None')
-            add('conditional', name + ':recent-date:if',
-                GroupingIdentifier=ident(name + ':recent-date:group'), WFControlFlowMode=0, WFCondition=4,
-                WFInput={'Type': 'Variable', 'Variable': ref('Formatted Date', formatted)},
-                WFConditionalActionString=token(('Matches', date)))
+    def today_begin(name):
+        start = detail(name, 'Start Date')
+        group_begin(name + ':dated', ref('Details of Health Samples', start))
+        formatted = add('format.date', name + ':day',
+                        WFDate=token(('Details of Health Samples', start)), WFDateFormatStyle='ISO 8601',
+                        WFISO8601IncludeTime=False, WFTimeFormatStyle='None')
+        add('conditional', name + ':today:if',
+            GroupingIdentifier=ident(name + ':today:group'), WFControlFlowMode=0, WFCondition=4,
+            WFInput={'Type': 'Variable', 'Variable': ref('Formatted Date', formatted)},
+            WFConditionalActionString=token(('Matches', date)))
 
-    def recent_end(name):
-        group_end(name + ':recent-date')
-        group_end(name + ':recent')
+    def today_end(name, nothing=False):
+        for part in ('today', 'dated'):
+            if nothing:
+                add('conditional', name + ':' + part + ':else',
+                    GroupingIdentifier=ident(name + ':' + part + ':group'), WFControlFlowMode=1)
+                add('nothing', name + ':' + part + ':nothing')
+            group_end(name + ':' + part)
 
     for field, metric in metrics.items():
         if not metric.get('picker') or metric['kind'] not in ('total', 'median'):
@@ -153,10 +146,20 @@ def build(preset='health'):
         if preset == 'activity' and not metric.get('observed'):
             continue
         selection_begin(field, metric['picker'])
-        recent_guard(field, metric['picker'])
         source = health_find(field, metric['picker'], grouped=metric['kind'] == 'total')
-        count_guard(field, source, metric['kind'] == 'total')
-        repeat_start(field, source)
+        total = metric['kind'] == 'total'
+        if total:
+            group_begin(field + ':source-present', ref('Health Samples', source))
+            repeat_start(field + ':filter', source)
+            today_begin(field)
+            add('getvariable', field + ':today-item', WFVariable=variable('Repeat Item'))
+            today_end(field, nothing=True)
+            source = repeat_end(field + ':filter')
+            group_begin(field + ':filtered-present', ref('Repeat Results', source))
+        count_guard(field, source, total, 'Repeat Results' if total else 'Health Samples')
+        repeat_start(field, source, 'Repeat Results' if total else 'Health Samples')
+        if not total:
+            today_begin(field)
         value = detail(field, 'Value')
         unit = detail(field, 'Unit')
         if metric['max'] == 100:
@@ -172,14 +175,17 @@ def build(preset='health'):
         group_begin(field + ':value', ref('Matches', valid))
         append_line(field, [field + '|', ('Matches', valid), '|', ('Details of Health Samples', unit)])
         group_end(field + ':value')
+        if not total:
+            today_end(field)
         repeat_end(field)
         group_end(field + ':guard')
-        recent_end(field)
+        if total:
+            group_end(field + ':filtered-present')
+            group_end(field + ':source-present')
         group_end(field + ':selected')
 
     selection_begin('sleep', 'Sleep')
-    recent_guard('sleep', 'Sleep', sleep=True)
-    source = health_find('sleep', 'Sleep', last_two=True)
+    source = health_find('sleep', 'Sleep')
     count_guard('sleep', source, False)
     repeat_start('sleep', source)
     stage = detail('sleep', 'Value')
@@ -200,7 +206,6 @@ def build(preset='health'):
         group_end('sleep:' + label)
     repeat_end('sleep')
     group_end('sleep:guard')
-    recent_end('sleep')
     group_end('sleep:selected')
     lines = add('getvariable', 'lines', WFVariable=variable('Pacefold Lines'))
     line_ref = ref('Pacefold Lines', lines)
