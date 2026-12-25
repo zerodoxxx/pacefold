@@ -46,11 +46,21 @@ export function mount(host, ctx) {
   let date = lastDate && lastDate <= ctx.today() ? lastDate : ctx.today(), editIndex = null, dirty = false, pending = false, active = true;
   let preview = null, creatingTemplate = false, foodOpen = false, mode = 'new', cleanupSuggestions = null, dismissUndo = null;
   let statuses = {};
-  const batches = new Map();
+  const batches = new Map(), batchVersions = new Map();
   const history = ctx.history?.apple?.mass || [];
   const dayOf = (s, d) => s.days[d] || { foods: [], complete: false };
   const current = () => dayOf(state, date);
   const draft = () => { if (!drafts.has(date)) drafts.set(date, {forms:{}}); return drafts.get(date); };
+  // Row identities exist only in memory. They distinguish identical foods across list changes.
+  function foodIds(at = date) {
+    if (!drafts.has(at)) drafts.set(at, {forms:{}});
+    const view = drafts.get(at), foods = dayOf(state, at).foods;
+    if (view.foodSnapshot !== JSON.stringify(foods)) {
+      view.foodIds = foods.map(() => ++lastId);
+      view.foodSnapshot = JSON.stringify(foods);
+    }
+    return view.foodIds || [];
+  }
   function saveView() { Object.assign(draft(), {editIndex, dirty, preview: structuredClone(preview), creatingTemplate, foodOpen, mode}); lastDate = date; }
   function loadView() {
     const d = draft();
@@ -63,6 +73,7 @@ export function mount(host, ctx) {
     const form = event.target.closest('form[data-draft]');
     if (!form) return;
     draft().forms[form.dataset.draft] = [...form.querySelectorAll('input:not([type=search])')].map(input => ({value:input.value, checked:input.checked}));
+    if (form.dataset.draft === 'template') draft().templateFoodIds = [...foodIds()];
     saveView();
   }
   host.addEventListener('input', capture);
@@ -123,7 +134,7 @@ export function mount(host, ctx) {
     const editing = editIndex;
     const keys = editing === null ? addForms : ['food'];
     const changed = dirty || (editing === null && (!!preview || creatingTemplate || !!draft().forms.shortcut?.[0]?.value));
-    const kept = changed ? {date, editIndex, dirty, preview: structuredClone(preview), creatingTemplate, mode,
+    const kept = changed ? {date, editIndex, editFoodId: editIndex === null ? null : foodIds()[editIndex], templateFoodIds: [...(draft().templateFoodIds || foodIds())], dirty, preview: structuredClone(preview), creatingTemplate, mode,
       forms: structuredClone(Object.fromEntries(keys.filter(key => draft().forms[key]).map(key => [key, draft().forms[key]])))} : null;
     for (const key of keys) delete draft().forms[key];
     editIndex = null; dirty = false; preview = null; creatingTemplate = false; foodOpen = false; mode = 'new';
@@ -137,14 +148,29 @@ export function mount(host, ctx) {
     if (date !== kept.date) { saveView(); date = kept.date; loadView(); render(); }
     if (dirty || preview || creatingTemplate) { say('Save or cancel the food you are editing first.'); offerUndo('Changes discarded.', () => restoreDraft(kept)); return; }
     Object.assign(draft().forms, structuredClone(kept.forms));
-    ({editIndex, dirty, creatingTemplate, mode} = kept);
+    draft().templateFoodIds = kept.templateFoodIds;
+    ({dirty, creatingTemplate, mode} = kept);
+    const restoredIndex = kept.editFoodId === null ? -1 : foodIds().indexOf(kept.editFoodId);
+    editIndex = restoredIndex < 0 ? null : restoredIndex;
+    const missingEdit = kept.editFoodId !== null && restoredIndex < 0;
     preview = structuredClone(kept.preview); foodOpen = editIndex === null;
-    saveView(); render(); focusPanel();
+    saveView(); render();
+    if (missingEdit) say('The original food is no longer present. You can save this draft as a new food.');
+    focusPanel();
   }
   async function save(change, success, {region = 'food', draftKey = null, onSuccess = null, focus = null, busy = null, forDate = date} = {}) {
     if (pending) return false;
-    let next, indices;
-    try { ({state: next, indices} = prepareChange(state, forDate, batches.get(forDate) || [], change)); }
+    let next, indices, nextIds;
+    try {
+      const previousIds = foodIds(forDate);
+      ({state: next, indices} = prepareChange(state, forDate, batches.get(forDate) || [], s => {
+        const before = dayOf(s, forDate).foods;
+        const identity = new Map(before.map((food, i) => [food, previousIds[i]]));
+        const result = change(s);
+        nextIds = dayOf(s, forDate).foods.map(food => identity.get(food) ?? ++lastId);
+        return result;
+      }));
+    }
     catch (error) { say(error.message || 'Please check the entered values.', region); return false; }
     pending = true;
     let finishSave;
@@ -158,6 +184,8 @@ export function mount(host, ctx) {
     try {
       await ctx.save('nutrition', next);
       state = next;
+      const view = drafts.get(forDate);
+      view.foodIds = nextIds; view.foodSnapshot = JSON.stringify(dayOf(state, forDate).foods);
       saved = true;
       batches.set(forDate, indices);
       if (draftKey) delete drafts.get(forDate)?.forms[draftKey];
@@ -185,7 +213,7 @@ export function mount(host, ctx) {
   function removeFood(index) {
     if (!abandonDraft()) return;
     const day = current();
-    const removed = {at: date, index, food: structuredClone(day.foods[index]), wasComplete: day.complete, wasInBatch: (batches.get(date) || []).includes(index)};
+    const removed = {at: date, index, food: structuredClone(day.foods[index]), wasComplete: day.complete, wasInBatch: (batches.get(date) || []).includes(index), batchVersion: batchVersions.get(date)};
     save((s) => { s.days[date].foods.splice(index, 1); s.days[date].complete = false; }, null, {focus: '.add-food'}).then(ok => {
       if (!ok || !active) return;
       removed.after = JSON.stringify(dayOf(state, removed.at).foods);
@@ -195,7 +223,7 @@ export function mount(host, ctx) {
   async function restoreFood(removed) {
     await inFlight;
     if (!active) return;
-    const {at, index, food, wasComplete, wasInBatch, after} = removed;
+    const {at, index, food, wasComplete, wasInBatch, batchVersion, after} = removed;
     const again = () => offerUndo('Food deleted.', () => restoreFood(removed));
     saveView();
     const view = drafts.get(at);
@@ -212,7 +240,7 @@ export function mount(host, ctx) {
       // Completion returns only if the day is otherwise as the deletion left it.
       d.complete = wasComplete && JSON.stringify(d.foods) === after;
       d.foods.splice(Math.min(index, d.foods.length), 0, back);
-      return wasInBatch ? [...batch, back] : batch;
+      return wasInBatch && batchVersions.get(at) === batchVersion ? [...batch, back] : batch;
     }, 'Food restored.', {forDate: at});
     if (!ok && active) again();
   }
@@ -292,7 +320,7 @@ export function mount(host, ctx) {
       event.preventDefault();
       try {
         const foods = preview.foods.map((food, i) => ({...food, quantity: validNumber(values[i], 'quantity', true)}));
-        save((s) => appendBatch(s, date, foods), 'Foods added.', {draftKey: 'preview', busy: event.submitter, onSuccess: () => { preview = null; }, focus: '[name=quick-command]'});
+        save((s) => appendBatch(s, date, foods), 'Foods added.', {draftKey: 'preview', busy: event.submitter, onSuccess: () => { preview = null; batchVersions.set(date, (batchVersions.get(date) || 0) + 1); }, focus: '[name=quick-command]'});
       } catch (error) { say(error.message); }
     });
     panel.append(form);
@@ -609,7 +637,14 @@ export function mount(host, ctx) {
     host.replaceChildren(page);
     for (const form of host.querySelectorAll('form[data-draft]')) {
       const values = draft().forms[form.dataset.draft];
-      if (values) form.querySelectorAll('input:not([type=search])').forEach((input, i) => { if (values[i]) { input.value = values[i].value; input.checked = values[i].checked; } });
+      if (values) form.querySelectorAll('input:not([type=search])').forEach((input, i) => {
+        let value = values[i];
+        if (form.dataset.draft === 'template' && i > 0) {
+          const original = (draft().templateFoodIds || []).indexOf(foodIds()[i - 1]);
+          value = original < 0 ? {checked:false} : values[original + 1];
+        }
+        if (value) { if (value.value !== undefined) input.value = value.value; input.checked = value.checked; }
+      });
       if (values && form.dataset.draft === 'preview') form.dispatchEvent(new Event('input', {bubbles:true}));
     }
     const checklist = host.querySelector('.food-card .pf-checklist');
