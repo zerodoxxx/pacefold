@@ -20,7 +20,7 @@ import strong
 ROOT = Path(__file__).resolve().parent.parent
 LIVE = ROOT / 'product' / 'live'
 IDS = ('today', 'training', 'nutrition', 'quit', 'insights', 'trends', 'coach', 'transfer')
-ASSET_IDS = (*IDS, 'journey')
+ASSET_IDS = (*IDS, 'journey', 'profile')
 ASSETS = {'/': 'index.html', '/index.html': 'index.html', '/main.js': 'main.js', '/base.css': 'base.css', '/ui.css': 'ui.css', '/finish.css': 'finish.css'}
 ASSETS.update({f'/{name}/{file}': f'{name}/{file}' for name in ASSET_IDS for file in ('index.js', 'style.css')})
 ASSETS.update({f'/{path}': path for path in (

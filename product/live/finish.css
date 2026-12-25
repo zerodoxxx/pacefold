@@ -1,15 +1,16 @@
 /* Shared defaults remain subordinate to feature-specific states. */
 html { scrollbar-gutter: stable; }
-:where(#feature) { width: 100%; max-width: none; margin: 0; color: var(--pf-ink); background: transparent; line-height: 1.5; text-align: left; }
+:where(#feature) { width: 100%; max-width: var(--pf-content-max); margin: 0; color: var(--pf-ink); background: transparent; line-height: 1.5; text-align: left; }
 :where(#feature) :where(h1, h2, h3, p, label, li, dt, dd) { overflow-wrap: anywhere; }
 :where(#feature) :where(input, select, textarea, button) { font-family: inherit; max-width: 100%; }
 :where(#feature) :where(pre) { max-width: 100%; overflow-x: auto; }
 :where(#feature) :where(a) { color: var(--pf-accent-ink); }
 
 /* Align feature gutters and page title scale across all nine areas. */
-#feature.pf-coach,
-#feature.pf-nutrition { padding-top: 0; padding-inline: 0; }
+/* The page frame owns the space around every page. */
+div#feature:is(.pf-coach, .pf-nutrition) { padding-block: 0; }
 #feature h1 {
+  margin-top: 0;
   font-family: var(--pf-font-title);
   font-size: var(--pf-text-xl);
   font-weight: var(--pf-weight-xl);

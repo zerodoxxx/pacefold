@@ -162,39 +162,22 @@ try {
   assert.equal(await evaluate(() => document.querySelector('.pf-today input[name=energy][value=Steady]')?.checked), true, 'Appearance changes preserve the unsaved check-in');
   await clickText('Phone import', 'button, a');
   await waitFor(() => !!document.querySelector('.pf-transfer button[data-open-history]'), 'history instructions');
-  const beforeHistory = await evaluate(() => {
-    const trigger = document.querySelector('.pf-transfer button[data-open-history]');
-    trigger.scrollIntoView({block:'center'}); trigger.focus({preventScroll:true});
-    return {scroll:window.scrollY, title:document.querySelector('.pf-transfer h1').getBoundingClientRect().top, trigger:trigger.getBoundingClientRect().top};
+  await evaluate(() => document.querySelector('.pf-transfer button[data-open-history]').click());
+  const openedHistory = await evaluate(() => {
+    const section = document.querySelector('.pf-transfer [data-imported-history]');
+    const title = section.querySelector('h2');
+    return {dialog:!!section.closest('dialog'), focused:document.activeElement === title, top:title.getBoundingClientRect().top, height:innerHeight, text:section.textContent};
   });
-  await evaluate(() => document.querySelector('.pf-transfer button[data-open-history]').click());
-  const openedHistory = await evaluate(() => ({
-    modal:document.querySelector('#history-panel').matches(':modal'),
-    scroll:window.scrollY, title:document.querySelector('.pf-transfer h1').getBoundingClientRect().top,
-    trigger:document.querySelector('.pf-transfer button[data-open-history]').getBoundingClientRect().top,
-    text:document.querySelector('#history-panel').textContent
-  }));
-  assert.equal(openedHistory.modal, true, 'History instructions open as a dialog');
-  assert.equal(openedHistory.scroll, beforeHistory.scroll, 'Opening instructions preserves scroll');
-  assert.equal(openedHistory.title, beforeHistory.title, 'Opening instructions preserves page position');
-  assert.equal(openedHistory.trigger, beforeHistory.trigger, 'Opening instructions preserves the triggering button position');
+  assert.equal(openedHistory.dialog, false, 'Imported history is part of the page');
+  assert.equal(openedHistory.focused, true, 'Focus moves to the Imported history heading');
+  assert.ok(openedHistory.top >= 48 && openedHistory.top < openedHistory.height, 'The heading is in view below the top bar');
   assert.match(openedHistory.text, /Export All Health Data/);
-  await send('Input.dispatchKeyEvent', {type:'keyDown', key:'Tab', code:'Tab', windowsVirtualKeyCode:9});
-  await send('Input.dispatchKeyEvent', {type:'keyUp', key:'Tab', code:'Tab', windowsVirtualKeyCode:9});
-  assert.equal(await evaluate(() => document.querySelector('#history-panel').contains(document.activeElement)), true, 'Keyboard focus stays in the instructions');
-  await send('Input.dispatchKeyEvent', {type:'keyDown', key:'Escape', code:'Escape', windowsVirtualKeyCode:27});
-  await send('Input.dispatchKeyEvent', {type:'keyUp', key:'Escape', code:'Escape', windowsVirtualKeyCode:27});
-  assert.deepEqual(await evaluate(() => ({
-    open:document.querySelector('#history-panel').open, scroll:window.scrollY,
-    trigger:document.querySelector('.pf-transfer button[data-open-history]').getBoundingClientRect().top,
-    focused:document.activeElement === document.querySelector('.pf-transfer button[data-open-history]')
-  })), {open:false, scroll:beforeHistory.scroll, trigger:beforeHistory.trigger, focused:true}, 'Escape closes instructions and restores focus without moving the page');
-  await evaluate(() => document.querySelector('.pf-transfer button[data-open-history]').click());
-  await clickText('Close');
-  assert.deepEqual(await evaluate(() => ({
-    open:document.querySelector('#history-panel').open, scroll:window.scrollY,
-    focused:document.activeElement === document.querySelector('.pf-transfer button[data-open-history]')
-  })), {open:false, scroll:beforeHistory.scroll, focused:true}, 'Close preserves the page and restores focus');
+  assert.match(openedHistory.text, /Not loaded/);
+  // From another area, the inline action opens Phone import at the same section.
+  await clickText('Trends', 'a');
+  await waitFor(() => !!document.querySelector('.pf-trends button[data-open-history]'), 'Trends history action');
+  await evaluate(() => document.querySelector('.pf-trends button[data-open-history]').click());
+  await waitFor(() => location.hash === '#transfer' && document.activeElement === document.querySelector('.pf-transfer [data-imported-history] h2'), 'history section from Trends');
   await choosePhoneFile();
   await clickText('Import to this Mac');
   await waitFor(() => document.querySelector('.pf-transfer .status[role=status]')?.textContent.includes('Import saved on this Mac.'), 'import saved');
@@ -233,12 +216,11 @@ try {
   await navigate(started.url);
   await waitFor(() => !!document.querySelector('.pf-today h1'), 'Today with loaded sources');
   await clickText('Phone import', 'button, a');
-  await waitFor(() => !!document.querySelector('.pf-transfer button[data-open-history]'), 'history instructions with loaded sources');
-  await evaluate(() => document.querySelector('.pf-transfer button[data-open-history]').click());
-  assert.match(await evaluate(() => document.querySelector('#history-panel').textContent), /Export All Health Data/, 'Loaded sources still show export instructions');
-  assert.match(await evaluate(() => document.querySelector('#history-panel').textContent), /Choose Pacefold Exports.command/, 'Loaded sources still show launcher instructions');
-  assert.equal(await evaluate(() => document.querySelector('#history-panel .history-secondary').hidden), true, 'Phone import is not repeated on its own page');
-  await clickText('Close');
+  await waitFor(() => !!document.querySelector('.pf-transfer [data-imported-history]'), 'history instructions with loaded sources');
+  const loadedHistory = await evaluate(() => document.querySelector('.pf-transfer [data-imported-history]').textContent);
+  assert.match(loadedHistory, /Export All Health Data/, 'Loaded sources still show export instructions');
+  assert.match(loadedHistory, /Choose Pacefold Exports.command/, 'Loaded sources still show launcher instructions');
+  assert.match(loadedHistory, /Source loaded/, 'Loaded sources are identified');
   const unexpected = requests.filter(url => url !== 'about:blank' && !url.startsWith('data:') && !allowedOrigins.has(new URL(url).origin));
   assert.deepEqual(unexpected.map(url => new URL(url).protocol), [], 'unexpected external request protocols');
   console.log('PASS phone import, deduplication, quit logging, restart and offline navigation');

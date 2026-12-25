@@ -109,8 +109,26 @@ function coverage(ctx) {
     if (date) byDay.set(date, (byDay.get(date) || 0) + 1);
   }
   readingRow(historical, 'Strong workouts', [...byDay].map(([date, value]) => ({date, value})));
-  if (historical.childElementCount) section.append(element('h3', 'Imported history'), historical);
+  if (historical.childElementCount) section.append(element('h3', 'Apple Health and Strong readings'), historical);
   if (!phone.childElementCount && !historical.childElementCount) section.append(element('p', 'No readings yet. Choose a phone export above or open the history instructions to add Apple Health or Strong data.'));
+  return section;
+}
+
+function importedHistory(ctx) {
+  const section = element('section', undefined, 'imported-history');
+  section.dataset.importedHistory = '';
+  const title = element('h2', 'Imported history');
+  title.tabIndex = -1;
+  const sources = element('dl');
+  for (const item of ctx.importedSources?.() || []) sources.append(element('dt', item.label), element('dd', item.description));
+  const trends = button('Explore trends');
+  trends.addEventListener('click', () => ctx.go('trends'));
+  section.append(title,
+    element('p', 'Trusted source files are read on this Mac and stay unchanged. Online Coach and goal suggestions share selected details when you ask.'),
+    element('h3', 'Add your history'),
+    element('p', 'Apple Health (export.xml) and Strong (CSV) are chosen when launching Pacefold: open Choose Pacefold Exports.command in Finder, or restart with --apple and --strong. Files can stay where they are.'),
+    element('p', 'On iPhone, open Health, tap your picture and choose Export All Health Data. Unzip the export to get export.xml. In Strong, open Settings and choose Export Strong Data for a CSV.'),
+    sources, trends);
   return section;
 }
 
@@ -167,7 +185,7 @@ export function mount(host, ctx) {
   insights.addEventListener('click', () => ctx.go('insights'));
   quit.addEventListener('click', () => ctx.go('quit'));
   links.append(insights, quit);
-  host.replaceChildren(heading, guide, pairing, manualHeading, intro, label, hint, other, status, preview, current, links);
+  host.replaceChildren(heading, guide, pairing, manualHeading, intro, label, hint, other, status, preview, current, links, importedHistory(ctx));
   const refresh = () => current.replaceChildren(coverage(ctx));
   const clear = () => { draft = null; if (preview.open) preview.close(); preview.replaceChildren(); input.value = ''; };
   const message = text => {status.textContent = text;};

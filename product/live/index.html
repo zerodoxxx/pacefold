@@ -14,41 +14,36 @@
   <a class="skip" href="#content">Skip to content</a>
   <div class="layout">
     <header class="sidebar">
-      <a class="brand" href="#today" aria-label="Pacefold home">
-        <svg class="brand-mark" width="31" height="31" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-          <path d="M5 7L14 3L27 8L18 12L5 7Z" class="brand-layer-deep"/>
-          <path d="M5 13L14 9L27 14L18 18L5 13Z" class="brand-layer-mid"/>
-          <path d="M5 19L14 15L27 20L18 24L5 19Z" class="brand-layer-light"/>
-          <path d="M5 25L14 21L27 26L18 30L5 25Z" class="brand-layer-deep"/>
-        </svg>
-        <span>Pacefold</span>
-      </a>
-      <span class="mobile-current" id="mobile-section-name" aria-hidden="true">Today</span>
-      <button class="menu-toggle" id="menu-toggle" type="button" aria-controls="sidebar-menu" aria-expanded="false"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M3 5h12M3 9h12M3 13h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg> Menu</button>
+      <div class="sidebar-top">
+        <a class="brand" href="#today" aria-label="Pacefold home">
+          <svg class="brand-mark" width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <path d="M5 7L14 3L27 8L18 12L5 7Z" class="brand-layer-deep"/>
+            <path d="M5 13L14 9L27 14L18 18L5 13Z" class="brand-layer-mid"/>
+            <path d="M5 19L14 15L27 20L18 24L5 19Z" class="brand-layer-light"/>
+            <path d="M5 25L14 21L27 26L18 30L5 25Z" class="brand-layer-deep"/>
+          </svg>
+          <span>Pacefold</span>
+        </a>
+        <button class="pf-btn pf-btn--quiet pf-btn--sm pf-btn--icon rail-toggle" id="rail-toggle" type="button" aria-controls="sidebar-menu" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar"></button>
+        <button class="pf-btn pf-btn--secondary menu-toggle" id="menu-toggle" type="button" aria-controls="sidebar-menu" aria-expanded="false">Menu</button>
+      </div>
       <div class="sidebar-menu" id="sidebar-menu">
         <nav aria-label="Main navigation" id="navigation"></nav>
-        <div class="sidebar-utilities">
-          <fieldset class="appearance">
-            <legend>Appearance</legend>
-            <div class="appearance-options">
-              <label><input type="radio" name="appearance" value="system" autocomplete="off" checked><span>System</span></label>
-              <label><input type="radio" name="appearance" value="light" autocomplete="off"><span>Light</span></label>
-              <label><input type="radio" name="appearance" value="dark" autocomplete="off"><span>Dark</span></label>
-            </div>
+        <div class="sidebar-footer">
+          <a class="side-profile" href="#profile"><span class="avatar" aria-hidden="true"></span><span class="side-label">Profile</span></a>
+          <fieldset class="appearance pf-segmented">
+            <legend class="pf-visually-hidden">Appearance</legend>
+            <label title="System appearance"><input type="radio" name="appearance" value="system" aria-label="System appearance" autocomplete="off" checked><span></span></label>
+            <label title="Light appearance"><input type="radio" name="appearance" value="light" aria-label="Light appearance" autocomplete="off"><span></span></label>
+            <label title="Dark appearance"><input type="radio" name="appearance" value="dark" aria-label="Dark appearance" autocomplete="off"><span></span></label>
           </fieldset>
-          <button class="utility-button profile-toggle" id="profile-toggle" type="button"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><circle cx="9" cy="6" r="3" stroke="currentColor" stroke-width="1.3"/><path d="M3.5 15c.7-2.6 2.8-4 5.5-4s4.8 1.4 5.5 4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg><span>Profile</span></button>
-          <div class="utility-item">
-            <button class="utility-button history-toggle" id="history-toggle" type="button" aria-controls="history-panel" aria-expanded="false" aria-describedby="history-toggle-desc"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M3 5.5h5l1.5 1.8H15V14H3V5.5z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg><span>Imported history</span></button>
-            <span class="nav-desc utility-desc" id="history-toggle-desc">Apple Health &amp; Strong via launcher</span>
-          </div>
-          <p class="private-note">Your journal stays on this Mac. Online Coach and goal suggestions share selected details when you ask.</p>
+          <p class="stored-note">Stored on this Mac</p>
         </div>
       </div>
     </header>
     <main id="content" tabindex="-1">
       <div class="content-header"><span id="section-name">Today</span></div>
       <div id="notice" role="alert" hidden></div>
-      <dialog id="history-panel" aria-labelledby="history-heading"></dialog>
       <div id="feature"></div>
       <div class="history-empty" id="history-empty" hidden></div>
     </main>

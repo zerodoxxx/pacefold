@@ -1,21 +1,23 @@
+import {icon} from './icons.js';
+
 const sections = [
   ['today', 'Today'], ['nutrition', 'Nutrition'], ['training', 'Training'], ['quit', 'Quit'],
   ['journey', 'Journey'], ['insights', 'Insights'], ['trends', 'Trends'], ['coach', 'Coach'], ['transfer', 'Phone import']
 ];
-const names = Object.fromEntries(sections);
+// Profile has its own page and address but is not one of the areas in the list.
+const names = {...Object.fromEntries(sections), profile: 'Profile'};
 const known = id => typeof id === 'string' && Object.hasOwn(names, id);
 const nav = document.querySelector('#navigation');
 const feature = document.querySelector('#feature');
 const notice = document.querySelector('#notice');
-const historyPanel = document.querySelector('#history-panel');
 const historyEmpty = document.querySelector('#history-empty');
-const historyToggle = document.querySelector('#history-toggle');
-const profileToggle = document.querySelector('#profile-toggle');
 const menuToggle = document.querySelector('#menu-toggle');
+const railToggle = document.querySelector('#rail-toggle');
 const sidebarMenu = document.querySelector('#sidebar-menu');
+const profileLink = sidebarMenu.querySelector('.side-profile');
+const avatar = profileLink.querySelector('.avatar');
 const heading = document.querySelector('#section-name');
-const mobileHeading = document.querySelector('#mobile-section-name');
-let state, currentCleanup, generation = 0, routing = false, pendingProfileOpen = false;
+let state, currentCleanup, generation = 0, routing = false, pendingHistory = false;
 let phoneSync, syncView, shortcutSync, shortcutView;
 let mergeStrongHistory;
 const loaded = new Map();
@@ -35,38 +37,22 @@ function showNotice(message) {
   notice.replaceChildren(text, close);
   notice.hidden = false;
 }
-const icons = {
-  today: 'M3 4h12v11H3z M3 7h12 M6 2v4 M12 2v4',
-  nutrition: 'M5 2v5 M3 2v3c0 2 4 2 4 0V2 M5 7v9 M12 2c-2 2-2 5 1 5v9 M13 2v5',
-  training: 'M2 7v4 M4 5v8 M14 5v8 M16 7v4 M4 9h10',
-  quit: 'M3 9c2-4 4-4 6 0s4 4 6 0 M3 13c2-4 4-4 6 0',
-  insights: 'M3 14l4-4 3 2 5-7 M11 5h4v4',
-  journey: 'M3 14V4 M3 14h12 M5 11l3-4 3 2 4-5',
-  trends: 'M2 10h3l2-5 3 8 2-4h4',
-  coach: 'M3 3h12v9H8l-4 3v-3H3z',
-  transfer: 'M6 2h6v14H6z M8 13h2'
-};
-const groups = [
-  ['', ['today']], ['Track', ['nutrition', 'training', 'quit']],
-  ['Understand', ['journey', 'insights', 'trends', 'coach']], ['Data', ['transfer']]
-];
+const navIcons = {transfer: 'phone'};
+const groups = [['today'], ['nutrition', 'training', 'quit'], ['journey', 'insights', 'trends', 'coach'], ['transfer']];
 const navDescriptions = {
   journey: 'Compare two periods',
   insights: 'Find patterns to try',
   trends: 'Chart daily readings',
   transfer: 'Sync steps or import a file'
 };
-for (const [group, ids] of groups) {
-  if (group) { const label = document.createElement('p'); label.className = 'nav-group'; label.textContent = group; nav.append(label); }
+for (const ids of groups) {
+  const group = document.createElement('div');
+  group.className = 'nav-section';
   for (const id of ids) {
     const link = document.createElement('a');
     link.href = '#' + id;
-    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    icon.setAttribute('viewBox', '0 0 18 18'); icon.setAttribute('aria-hidden', 'true');
-    icon.setAttribute('fill', 'none'); icon.setAttribute('stroke', 'currentColor');
-    icon.setAttribute('stroke-width', '1.3'); icon.setAttribute('stroke-linecap', 'round'); icon.setAttribute('stroke-linejoin', 'round');
-    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); path.setAttribute('d', icons[id]); icon.append(path);
-    link.append(icon, document.createTextNode(names[id]));
+    const label = document.createElement('span'); label.className = 'side-label'; label.textContent = names[id];
+    link.append(icon(navIcons[id] || id), label);
     const desc = navDescriptions[id];
     if (desc) {
       const descId = 'nav-desc-' + id;
@@ -78,12 +64,38 @@ for (const [group, ids] of groups) {
       const item = document.createElement('div');
       item.className = 'nav-item';
       item.append(link, hint);
-      nav.append(item);
+      group.append(item);
     } else {
-      nav.append(link);
+      group.append(link);
     }
   }
+  nav.append(group);
 }
+document.querySelector('.stored-note').prepend(icon('lock'));
+for (const [value, name] of [['system', 'monitor'], ['light', 'sun'], ['dark', 'moon']]) {
+  document.querySelector(`.appearance input[value="${value}"] + span`).append(icon(name));
+}
+function showAvatar() {
+  const name = state?.modules.today?.data?.profile?.name;
+  const initial = typeof name === 'string' ? Array.from(name.trim())[0] : undefined;
+  avatar.replaceChildren(initial ? initial.toLocaleUpperCase() : icon('profile'));
+}
+showAvatar();
+// Collapsed to an icon rail. Session only, like appearance: a reload shows the full sidebar.
+function setRail(collapsed) {
+  document.documentElement.classList.toggle('rail', collapsed);
+  const label = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+  railToggle.setAttribute('aria-expanded', String(!collapsed));
+  railToggle.setAttribute('aria-label', label);
+  railToggle.title = label;
+  for (const link of sidebarMenu.querySelectorAll('a')) {
+    const name = link.querySelector('.side-label').textContent;
+    if (collapsed) { link.title = name; link.setAttribute('aria-label', name); }
+    else { link.removeAttribute('title'); link.removeAttribute('aria-label'); }
+  }
+}
+railToggle.append(icon('sidebar'));
+railToggle.addEventListener('click', () => setRail(!document.documentElement.classList.contains('rail')));
 function selectedRoute() {
   const id = location.hash.slice(1);
   return known(id) ? id : 'today';
@@ -93,36 +105,10 @@ function closeMenu(restoreFocus = false) {
   menuToggle.setAttribute('aria-expanded', 'false');
   if (restoreFocus) menuToggle.focus();
 }
-function closeHistory(restoreFocus = false) {
-  if (!historyPanel.open) return;
-  historyPanel.close();
-  historyToggle.setAttribute('aria-expanded', 'false');
-  if (historyOpener !== menuToggle) historyOpener?.setAttribute('aria-expanded', 'false');
-  if (restoreFocus) {
-    const fallback = menuToggle.getClientRects().length ? menuToggle : historyToggle;
-    (historyOpener?.isConnected && historyOpener.getClientRects().length ? historyOpener : fallback).focus({preventScroll:true});
-  }
-}
-historyPanel.addEventListener('cancel', event => { event.preventDefault(); closeHistory(true); });
-function openProfileInToday() {
-  const openDetails = feature.querySelector('details.profile[open]');
-  if (openDetails) {
-    (openDetails.querySelector('summary') || openDetails).focus({preventScroll:true});
-    return true;
-  }
-  const trigger = feature.querySelector('[data-open-profile]');
-  if (!trigger) return false;
-  if (trigger.getAttribute('aria-expanded') === 'true') {
-    trigger.focus({preventScroll:true});
-    return true;
-  }
-  trigger.click();
-  return true;
-}
 menuToggle.addEventListener('click', () => {
   const open = sidebarMenu.classList.toggle('is-open');
   menuToggle.setAttribute('aria-expanded', String(open));
-  if (open) nav.querySelector('[aria-current="page"]')?.focus();
+  if (open) (sidebarMenu.querySelector('[aria-current="page"]') || nav.querySelector('a'))?.focus();
 });
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape') return;
@@ -136,27 +122,33 @@ document.addEventListener('click', event => {
   const path = event.composedPath();
   if (path.includes(sidebarMenu) || path.includes(menuToggle)) return;
   closeMenu(false);
+  if (event.target.closest?.('a[href], button, input, select, textarea, summary, label')) return;
+  // The click landed on nothing that takes focus, so focus would be lost with the menu.
+  setTimeout(() => {
+    const active = document.activeElement;
+    if (active === document.body || active?.id === 'content' || sidebarMenu.contains(active)) menuToggle.focus({preventScroll:true});
+  });
 }, true);
-// Appearance is CSS only (base.css). Session only: nothing is stored, and focus, drafts and the feature stay in place.
-nav.addEventListener('click', event => {
+window.matchMedia('(max-width: 720px)').addEventListener('change', () => closeMenu());
+// Appearance is CSS only (base.css), driven by the sidebar radios. Session only: nothing is stored, and focus, drafts and
+// the feature stay in place. The Profile page shows the same choice.
+function syncAppearance(value = document.querySelector('.appearance input:checked')?.value || 'system') {
+  for (const radio of document.querySelectorAll(`input[name="appearance"][value="${value}"], input[name="profile-appearance"][value="${value}"]`)) radio.checked = true;
+}
+document.addEventListener('change', event => {
+  if (event.target.name === 'appearance' || event.target.name === 'profile-appearance') syncAppearance(event.target.value);
+});
+sidebarMenu.addEventListener('click', event => {
   const link = event.target.closest('a');
   if (!link) return;
+  const wasOpen = sidebarMenu.classList.contains('is-open');
   closeMenu();
-  closeHistory();
-  if (link.hash === location.hash || (link.hash === '#today' && !location.hash)) event.preventDefault();
-});
-profileToggle?.addEventListener('click', () => {
-  closeMenu();
-  closeHistory();
-  const onToday = selectedRoute() === 'today';
-  if (onToday && !routing) {
-    if (!openProfileInToday()) document.querySelector('#content').focus();
-  } else {
-    pendingProfileOpen = true;
-    if (!onToday) location.hash = 'today';
+  if (link.hash === location.hash || (link.hash === '#today' && !location.hash)) {
+    event.preventDefault();
+    if (wasOpen) document.querySelector('#content').focus();
   }
 });
-document.querySelector('.brand').addEventListener('click', () => { closeMenu(); closeHistory(); });
+document.querySelector('.brand').addEventListener('click', () => closeMenu());
 function localToday() {
   const d = new Date();
   return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
@@ -244,10 +236,12 @@ function context(owner, withoutSharedTraining = false) {
       }
       const result = await response.json();
       state.modules[id] = {revision:result.revision, data:savedData};
+      if (id === 'today') showAvatar();
       ownerRevision = result.revision;
       notice.hidden = true;
     },
     go(id) { if (known(id)) location.hash = id; },
+    importedSources,
     summary(id) {
       if (!known(id) || activeSummaries.has(id)) return null;
       const mod = loaded.get(id);
@@ -288,86 +282,42 @@ function describeSource(id, label, records) {
   const dates = records.map(item => typeof item === 'string' ? item.slice(0,10) : '').filter(day => /^\d{4}-\d{2}-\d{2}$/.test(day)).sort();
   return {label, description: dates.length ? `Recorded dates from ${dates[0]} to ${dates.at(-1)}.` : 'Source loaded. No dated observations found.'};
 }
-let historyOpener = historyToggle;
-function hasHistoryTrigger() {
-  for (const btn of feature.querySelectorAll('button[data-open-history]')) {
-    if (!btn.closest('[hidden]')) return true;
-  }
-  return false;
-}
-function syncHistoryEmpty() {
-  const anyReady = state?.sources?.apple === 'ready' || state?.sources?.strong === 'ready';
-  historyEmpty.hidden = anyReady || hasHistoryTrigger();
-}
-function renderHistory() {
-  historyPanel.replaceChildren();
-  const title = document.createElement('h2'); title.id = 'history-heading'; title.textContent = 'Apple Health and Strong instructions';
-  const intro = document.createElement('p'); intro.textContent = 'Trusted source files are read on this Mac and stay unchanged.';
+function importedSources() {
   const apple = state.history.apple || {}, strong = state.history.strong || {};
   const appleDates = [ ...(apple.sleep || []), ...(apple.steps || []), ...(apple.mass || []), ...(apple.vitals || []) ].map(x => x.date);
   const strongDates = (strong.sessions || []).map(x => x.start);
-  const dl = document.createElement('dl');
-  for (const item of [describeSource('apple', 'Apple Health', appleDates), describeSource('strong', 'Strong', strongDates)]) {
-    const dt = document.createElement('dt'); dt.textContent = item.label;
-    const dd = document.createElement('dd'); dd.textContent = item.description; dl.append(dt, dd);
-  }
-  {
-    const guidance = document.createElement('div');
-    guidance.className = 'history-guidance';
-    const guidanceHeading = document.createElement('h3'); guidanceHeading.textContent = 'Add your history';
-    const launch = document.createElement('p');
-    launch.textContent = 'Apple Health (export.xml) and Strong (CSV) are chosen when launching Pacefold: open Choose Pacefold Exports.command in Finder, or restart with --apple and --strong. Files can stay where they are.';
-    const instructions = document.createElement('p');
-    instructions.textContent = 'On iPhone, open Health, tap your picture and choose Export All Health Data. Unzip the export to get export.xml. In Strong, open Settings and choose Export Strong Data for a CSV.';
-    guidance.append(guidanceHeading, launch, instructions);
-    historyPanel.append(title, intro, guidance, dl);
-  }
-  const actions = document.createElement('div');
-  actions.className = 'history-actions';
-  const button = document.createElement('button'); button.type = 'button'; button.textContent = 'Explore trends'; button.className = 'history-trends';
-  button.addEventListener('click', () => {
-    closeHistory();
-    if (location.hash !== '#trends') location.hash = 'trends';
-  });
-  const phoneButton = document.createElement('button'); phoneButton.type = 'button'; phoneButton.textContent = 'Open Phone import';
-  phoneButton.className = 'history-secondary';
-  phoneButton.addEventListener('click', () => {
-    closeHistory();
-    if (location.hash !== '#transfer') location.hash = 'transfer';
-  });
-  const close = document.createElement('button'); close.type = 'button'; close.textContent = 'Close';
-  close.className = 'history-close';
-  close.addEventListener('click', () => closeHistory(true));
-  phoneButton.hidden = selectedRoute() === 'transfer';
-  actions.append(button, phoneButton, close);
-  historyPanel.append(actions);
-  historyEmpty.replaceChildren();
-  const anyReady = state.sources?.apple === 'ready' || state.sources?.strong === 'ready';
-  if (!anyReady) {
-    const message = document.createElement('p'); message.textContent = 'Add health history whenever you like.';
-    const open = document.createElement('button'); open.type = 'button'; open.textContent = 'Add your history';
-    open.setAttribute('aria-controls', 'history-panel');
-    open.addEventListener('click', () => openHistory(open));
-    historyEmpty.append(message, open);
-  }
+  return [describeSource('apple', 'Apple Health', appleDates), describeSource('strong', 'Strong', strongDates)];
+}
+function syncHistoryEmpty() {
+  const anyReady = state?.sources?.apple === 'ready' || state?.sources?.strong === 'ready';
+  historyEmpty.hidden = anyReady || selectedRoute() === 'profile' ||
+    [...feature.querySelectorAll('button[data-open-history]')].some(button => !button.closest('[hidden]'));
+}
+function renderHistoryEmpty() {
+  const message = document.createElement('p'); message.textContent = 'Add health history whenever you like.';
+  const open = document.createElement('button'); open.type = 'button'; open.textContent = 'Add your history';
+  open.addEventListener('click', showHistory);
+  historyEmpty.replaceChildren(message, open);
   syncHistoryEmpty();
 }
-function openHistory(opener) {
-  historyOpener = opener;
-  historyPanel.querySelector('.history-secondary').hidden = selectedRoute() === 'transfer';
-  historyPanel.querySelector('.history-trends').hidden = selectedRoute() === 'trends';
-  if (historyOpener !== menuToggle) historyOpener?.setAttribute('aria-expanded', 'true');
-  historyToggle.setAttribute('aria-expanded', 'true');
-  closeMenu();
-  if (!historyPanel.open) historyPanel.showModal();
-  const title = historyPanel.querySelector('h2');
-  title.setAttribute('tabindex', '-1');
+// Imported history is a section on the Phone import page: go there, then move to its heading.
+function focusHistory() {
+  pendingHistory = false;
+  const title = feature.querySelector('[data-imported-history] h2');
+  if (!title) return;
+  title.scrollIntoView({block:'start'});
   title.focus({preventScroll:true});
+}
+function showHistory() {
+  closeMenu();
+  pendingHistory = true;
+  if (selectedRoute() !== 'transfer') location.hash = 'transfer';
+  else if (!routing) focusHistory();
 }
 feature.addEventListener('click', event => {
   const opener = event.target.closest('button[data-open-history]');
   if (!opener || !feature.contains(opener)) return;
-  openHistory(opener);
+  showHistory();
 });
 // These feature messages sit above the page. Give each one a way to clear it.
 const feedbackSelectors = [
@@ -423,36 +373,31 @@ document.querySelector('.skip').addEventListener('click', event => {
   closeMenu();
   document.querySelector('#content').focus();
 });
-historyToggle.addEventListener('click', () => {
-  if (!historyPanel.open) openHistory(window.matchMedia('(max-width: 720px)').matches ? menuToggle : historyToggle);
-  else closeHistory();
-});
 async function route(moveFocus = false) {
   const selected = selectedRoute();
-  if (selected !== 'today') pendingProfileOpen = false;
-  if (moveFocus) closeHistory();
+  if (selected !== 'transfer') pendingHistory = false;
   const turn = ++generation;
   routing = true;
   try { currentCleanup?.(); } catch { /* A broken section must not block navigation. */ }
   currentCleanup = undefined;
   feature.replaceChildren(); feature.className = 'pf-' + selected;
   heading.textContent = names[selected];
-  if (mobileHeading) mobileHeading.textContent = names[selected];
   if (moveFocus) { window.scrollTo(0, 0); document.querySelector('#content').focus(); }
-  for (const link of nav.querySelectorAll('a')) {
+  for (const link of sidebarMenu.querySelectorAll('a')) {
     if (link.hash === '#' + selected) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
   const mod = loaded.get(selected);
   if (!mod || typeof mod.mount !== 'function') {
-    if (turn === generation) { routing = false; if (selected === 'today') pendingProfileOpen = false; syncHistoryEmpty(); }
+    if (turn === generation) { routing = false; syncHistoryEmpty(); }
     const wrap = document.createElement('div'); wrap.className = 'unavailable';
     const title = document.createElement('h1'); title.textContent = names[selected];
     const p = document.createElement('p'); p.textContent = 'This section is currently unavailable. You can continue using the other sections.';
     wrap.append(title, p); feature.append(wrap); return;
   }
   try {
-    const cleanup = await mod.mount(feature, context(selected));
+    // The Profile page edits the profile kept in the Today journal.
+    const cleanup = await mod.mount(feature, context(selected === 'profile' ? 'today' : selected));
     if (turn !== generation) { if (typeof cleanup === 'function') cleanup(); return; }
     if (typeof cleanup === 'function') currentCleanup = cleanup;
     if (selected === 'transfer' && shortcutSync) shortcutView = shortcutSync.mount(feature);
@@ -461,14 +406,11 @@ async function route(moveFocus = false) {
     else syncView = null;
     routing = false;
     syncHistoryEmpty();
-    if (selected === 'today' && pendingProfileOpen) {
-      pendingProfileOpen = false;
-      openProfileInToday();
-    }
+    if (selected === 'profile') syncAppearance();
+    if (pendingHistory) focusHistory();
   } catch {
     if (turn !== generation) return;
     routing = false;
-    if (selected === 'today') pendingProfileOpen = false;
     feature.replaceChildren();
     const title = document.createElement('h1'); title.textContent = names[selected];
     const p = document.createElement('p'); p.textContent = 'This section could not be opened. Your saved entries are unchanged. Try another section.';
@@ -482,13 +424,14 @@ async function start() {
     if (!response.ok) throw Error('bootstrap');
     state = await response.json();
     state.modules ||= {}; state.history = freeze(state.history || {apple:{},strong:{}});
+    showAvatar();
     const assets = new Set(state.assets || []);
     if (assets.has('/transfer/data.js')) {
       try { ({mergeStrongHistory} = await import('/transfer/data.js')); } catch { /* Existing views remain available. */ }
     }
     // Creates the toast live region before any section needs it.
     if (assets.has('/ui.js')) { try { await import('/ui.js'); } catch { /* Sections that need it import it themselves. */ } }
-    await Promise.all(sections.map(async ([id]) => {
+    await Promise.all(Object.keys(names).map(async id => {
       const css = '/' + id + '/style.css', js = '/' + id + '/index.js';
       if (assets.has(css)) { const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = css; document.head.append(link); }
       if (assets.has(js)) { try { loaded.set(id, await import(js)); } catch { /* Other sections remain available. */ } }
@@ -543,7 +486,7 @@ async function start() {
     }
     if (state.phoneSync === true) await startSync(false);
     if (state.shortcutSync === true) await startSync(true);
-    renderHistory(); window.addEventListener('hashchange', () => route(true)); await route();
+    renderHistoryEmpty(); window.addEventListener('hashchange', () => route(true)); await route();
   } catch {
     showNotice('Pacefold could not connect to its local service. Check that it is running, then reload this page.');
   }

@@ -16,11 +16,6 @@ const button = (text, action, cls) => {
   node.addEventListener('click', action);
   return node;
 };
-const fields = [
-  ['name', 'Name'], ['goals', 'Goals'], ['routine', 'Prior routine'],
-  ['fallback', 'A fallback for disrupted days'], ['targetWeight', 'Target weight in kg'],
-  ['training', 'Training preferences'], ['food', 'Food preferences'], ['wellbeing', 'Wellbeing notes']
-];
 const text = value => typeof value === 'string' ? value : '';
 let pendingDraft = null;
 
@@ -53,12 +48,9 @@ export function mount(host, ctx) {
   let recovered = pendingDraft?.date === date ? pendingDraft : null;
   let staleDraft = Boolean(pendingDraft && !recovered);
   let draft = structuredClone(recovered?.day ?? journal.days[date] ?? {});
-  let profileDraft = structuredClone(recovered?.profile ?? journal.profile);
   let setupVisible = !Object.keys(journal.profile).length;
   let busy = false;
   let disposed = false;
-  let profileOpen = false;
-  let personalOpen = false;
   let customOpen = text(draft.plan) !== text(journal.days[date]?.plan);
   let explanationOpen = false;
   let statusArea = 'plan';
@@ -87,7 +79,7 @@ export function mount(host, ctx) {
 
   async function persist(work, message, onSuccess = () => {}) {
     if (busy) return;
-    statusArea = message === 'Check-in saved.' ? 'checkin' : message === 'Profile saved.' ? 'profile' : 'plan';
+    statusArea = message === 'Check-in saved.' ? 'checkin' : 'plan';
     const active = document.activeElement;
     focusAfterSave = host.contains(active) ? (active.dataset.focus || active.name || '') : '';
     busy = true;
@@ -96,7 +88,7 @@ export function mount(host, ctx) {
     try {
       journal = await work();
       onSuccess();
-      if (!dayChanged() && JSON.stringify(profileDraft) === JSON.stringify(journal.profile)) { pendingDraft = null; recovered = null; }
+      if (!dayChanged()) { pendingDraft = null; recovered = null; }
       summaries = Object.fromEntries(summaryIds.map(id => [id, safeSummary(id)]));
       status = message;
     } catch (error) {
@@ -132,11 +124,10 @@ export function mount(host, ctx) {
     }
     return persist(() => saveDay(ctx, journal, date, current), 'Check-in saved.');
   }
-  function input(labelText, name, value, onInput, type = 'text') {
+  function input(labelText, name, value, onInput) {
     const label = el('label');
     label.append(el('span', labelText));
-    const control = el('input'); control.type = type; control.name = name; control.value = value;
-    if (type === 'number') { control.min = '0.1'; control.step = 'any'; control.inputMode = 'decimal'; }
+    const control = el('input'); control.type = 'text'; control.name = name; control.value = value;
     control.addEventListener('input', () => onInput(control.value));
     label.append(control);
     return label;
@@ -173,15 +164,12 @@ export function mount(host, ctx) {
     const top = el('header', null, 'today-header');
     const heading = el('div', null, 'heading-row');
     heading.append(el('h1', text(journal.profile.name).trim() ? `Good day, ${text(journal.profile.name).trim()}` : 'Today'));
-    const openProfile = button('Profile', () => { personalOpen = true; profileOpen = true; render(); }, 'text-button');
-    openProfile.dataset.openProfile = '';
-    heading.append(openProfile);
     const friendlyDate = new Date(`${date}T12:00:00`).toLocaleDateString(undefined, {weekday: 'long', day: 'numeric', month: 'long'});
     top.append(el('p', friendlyDate, 'today-date'), heading);
     if (recovered || staleDraft) {
       const recovery = el('div', null, 'draft-recovery');
       recovery.append(el('p', staleDraft ? 'An unsaved draft belongs to an earlier date. It cannot be saved as today.' : 'Your unsaved changes are still here.'));
-      recovery.append(button('Discard draft', () => { pendingDraft = null; recovered = null; staleDraft = false; customOpen = false; draft = structuredClone(journal.days[date] || {}); profileDraft = structuredClone(journal.profile); render(); }));
+      recovery.append(button('Discard draft', () => { pendingDraft = null; recovered = null; staleDraft = false; customOpen = false; draft = structuredClone(journal.days[date] || {}); render(); }));
       top.append(recovery);
     }
     host.append(top);
@@ -189,59 +177,9 @@ export function mount(host, ctx) {
       const setup = el('details', null, 'setup');
       setup.append(el('summary', 'Make this fit your day'), el('p', 'Setup is optional. Add a focus, timing and other details whenever you like.'));
       const actions = el('div', null, 'actions');
-      actions.append(button('Open profile', () => { setupVisible = false; personalOpen = false; profileOpen = true; render(); }),
-        button('Skip setup', () => { setupVisible = false; focusAfterSave = 'Profile'; render(); }));
+      actions.append(button('Open profile', () => ctx.go('profile')),
+        button('Skip setup', () => { setupVisible = false; focusAfterSave = 'edit-plan'; render(); }));
       setup.append(actions); host.append(setup);
-    }
-
-    if (profileOpen) {
-    const profileDialog = el('dialog', null, 'today-dialog profile-dialog');
-    profileDialog.setAttribute('aria-label', 'Your profile');
-    profileDialog.addEventListener('cancel', event => { event.preventDefault(); profileOpen = false; focusAfterSave = 'Profile'; render(); });
-    const profile = el('details', null, 'profile'); profile.open = true;
-    profile.addEventListener('toggle', () => {
-      if (profile.isConnected && !profile.open) { profileOpen = false; focusAfterSave = 'Profile'; render(); }
-    });
-    profile.append(el('summary', 'Your profile'));
-    profile.append(el('p', 'All fields are optional and saved locally on this Mac. Clear a field or choose Not set, then save to remove it.'));
-    const profileForm = el('form');
-    for (const [key, title, options] of [
-      ['timing', 'Preferred time', ['Morning', 'Afternoon', 'Evening', 'Flexible']],
-      ['availability', 'Time available', ['5 minutes', '15 minutes', '30+ minutes', 'Varies']],
-      ['focus', 'Focus', ['Training', 'Nutrition', 'Quit', 'Patterns', 'Routine']],
-      ['coaching', 'Coaching style', ['Brief', 'Explained']]
-    ]) {
-      const label = el('label'); label.append(el('span', title));
-      const control = el('select'); control.name = key;
-      for (const value of ['', ...options]) { const opt = el('option', value || 'Not set'); opt.value = value; control.append(opt); }
-      control.value = options.includes(profileDraft.preferences?.[key]) ? profileDraft.preferences[key] : '';
-      control.addEventListener('change', () => {
-        const preferences = {...(profileDraft.preferences && typeof profileDraft.preferences === 'object' ? profileDraft.preferences : {})};
-        if (control.value) preferences[key] = control.value; else delete preferences[key];
-        if (Object.keys(preferences).length) profileDraft.preferences = preferences; else delete profileDraft.preferences;
-      });
-      label.append(control); profileForm.append(label);
-    }
-    const personal = el('details', null, 'personal-details'); personal.open = personalOpen;
-    personal.addEventListener('toggle', () => { personalOpen = personal.open; });
-    personal.append(el('summary', 'Optional personal details'));
-    const personalFields = el('div', null, 'personal-fields');
-    for (const [key, title] of fields) personalFields.append(input(title, key, text(profileDraft[key]), value => { profileDraft[key] = value; }, key === 'targetWeight' ? 'number' : 'text'));
-    personal.append(personalFields); profileForm.append(personal);
-    const profileActions = el('div', null, 'actions');
-    const saveProfile = el('button', 'Save profile', 'primary'); saveProfile.type = 'submit'; saveProfile.dataset.focus = 'Save profile';
-    profileActions.append(saveProfile, button('Cancel changes', () => { profileDraft = structuredClone(journal.profile); profileOpen = false; focusAfterSave = 'Profile'; render(); }));
-    profileForm.append(profileActions);
-    if (problem && statusArea === 'profile') { const feedback = el('p', status, 'status error'); feedback.setAttribute('role', 'status'); profileForm.append(feedback); }
-    profileForm.addEventListener('submit', event => {
-      event.preventDefault();
-      const cleaned = structuredClone(profileDraft);
-      for (const [key] of fields) if (typeof cleaned[key] === 'string' && !cleaned[key].trim()) delete cleaned[key];
-      const next = {...journal, profile: cleaned};
-      persist(async () => { await ctx.save('today', next); return next; }, 'Profile saved.', () => { profileDraft = structuredClone(journal.profile); profileOpen = false; setupVisible = false; focusAfterSave = 'Profile'; });
-    });
-    profile.append(profileForm); profileDialog.append(profile); dialogs.push(profileDialog);
-
     }
 
     const plan = el('section', null, 'daily-plan');
@@ -474,8 +412,7 @@ export function mount(host, ctx) {
   render();
   return () => {
     window.removeEventListener('pacefold-transfer-updated', refreshEvidence);
-    const profileChanged = JSON.stringify(profileDraft) !== JSON.stringify(journal.profile);
-    if (dayChanged() || profileChanged) pendingDraft = {date, day: structuredClone(draft), profile: structuredClone(profileDraft)};
+    if (dayChanged()) pendingDraft = {date, day: structuredClone(draft)};
     else if (pendingDraft?.date === date) pendingDraft = null;
     disposed = true;
     host.replaceChildren();

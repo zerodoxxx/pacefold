@@ -9,7 +9,7 @@ let server, chrome, socket;
 try {
   await mkdir(join(dir, 'product/live/today'), {recursive:true});
   for (const file of ['serve.py', 'apple.py', 'strong.py', 'coach_diagnostics.py']) await cp(resolve('product', file), join(dir, 'product', file));
-  for (const file of ['index.html', 'main.js', 'base.css']) await cp(resolve('product/live', file), join(dir, 'product/live', file));
+  for (const file of ['index.html', 'main.js', 'base.css', 'ui.css', 'icons.js']) await cp(resolve('product/live', file), join(dir, 'product/live', file));
   await writeFile(join(dir, 'product/live/today/index.js'), `
 export function mount(host, ctx) {
  const input = document.createElement('input'); input.value = ctx.get('today').value || '';
@@ -66,9 +66,10 @@ export function mount(host, ctx) {
   const fourth=await tab();
   assert.equal(await fourth.evaluate(`document.querySelector('#feature input').value`),'newer');
   await third.evaluate(`document.querySelector('#menu-toggle').click()`);
-  assert.equal(await third.evaluate(`document.querySelector('#history-toggle').focus();document.activeElement.id==='history-toggle'`),true);
-  await third.evaluate(`document.querySelector('#history-toggle').click()`);
-  assert.match(await third.evaluate(`document.querySelector('#history-panel').innerText`),/Not loaded/);
+  assert.equal(await third.evaluate(`document.querySelector('.side-profile').focus();document.activeElement.getAttribute('href')`),'#profile','menu reaches Profile');
+  await third.send('Input.dispatchKeyEvent', {type:'keyDown', key:'Escape', code:'Escape', windowsVirtualKeyCode:27});
+  await third.send('Input.dispatchKeyEvent', {type:'keyUp', key:'Escape', code:'Escape', windowsVirtualKeyCode:27});
+  assert.deepEqual(await third.evaluate(`[document.activeElement.id, document.querySelector('#menu-toggle').getAttribute('aria-expanded')]`),['menu-toggle','false'],'Escape closes the menu and returns focus');
   await third.evaluate(`location.hash='quit'`);
   assert.match(await third.evaluate(`new Promise(ok=>{const host=document.querySelector('#feature');if(host.innerText.includes('unavailable'))return ok(host.innerText);new MutationObserver((_,o)=>{if(host.innerText.includes('unavailable')){o.disconnect();ok(host.innerText)}}).observe(host,{childList:true,subtree:true})})`),/unavailable/i);
   assert(requests.every(request => request.startsWith(url) || request === 'about:blank'), 'Unexpected external request');
