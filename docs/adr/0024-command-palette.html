@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="../docs.css"><title>0024. Command palette | Pacefold</title></head><body><header class="top"><a href="index.html">Decision records</a></header><main>
+<p class="kicker">Decision record</p><h1>0024. A ⌘K command palette</h1><p class="meta"><span class="status">Accepted for the Mac app</span> 25 December 2026.</p>
+<section><h2>Context</h2><p>Pacefold has nine areas, a Profile page and a few frequent actions. A person should be able to log something in seconds. The owner approved a command palette as the last stage of the interface revision.</p></section>
+<section><h2>Choice</h2><p>⌘K, or Ctrl+K off macOS, opens a small floating search. A Search row at the top of the sidebar opens it too.</p><ul>
+<li>Pages: every area and Profile.</li>
+<li>Actions: Add food, Log a moment, Import from phone, collapse or expand the sidebar, and Appearance: System, Light or Dark.</li>
+<li>Typed letters match names in order, even with gaps, ignoring case. Names that start with the text come first.</li>
+<li>Up and Down move. Enter runs. Escape or an outside click closes and returns focus to where it was.</li>
+</ul><p>The palette follows the ARIA combobox and listbox pattern. Its container has the dialog role and the name “Command palette”. It is a temporary surface and not a modal dialog element, so it agrees with <a href="0022-inline-surfaces.html">decision 0022</a>. Add no other app-wide shortcuts.</p></section>
+<section><h2>Why</h2><p>One shortcut reaches any page or frequent action from the keyboard.</p><p>Example: a fictional person on Trends presses ⌘K, types “food” and presses Enter to start adding food.</p></section>
+<section><h2>Alternatives considered</h2><p>No palette keeps less code, but leaves frequent actions several steps away. A shortcut for each page asks people to remember many keys. ⌘1 to ⌘9 are rejected, because browsers use them to switch tabs.</p></section>
+<section><h2>Tradeoffs</h2><p>Pacefold handles ⌘K itself, which may override a browser or extension shortcut. The command list must change when pages or actions change. The palette's keyboard and screen reader behaviour is built by hand and needs checks.</p></section>
+<section><h2>Affected specifications</h2><ul>
+<li><a href="../product/finish/index.html">Interface and usability</a></li>
+<li><a href="../product/use.html">Use Pacefold</a></li>
+</ul></section>
+<p><a href="index.html">All decisions</a></p></main></body></html>

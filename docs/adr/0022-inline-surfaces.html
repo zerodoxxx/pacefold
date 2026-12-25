@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="../docs.css"><title>0022. Inline surfaces | Pacefold</title></head><body><header class="top"><a href="index.html">Decision records</a></header><main>
+<p class="kicker">Decision record</p><h1>0022. Inline surfaces instead of modal dialogs</h1><p class="meta"><span class="status">Accepted for the Mac app</span> 25 December 2026.</p>
+<section><h2>Context</h2><p>The Mac app used modal dialogs for explanations, editors, reviews, setup steps, profile details and imported history. A dialog covers the day a person is looking at. On 25 December 2026 the owner asked for a full interface revision with no modal dialogs.</p></section>
+<section><h2>Choice</h2><p>Keep every task in the page.</p><ul>
+<li>Explanations become disclosures that open in place.</li>
+<li>Edits expand in the row or card.</li>
+<li>Reviews before importing or sending become review panels in the page. What a person must confirm does not change.</li>
+<li>Reversible deletions happen at once, with Undo in a short message.</li>
+<li>Actions that cannot be undone ask in a confirm row in place.</li>
+<li>Imported history moves into Phone import.</li>
+<li>Profile and appearance get a Profile page.</li>
+<li>Temporary surfaces, the narrow-screen menu and the command palette, close on Escape and an outside click and return focus.</li>
+</ul></section>
+<section><h2>Why</h2><p>The person can still see the entry, date or goal they are working on. One pattern for each kind of task is easier to learn. Opening and closing keeps the person's place.</p><p>Example: a fictional person edits Tuesday's snack. The row opens into a form. The rest of Tuesday's log stays visible around it.</p></section>
+<section><h2>Alternatives considered</h2><p>Keeping the dialogs and fixing their padding and outside-click behaviour would be a smaller change. They would still cover the page. Side sheets or drawers would keep part of the page visible. They would still be a second layer to open, trap focus in and close.</p></section>
+<section><h2>Tradeoffs</h2><p>Pages get longer. Content below moves when a panel opens. The app must manage focus itself, because no dialog element does it. Each panel needs checks for focus, Escape and return.</p></section>
+<section><h2>Affected specifications</h2><ul>
+<li><a href="../product/finish/index.html">Interface and usability</a></li>
+<li><a href="../product/runtime/index.html">Mac runtime and journal</a></li>
+<li><a href="../product/today/index.html">Daily briefing and routines</a></li>
+<li><a href="../product/nutrition/index.html">Meals and energy estimates</a></li>
+<li><a href="../product/training/index.html">Strength and body trends</a></li>
+<li><a href="../product/quit/index.html">Quit support</a></li>
+<li><a href="../product/insights/index.html">Personal insights</a></li>
+<li><a href="../product/coach/index.html">Conversation and optional AI</a></li>
+<li><a href="../product/transfer/index.html">Phone import</a></li>
+<li><a href="../product/use.html">Use Pacefold</a></li>
+</ul></section>
+<p><a href="index.html">All decisions</a></p></main></body></html>
