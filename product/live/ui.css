@@ -60,6 +60,7 @@
 .pf-checklist__filter { width: 100%; max-width: 20rem; }
 .pf-checklist__options { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: 0 var(--pf-space-4); }
 .pf-checklist__option { display: flex; align-items: center; gap: var(--pf-space-2); min-height: 32px; font-size: var(--pf-text-md); cursor: pointer; }
+@media (max-width: 720px), (pointer: coarse) { .pf-checklist__option { min-height: 44px; } }
 .pf-checklist__option input { flex: none; margin: 0; accent-color: var(--pf-accent); }
 .pf-checklist__group { display: grid; gap: var(--pf-space-1); }
 .pf-checklist__heading { margin: 0; font-size: var(--pf-text-sm); font-weight: 600; }
