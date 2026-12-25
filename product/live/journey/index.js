@@ -1,4 +1,5 @@
 import {prepare, ending, compare, bestSource} from './compare.js';
+import {formatDay, formatRange} from '../ui.js';
 
 const el = (tag, text, cls) => {
   const node = document.createElement(tag);
@@ -21,10 +22,8 @@ const difference = (value, id) => value == null ? 'Unknown' : `${value > 0 ? '+'
 const kg = new Intl.NumberFormat(undefined, {minimumFractionDigits: 1, maximumFractionDigits: 1});
 const weight = value => kg.format(value);
 const dayNumber = date => Date.parse(`${date}T00:00:00Z`) / 86400000;
-const calendar = new Intl.DateTimeFormat(undefined, {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
-const readableDate = date => calendar.format(new Date(`${date}T00:00:00Z`));
 const measure = (value, id) => {
-  if (value == null) return 'Unknown';
+  if (value == null) return 'No data';
   if (id !== 'sleep' && id !== 'spread') return `${fmt(value, id)} ${options[id][1]}`;
   const hours = Math.floor(value / 60), minutes = value % 60;
   return hours ? `${hours}h${minutes ? ' ' + minutes + 'm' : ''}` : `${minutes} min`;
@@ -33,20 +32,24 @@ const tableCell = (row, tag, text) => { const node = el(tag, text); if (tag === 
 
 export function mount(host, ctx) {
   const data = prepare(ctx.history || {}, ctx.today());
+  const now = new Date(`${data.today}T12:00:00`);
+  const readableDate = date => formatDay(date, {now});
   const root = el('div', null, 'journey-content');
-  const header = el('header', null, 'journey-heading');
+  const header = el('header', null, 'pf-page-header');
   header.append(el('h1', 'Journey'));
   root.append(header);
   if (!data.first || !data.last) {
     const empty = el('section', null, 'journey-empty');
-    empty.append(el('h2', 'No dated history available'), el('p', 'Add supported Apple Health or Strong history to compare periods. Missing measurements remain unknown.'));
-    const importButton = el('button', 'Add your history'); importButton.type = 'button'; importButton.dataset.openHistory = ''; empty.append(importButton);
+    const invite = el('div', null, 'pf-empty');
+    const importButton = el('button', 'Add your history', 'pf-btn pf-btn--primary'); importButton.type = 'button'; importButton.dataset.openHistory = '';
+    invite.append(el('p', 'Add supported Apple Health or Strong history to compare periods. Missing measurements remain unknown.'), importButton);
+    empty.append(el('h2', 'No dated history available'), invite);
     if (data.unsupported) empty.append(el('p', `${data.unsupported} weight records with unsupported units omitted.`));
     if (data.future) empty.append(el('p', `${data.future} future records omitted.`));
     root.append(empty); host.replaceChildren(root);
     return () => host.replaceChildren();
   }
-  header.append(el('p', `Records from ${readableDate(data.first)} to ${readableDate(data.last)}. Today is ${readableDate(data.today)}.`, 'journey-muted'));
+  header.append(el('p', `Records from ${readableDate(data.first)} to ${readableDate(data.last)}. Today is ${readableDate(data.today)}.`));
   const controls = el('section', null, 'journey-controls');
   controls.setAttribute('aria-label', 'Choose comparison periods');
   const shortcuts = el('div', null, 'journey-shortcuts');
@@ -66,17 +69,17 @@ export function mount(host, ctx) {
   const latestWeight = data.weights.at(-1)?.date;
   const earlierMilestones = data.milestones.filter(item => item.date < latestWeight);
   for (const [index, item] of earlierMilestones.entries()) {
-    const option = el('option', `${item.label} · ${readableDate(item.date)}`); option.value = String(index); earlier.append(option);
+    const option = el('option', `${item.label} (${readableDate(item.date)})`); option.value = String(index); earlier.append(option);
   }
   if (earlierMilestones.length) earlier.value = '0';
   earlier.disabled = !earlierMilestones.length;
-  const weightCompare = el('button', 'Compare with latest weight'); weightCompare.type = 'button'; weightCompare.disabled = !earlierMilestones.length;
+  const weightCompare = el('button', 'Compare with latest weight', 'pf-btn pf-btn--secondary'); weightCompare.type = 'button'; weightCompare.disabled = !earlierMilestones.length;
   const weightReason = el('p', earlierMilestones.length ? `28 days ending at each weight, latest on ${readableDate(latestWeight)}.` : 'Two weight milestones on different dates are needed.', 'journey-muted');
   const weightShortcut = el('div', null, 'journey-weight-shortcut');
-  const milestoneLabel = el('label'); milestoneLabel.append(el('span', 'Earlier weight milestone'), earlier);
+  const milestoneLabel = el('label', null, 'pf-field'); milestoneLabel.append(el('span', 'Earlier weight milestone', 'pf-field__label'), earlier);
   weightShortcut.append(milestoneLabel, weightCompare);
   const endpoints = el('div', null, 'journey-endpoints');
-  const presetGroup = el('div', null, 'journey-preset-group');
+  const presetGroup = el('div', null, 'journey-preset-group pf-segmented');
   presetGroup.setAttribute('role', 'group');
   presetGroup.setAttribute('aria-label', 'Comparison period presets');
   presetGroup.append(recent, beginning);
@@ -87,7 +90,7 @@ export function mount(host, ctx) {
   const grid = el('div', null, 'journey-periods');
   const fields = {};
   const addOption = (select, value, text) => { const option = el('option', text); option.value = value; select.append(option); };
-  const labelControl = (parent, label, control) => { const wrap = el('label'); wrap.append(el('span', label), control); parent.append(wrap); };
+  const labelControl = (parent, label, control) => { const wrap = el('label', null, 'pf-field'); wrap.append(el('span', label, 'pf-field__label'), control); parent.append(wrap); };
   for (const [key, name] of [['a', 'Period A'], ['b', 'Period B']]) {
     const set = el('fieldset'); set.append(el('legend', name));
     const dateFields = el('div', null, 'journey-dates');
@@ -97,7 +100,7 @@ export function mount(host, ctx) {
     const milestone = el('select'); addOption(milestone, '', 'Choose a weight milestone');
     for (let i = 0; i < data.milestones.length; i++) {
       const item = data.milestones[i];
-      addOption(milestone, String(i), `${item.label} · ${readableDate(item.date)}`);
+      addOption(milestone, String(i), `${item.label} (${readableDate(item.date)})`);
     }
     milestone.disabled = data.milestones.length === 0;
     labelControl(set, 'Explore around a measurement', milestone);
@@ -114,8 +117,8 @@ export function mount(host, ctx) {
   if (!data.sources.length) { addOption(source, '', 'No step source available'); source.disabled = true; }
   else for (const name of data.sources) addOption(source, name, name);
   if (data.sources.length > 1) labelControl(actions, 'Step source for both periods', source);
-  const reset = el('button', 'Reset periods'); reset.type = 'button'; actions.append(reset);
-  const custom = el('details', null, 'journey-custom');
+  const reset = el('button', 'Reset periods', 'pf-btn pf-btn--quiet'); reset.type = 'button'; actions.append(reset);
+  const custom = el('details', null, 'pf-disclosure journey-custom');
   custom.append(el('summary', 'Adjust dates, milestones and source'), milestones, grid, actions);
   controls.append(custom); root.append(controls);
   const status = el('p', '', 'journey-error'); status.setAttribute('role', 'alert'); root.append(status);
@@ -124,8 +127,10 @@ export function mount(host, ctx) {
   const chartBody = el('div', null, 'journey-chart-body');
   chart.append(el('h2', 'Recorded weight'), chartBody);
   let activeIndex = data.weights.length - 1;
-  const notes = el('details', null, 'journey-notes');
-  notes.append(el('summary', 'How this comparison works'), el('p', 'Daily measures use the median of recorded days. Sleep variability is the median absolute difference from the median duration. Weekend difference is weekend minus weekday median steps. Steps include training and reflect only the chosen source. Conflicting records for a day are omitted.'), el('p', 'Sessions per week divide recorded sessions by all calendar days in each period and multiply by seven. A missing log does not establish that no training took place. Ranking needs two non-overlapping periods of at least 14 days. Daily measures need records on at least half the days in each period. Training needs three recorded days in each period. Weekend differences also need three weekend days and five weekdays in each period.'), el('p', 'A ranked difference must reach 500 steps, 15 minutes of sleep duration or variability, 3 bpm or 0.5 sessions per week. Eligible measures are ordered by the lower of the two periods’ recorded-day coverage, then by display order. These thresholds are display choices, not clinical limits. Differences can reflect recording habits and do not establish cause.'));
+  const notes = el('details', null, 'pf-explain journey-notes');
+  const notesBody = el('div', null, 'pf-explain__body');
+  notes.append(el('summary', 'How this comparison works'), notesBody);
+  notesBody.append(el('p', 'Daily measures use the median of recorded days. Sleep variability is the median absolute difference from the median duration. Weekend difference is weekend minus weekday median steps. Steps include training and reflect only the chosen source. Conflicting records for a day are omitted.'), el('p', 'Sessions per week divide recorded sessions by all calendar days in each period and multiply by seven. A missing log does not establish that no training took place. Ranking needs two non-overlapping periods of at least 14 days. Daily measures need records on at least half the days in each period. Training needs three recorded days in each period. Weekend differences also need three weekend days and five weekdays in each period.'), el('p', 'A ranked difference must reach 500 steps, 15 minutes of sleep duration or variability, 3 bpm or 0.5 sessions per week. Eligible measures are ordered by the lower of the two periods’ recorded-day coverage, then by display order. These thresholds are display choices, not clinical limits. Differences can reflect recording habits and do not establish cause.'));
   root.append(notes); host.replaceChildren(root);
 
   function selection() { return {a: {from: fields.a.from.value, to: fields.a.to.value}, b: {from: fields.b.from.value, to: fields.b.to.value}, source: source.value}; }
@@ -152,15 +157,16 @@ export function mount(host, ctx) {
     if (selected && latestWeight) applyPeriods(ending(selected.date), ending(latestWeight));
   });
   function sampleText(sample, period, id) {
-    const text = `${measure(sample.value, id)} · ${sample.n} of ${period.days} days recorded`;
-    const breakdown = id === 'sessions' && sample.sessions ? ` · ${sample.sessions} logged` : id === 'weekend' ? ` · ${sample.weekend} weekend days and ${sample.weekday} weekdays` : '';
-    return `${text}${breakdown}${sample.last ? ` · last ${readableDate(sample.last)}` : ''}`;
+    const text = `${measure(sample.value, id)}. ${sample.n} of ${period.days} days recorded.`;
+    const breakdown = id === 'sessions' && sample.sessions ? ` ${sample.sessions} logged.` : id === 'weekend' ? ` ${sample.weekend} weekend days and ${sample.weekday} weekdays.` : '';
+    return `${text}${breakdown}${sample.last ? ` Last ${readableDate(sample.last)}.` : ''}`;
   }
+  let moreChangesOpen = false;
   function renderResults(result) {
     const periods = el('div', null, 'journey-range');
     for (const [label, period] of [['A', result.a], ['B', result.b]]) {
       const range = el('p');
-      range.append(el('b', label), el('span', `${readableDate(period.from)} – ${readableDate(period.to)}`),
+      range.append(el('b', label), el('span', formatRange(period.from, period.to, {now})),
         el('small', `${period.days} ${period.days === 1 ? 'day' : 'days'}`));
       periods.append(range);
     }
@@ -171,7 +177,11 @@ export function mount(host, ctx) {
     if (result.overlap) summary.append(el('p', 'These periods overlap, so ranked differences are unavailable.', 'journey-warning'));
     if (result.ranked.length) {
       const list = el('ol', null, 'journey-ranked');
-      for (const row of result.ranked) {
+      const more = el('details', null, 'pf-disclosure journey-more-changes');
+      more.open = moreChangesOpen;
+      more.addEventListener('toggle', () => { moreChangesOpen = more.open; });
+      const otherList = el('ol', null, 'journey-ranked journey-ranked-secondary');
+      for (const [index, row] of result.ranked.entries()) {
         const item = el('li');
         const direction = row.delta > 0 ? 'higher' : 'lower';
         item.append(el('span', options[row.id][0]), el('strong', `${measure(Math.abs(row.delta), row.id)} ${direction} in B`));
@@ -181,9 +191,13 @@ export function mount(host, ctx) {
           item.append(line);
         }
         if (row.id === 'heart') item.append(el('small', `Source: ${result.heartSource}`));
-        list.append(item);
+        (index ? otherList : list).append(item);
       }
       summary.append(list);
+      if (result.ranked.length > 1) {
+        more.append(el('summary', 'More recorded changes'), otherList);
+        summary.append(more);
+      }
     } else if (result.rows.some(row => row.reason === 'Difference is below the display threshold.')) {
       summary.append(el('p', 'Some measures have enough coverage, but their differences are below the display thresholds. Other measures may still have too little evidence. See their limits below.'));
     } else summary.append(el('p', 'There is not enough comparable evidence for a ranked difference at these settings. The recorded values and their limits are below.'));
@@ -198,9 +212,9 @@ export function mount(host, ctx) {
     summary.append(el('p', `Step source: ${source.value || 'Unavailable'}. Differences describe the records and cannot explain a cause.`, 'journey-muted'));
     const next = el('div', null, 'journey-next');
     next.append(el('p', experiments[result.ranked[0]?.id] || 'Choose one routine and record it for the next week on days that work for you.'));
-    const explore = el('button', 'Explore patterns in Insights'); explore.type = 'button';
+    const explore = el('button', 'Explore patterns in Insights', 'pf-btn pf-btn--secondary'); explore.type = 'button';
     explore.addEventListener('click', () => ctx.go('insights')); next.append(explore);
-    const detail = el('details', null, 'journey-details'); detail.append(el('summary', 'View all comparison measures'));
+    const detail = el('details', null, 'pf-disclosure journey-details'); detail.append(el('summary', 'View all comparison measures'));
     const wrap = el('div', null, 'journey-table-wrap'); wrap.tabIndex = 0;
     const table = el('table'); const caption = el('caption', 'Recorded measures in the selected periods'); table.append(caption);
     const head = el('thead'); const hr = el('tr'); for (const label of ['Measure', 'Period A', 'Period B', 'B − A', 'Comparison limits']) { const th = el('th', label); th.scope = 'col'; hr.append(th); } head.append(hr); table.append(head);
@@ -217,7 +231,7 @@ export function mount(host, ctx) {
     table.append(body); wrap.append(table); detail.append(wrap);
     results.append(summary, chart, next, detail);
   }
-  const weightDetails = el('details', null, 'journey-details');
+  const weightDetails = el('details', null, 'pf-disclosure journey-details');
   weightDetails.append(el('summary', 'View all weight readings'));
   const weightBox = el('div', null, 'journey-table-wrap'); weightBox.tabIndex = 0;
   const weightTable = el('table'); weightTable.append(el('caption', 'Recorded weight readings and gaps'));
@@ -242,7 +256,7 @@ export function mount(host, ctx) {
     const inspector = el('div', null, 'journey-inspector');
     const value = el('strong', null, 'journey-active-weight'), date = el('time'), gap = el('p', null, 'journey-muted');
     const readout = el('div'); readout.setAttribute('aria-live', 'polite'); readout.append(value, date, gap);
-    const prev = el('button', 'Previous reading'), next = el('button', 'Next reading');
+    const prev = el('button', 'Previous reading', 'pf-btn pf-btn--secondary pf-btn--sm'), next = el('button', 'Next reading', 'pf-btn pf-btn--secondary pf-btn--sm');
     prev.type = next.type = 'button';
     inspector.append(readout, prev, next);
     chartBody.append(inspector);
@@ -281,7 +295,7 @@ export function mount(host, ctx) {
     axis.append(el('span', weight(high) + ' kg'));
     if (high !== low) axis.append(el('span', weight(low) + ' kg'));
     const dates = el('div', null, 'journey-axis-dates');
-    for (const day of new Set([first, end])) dates.append(el('span', calendar.format(day * 86400000)));
+    for (const day of new Set([first, end])) dates.append(el('span', readableDate(new Date(day * 86400000).toISOString().slice(0, 10))));
     plot.append(axis, svg, dates);
     chartBody.append(plot);
     function inspect(i) {
@@ -301,8 +315,8 @@ export function mount(host, ctx) {
       guide.setAttribute('x1', x(point.date)); guide.setAttribute('x2', x(point.date));
       const focused = document.activeElement;
       prev.disabled = i === 0; next.disabled = i === dots.length - 1;
-      if (focused === prev && prev.disabled) next.focus();
-      if (focused === next && next.disabled) prev.focus();
+      if (focused === prev && prev.disabled) next.focus({preventScroll:true});
+      if (focused === next && next.disabled) prev.focus({preventScroll:true});
     }
     prev.addEventListener('click', () => inspect(activeIndex - 1));
     next.addEventListener('click', () => inspect(activeIndex + 1));
@@ -318,7 +332,7 @@ export function mount(host, ctx) {
       for (const [name, period] of [['A', result.a], ['B', result.b]]) {
         const points = period.weights; const card = el('p');
         card.append(el('strong', `Period ${name}`));
-        card.append(document.createTextNode(points.length === 1 ? ` · One reading on ${readableDate(points[0].date)}, ${weight(points[0].kg)} kg.` : points.length ? ` · ${points.length} readings. First ${readableDate(points[0].date)}, ${weight(points[0].kg)} kg. Last ${readableDate(points.at(-1).date)}, ${weight(points.at(-1).kg)} kg.` : ' · No weight readings.'));
+        card.append(document.createTextNode(points.length === 1 ? `One reading on ${readableDate(points[0].date)}, ${weight(points[0].kg)} kg.` : points.length ? `${points.length} readings. First ${readableDate(points[0].date)}, ${weight(points[0].kg)} kg. Last ${readableDate(points.at(-1).date)}, ${weight(points.at(-1).kg)} kg.` : 'No weight readings.'));
         cards.append(card);
       }
       chartBody.append(cards);

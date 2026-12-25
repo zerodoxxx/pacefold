@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="../docs.css"><title>0025. Coach composer and destinations | Pacefold</title></head><body><header class="top"><a href="index.html">Decision records</a></header><main>
+<p class="kicker">Decision record</p><h1>0025. One Coach composer with a chosen destination</h1><p class="meta"><span class="status">Accepted for the Mac app</span> 25 December 2026.</p>
+<section><h2>Context</h2><p>Coach had three question fields, two places to ask locally and an OpenAI section hidden in a disclosure. It was hard to tell where a question would go. The aim is a calm conversation page whose privacy and consent rules are no weaker than before.</p></section>
+<section><h2>Choice</h2><p>Coach has one conversation and one composer. An “Ask with” control chooses Codex, Claude, On this Mac or OpenAI.</p><ul>
+<li>Codex is chosen first when available, otherwise On this Mac. The choice is held in memory for the session and never stored.</li>
+<li>Drafts are separate. On this Mac has its own. Codex and Claude share one online draft. OpenAI keeps its separate field. Text typed for this Mac is never carried into an online destination.</li>
+<li>Enter and the Ask button send to the selected Codex or Claude destination at once. The owner decided that Codex and Claude have no preview. The note beside the button names the recipient and what is shared.</li>
+<li>OpenAI is unchanged: a separate question, chosen summaries, a preview, a ticked consent box and Send. Enter never sends there.</li>
+</ul></section>
+<section><h2>Why</h2><p>One composer shows where a question is going and keeps answers in one order. Separate drafts mean that changing the destination cannot turn a private note into an online message.</p><p>Example: a fictional person types a note about a hard week under On this Mac, then chooses Claude. The box shows the online draft, which is empty. The note is still there when they return to On this Mac.</p></section>
+<section><h2>Alternatives considered</h2><p>Separate sections, as before, keep each field apart, but were confusing and long. A preview for every provider adds a check before each send, but slows ordinary questions. The owner chose to keep Codex and Claude immediate. One shared box for local and online questions is rejected, because a destination change followed by Enter could send local text.</p></section>
+<section><h2>Tradeoffs</h2><p>A remembered Claude or Codex choice means Enter sends to it on the next visit in the same session. A person who wants to ask the same words elsewhere types or pastes them again. Sharing one thread means “Clear conversation” clears all destinations together.</p></section>
+<section><h2>Affected specifications</h2><ul>
+<li><a href="../product/coach/index.html">Coach</a></li>
+</ul></section>
+<p><a href="index.html">All decisions</a></p></main></body></html>

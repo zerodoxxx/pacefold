@@ -64,7 +64,7 @@ def check_destination(value):
         raise ValueError('Destination is not allowed')
     if not path.parent.is_dir():
         raise ValueError('Destination directory is missing')
-    for suffix in ('', *SIDECARS):
+    for suffix in ('', *SIDECARS, '.shortcut-sync'):
         candidate = Path(str(path) + suffix)
         checked_path(candidate)
         if os.path.lexists(candidate):

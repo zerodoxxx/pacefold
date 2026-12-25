@@ -173,6 +173,83 @@ test('a new health metric needs comparison even after steps were approved', asyn
   assert.equal(acked,true);
 });
 
+test('a new metric on a later day holds the complete batch for comparison', async () => {
+  let saved = {}, acked = 0;
+  const days = [{date:'2026-12-20',steps:100},{date:'2026-12-21',steps:120,activeEnergyKcal:0}];
+  const app = createShortcutSync({
+    async control(req) {
+      if (req.action === 'status') return {paired:true,knownFields:['steps'],healthStart:{health:'2026-12-20'},pending:{id:'range',data:{version:3,days,events:[]}}};
+      if (req.action === 'ack') { acked++; return {healthStart:{health:'2026-12-21'}}; }
+    },
+    async load() { return structuredClone(saved); }, async save(data) { saved = structuredClone(data); }, update() {}
+  });
+  await app.poll();
+  assert.deepEqual(saved,{});
+  assert.equal(acked,0);
+  assert.deepEqual(app.state.firstReadings,days);
+  assert.deepEqual(app.state.firstReading,days[1]);
+  assert.deepEqual(app.state.healthStart,{health:'2026-12-20'});
+  await app.confirmFirst();
+  assert.equal(acked,1);
+  assert.deepEqual(saved.days,days);
+  assert.deepEqual(app.state.firstReadings,[]);
+  assert.deepEqual(app.state.healthStart,{health:'2026-12-21'});
+  assert.equal(app.state.paired,true);
+});
+
+test('a pending range never acknowledges on failed save or unresolved conflict', async () => {
+  let saved = {version:3,days:[{date:'2026-12-20',steps:50}],events:[]}, fail = true, acks = 0;
+  const incoming = {version:3,days:[{date:'2026-12-20',steps:60},{date:'2026-12-21',steps:0}],events:[]};
+  const app = createShortcutSync({
+    async control(req) {
+      if (req.action === 'status') return {paired:true,knownFields:['steps'],healthStart:{activity:'2026-12-20'},pending:{id:'range',data:incoming}};
+      if (req.action === 'ack') acks++;
+    },
+    async load() { return structuredClone(saved); },
+    async save(data) { if (fail) { fail = false; throw Error('save failed'); } saved = structuredClone(data); }, update() {}
+  });
+  await app.poll();
+  assert.equal(acks,0);
+  assert.deepEqual(app.state.healthStart,{activity:'2026-12-20'});
+  await app.poll();
+  assert.equal(acks,0);
+  assert.equal(app.state.changes.length,1);
+  assert.equal(saved.days[0].steps,50);
+  await app.choose('phone');
+  assert.equal(acks,1);
+  assert.deepEqual(saved.days,incoming.days);
+});
+
+test('a later status without a range clears the old start date', async () => {
+  let hasStart = true;
+  const app = createShortcutSync({
+    async control() { return hasStart ? {paired:true,healthStart:{health:'2026-12-20'}} : {paired:true}; },
+    async load() { return {}; }, async save() {}, update() {}
+  });
+  await app.poll();
+  assert.deepEqual(app.state.healthStart,{health:'2026-12-20'});
+  hasStart = false;
+  await app.poll();
+  assert.deepEqual(app.state.healthStart,{});
+});
+
+test('removing a pending batch clears all of its review days', async () => {
+  let pending = {id:'range',data:{version:3,days:[{date:'2026-12-20',steps:20},{date:'2026-12-21',steps:30}],events:[]}};
+  const app = createShortcutSync({
+    async control(req) {
+      if (req.action === 'status') return {paired:true,knownFields:[],pending};
+      if (req.action === 'discard') { pending = null; return {paired:true}; }
+    },
+    async load() { return {}; }, async save() { assert.fail('discarded data was saved'); }, update() {}
+  });
+  await app.poll();
+  assert.equal(app.state.firstReadings.length,2);
+  await app.action('discard');
+  assert.equal(app.state.firstReading,null);
+  assert.deepEqual(app.state.firstReadings,[]);
+  assert.equal(app.state.hasPending,false);
+});
+
 test('Strong imports require a preview and accept repeated identical sessions only once', async () => {
   let saved = {}, pending = {id:'strong',data:{version:3,days:[],events:[],strongSessions:[{start:'2026-12-20 09:00:00',sets:[{exercise:'Squat',reps:5,load:40}]}]}}, acks = 0;
   const app = createShortcutSync({

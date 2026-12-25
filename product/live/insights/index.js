@@ -1,4 +1,6 @@
 import {prepareContext, analyze, compareExperiment, shift} from './analysis.js';
+import {toast, openPanel, closePanel, formatDay, formatRange} from '../ui.js';
+import {icon} from '../icons.js';
 export {summarize} from './analysis.js';
 
 const el = (tag, text, cls) => {
@@ -7,14 +9,29 @@ const el = (tag, text, cls) => {
   if (cls) node.className = cls;
   return node;
 };
-const number = value => Number.isFinite(value) ? new Intl.NumberFormat(undefined, {maximumFractionDigits: 1}).format(value) : '—';
+const number = value => Number.isFinite(value) ? new Intl.NumberFormat(undefined, {maximumFractionDigits: 1}).format(value) : 'No data';
 const signed = value => `${value > 0 ? '+' : ''}${number(value)}`;
 const habits = [['walk', 'Take a walk'], ['bedtime', 'Keep a consistent bedtime'], ['training', 'Plan a training session']];
+// Escape closes an explanation and returns focus to its summary.
+const escapable = details => details.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || !details.open) return;
+  event.preventDefault();
+  details.open = false;
+  details.querySelector('summary').focus();
+});
+const disclosure = (summary, cls, kind = 'pf-disclosure') => {
+  const node = el('details', null, `${kind} ${cls}`);
+  node.append(el('summary', summary));
+  return node;
+};
 
 export function mount(host, ctx) {
   const data = prepareContext(ctx);
   let saved = ctx.get('insights')?.experiment || null;
   let alive = true, saving = false;
+  const now = new Date(`${ctx.today()}T12:00:00`);
+  const dayName = value => formatDay(value, {now});
+  const dateRange = (start, end) => formatRange(start, end, {now});
   const section = (title, intro) => {
     const node = el('section', null, 'ins-section');
     node.append(el('h2', title));
@@ -23,8 +40,8 @@ export function mount(host, ctx) {
     return node;
   };
   const field = (parent, label, input) => {
-    const wrapper = el('label', null, 'ins-field');
-    wrapper.append(el('span', label), input);
+    const wrapper = el('label', null, 'pf-field');
+    wrapper.append(el('span', label, 'pf-field__label'), input);
     parent.append(wrapper);
     return input;
   };
@@ -37,7 +54,7 @@ export function mount(host, ctx) {
     for (const [value, name] of choices) { const option = el('option', name); option.value = value; input.append(option); }
     return field(parent, label, input);
   };
-  const button = (text, cls) => { const node = el('button', text, cls); node.type = 'button'; return node; };
+  const button = (text, variant = 'secondary') => { const node = el('button', text, `pf-btn pf-btn--${variant}`); node.type = 'button'; return node; };
   const resetNode = node => node.replaceChildren();
   const compare = (node, aName, a, bName, b, unit) => {
     const scale = Math.max(a.median || 0, b.median || 0, 1);
@@ -48,25 +65,26 @@ export function mount(host, ctx) {
       const track = el('div', null, 'ins-track');
       const bar = el('div', null, 'ins-bar'); bar.style.width = `${Math.max(0, Math.min(100, group.median / scale * 100))}%`;
       track.setAttribute('aria-hidden', 'true'); track.append(bar); row.append(track);
-      row.append(el('div', `${number(group.median)} ${unit} · ${group.n} days`, 'ins-chart-value'));
+      row.append(el('div', `${number(group.median)} ${unit}, ${group.n} days`, 'ins-chart-value'));
       chart.append(row);
     }
     node.append(chart);
   };
 
   host.replaceChildren();
-  const heading = el('div', null, 'ins-heading');
-  heading.append(el('h1', 'Insights'));
+  const heading = el('header', null, 'pf-page-header');
+  heading.append(el('h1', 'Insights'), el('p', 'Find patterns in your records and choose a small routine to try.'));
   host.append(heading);
   const controls = section('Time period');
   controls.firstChild.remove();
   controls.classList.add('ins-periods');
-  const presets = el('div', null, 'ins-presets');
+  const presets = el('div', null, 'ins-presets pf-segmented');
+  presets.setAttribute('role', 'group');
+  presets.setAttribute('aria-label', 'Time period');
   controls.append(presets);
   const rangeSummary = el('p', '', 'ins-note');
   controls.append(rangeSummary);
-  const adjustments = el('details', null, 'ins-adjustments');
-  adjustments.append(el('summary', 'Change dates or sources'));
+  const adjustments = disclosure('Change dates or sources', 'ins-adjustments');
   controls.append(adjustments);
   const controlsGrid = el('div', null, 'ins-controls'); controls.append(controlsGrid);
   adjustments.append(controlsGrid);
@@ -74,23 +92,82 @@ export function mount(host, ctx) {
   const to = dateField(controlsGrid, 'To', data.to);
   const source = select(controlsGrid, 'Step source', data.sources.length ? data.sources.map(x => [x, x]) : [['', 'No step source']]);
   const sleepSource = select(controlsGrid, 'Sleep source', data.sleepSources.length ? data.sleepSources.map(x => [x, x]) : [['', 'No sleep source']]);
-  const reset = button('Reset view', 'ins-secondary'); adjustments.append(reset);
+  const reset = button('Reset view', 'quiet'); adjustments.append(reset);
   const notice = el('p', '', 'ins-status'); notice.setAttribute('role', 'status'); controls.append(notice);
 
   const discovery = section('A pattern to explore');
-  const discoveryControls = el('details', null, 'ins-comparison-options');
-  discoveryControls.append(el('summary', 'Choose another pattern'));
+  discovery.classList.add('ins-idea');
+  discovery.dataset.panelGroup = '';
+  const discoveryTopic = el('h3', '', 'ins-finding-title');
+  discovery.append(discoveryTopic);
+  const discoveryControls = disclosure('Choose another pattern', 'ins-comparison-options');
   const comparison = select(discoveryControls, 'Comparison', []);
-  const discoveryResult = el('div'); discoveryResult.setAttribute('aria-live', 'polite'); discovery.append(discoveryResult);
   discovery.append(discoveryControls);
-  const todayButton = button('Open Today', 'ins-secondary');
-  todayButton.addEventListener('click', () => ctx.go('today')); discovery.append(todayButton);
-  const experimentButton = button('Explore an experiment', 'ins-secondary');
-  discovery.append(experimentButton);
+  const discoveryResult = el('div'); discoveryResult.setAttribute('aria-live', 'polite'); discovery.append(discoveryResult);
+  const actions = el('div', null, 'ins-actions');
+  const experimentButton = button('Explore an experiment');
+  const todayButton = button('Open Today', 'quiet');
+  todayButton.addEventListener('click', () => ctx.go('today'));
+  actions.append(experimentButton, todayButton);
+  discovery.append(actions);
+
+  // The experiment opens inside the idea card.
+  const panel = el('div', null, 'pf-panel ins-experiment-panel');
+  panel.hidden = true;
+  panel.id = 'ins-experiment-panel';
+  panel.setAttribute('role', 'group');
+  panel.setAttribute('aria-labelledby', 'ins-experiment-title');
+  experimentButton.setAttribute('aria-controls', panel.id);
+  experimentButton.setAttribute('aria-expanded', 'false');
+  const panelHeader = el('div', null, 'pf-panel__header');
+  const panelTitle = el('h3', 'Personal experiment', 'pf-panel__title'); panelTitle.id = 'ins-experiment-title';
+  const close = button('', 'quiet'); close.classList.add('pf-btn--sm', 'pf-btn--icon');
+  close.setAttribute('aria-label', 'Close'); close.title = 'Close'; close.append(icon('close'));
+  panelHeader.append(panelTitle, close);
+  const expForm = el('form', null, 'ins-experiment');
+  const expFields = el('div', null, 'ins-controls'); expForm.append(expFields);
+  const habit = select(expFields, 'Habit to try', habits);
+  const expFrom = dateField(expFields, 'Experiment start', '');
+  const expTo = dateField(expFields, 'Experiment end', '');
+  const expStatus = el('p', '', 'ins-form-error'); expStatus.setAttribute('role', 'status'); expForm.append(expStatus);
+  const footer = el('div', null, 'pf-panel__footer');
+  const cancel = button('Cancel', 'quiet');
+  const save = button('Save', 'primary'); save.type = 'submit';
+  footer.append(cancel, save); expForm.append(footer);
+  panel.append(panelHeader, el('p', 'Choose one small routine and a date window. Compare your recorded steps with the equally long window before it.', 'ins-note'), expForm);
+  const expResult = el('div', null, 'ins-saved');
+  discovery.append(panel, expResult);
+
+  const values = () => ({habit: habit.value, from: expFrom.value, to: expTo.value});
+  const stored = () => ({habit: habits.some(([id]) => id === saved?.habit) ? saved.habit : habits[0][0], from: saved?.from || '', to: saved?.to || ''});
+  const fill = next => { habit.value = next.habit; expFrom.value = next.from; expTo.value = next.to; };
+  let opened = stored(), committed = false;
+  fill(opened);
+  function openExperiment(draft) {
+    if (panel.hidden) {
+      opened = stored(); committed = false; fill(opened);
+      openPanel(experimentButton, panel);
+    }
+    if (draft) fill(draft);
+  }
+  experimentButton.addEventListener('click', () => {
+    if (panel.hidden) openExperiment();
+    else if (!saving) closePanel(panel);
+  });
+  // Registered before openPanel, so a save in progress keeps the panel open.
+  panel.addEventListener('keydown', event => { if (saving && event.key === 'Escape') event.preventDefault(); });
+  for (const node of [close, cancel]) node.addEventListener('click', () => closePanel(panel));
+  panel.addEventListener('close', () => {
+    const draft = values();
+    fill(stored()); expStatus.textContent = '';
+    if (!committed && JSON.stringify(draft) !== JSON.stringify(opened)) {
+      toast('Changes discarded.', {actionLabel: 'Undo', onAction: () => { if (alive) openExperiment(draft); }});
+    }
+  });
   let selection = '';
 
   const overview = section('Your recorded days');
-  host.insertBefore(overview, discovery);
+  host.insertBefore(adjustments, overview);
   overview.classList.add('ins-overview');
   const routine = section('Training and movement');
   const sleep = section('Sleep and the following day');
@@ -102,28 +179,12 @@ export function mount(host, ctx) {
   const reps = select(liftControls, 'Repetitions', []);
   const liftResult = el('div'); lift.append(liftResult);
   const model = section('Next-day steps');
-  const experiment = section('A personal experiment', 'Choose one small routine and a date window. Compare your recorded steps with the equally long window before it.');
-  const trainingLink = button('Explore training progress', 'ins-secondary');
+  const trainingLink = button('Explore training progress');
   trainingLink.addEventListener('click', () => ctx.go('training'));
   consistency.append(trainingLink);
-  const advanced = el('details', null, 'ins-more');
-  advanced.append(el('summary', 'Explore more comparisons'));
+  const advanced = disclosure('Explore more comparisons', 'ins-more');
   host.insertBefore(advanced, routine);
   for (const item of [routine, sleep, lift, model]) advanced.append(item);
-  const experimentDetails = el('details', null, 'ins-more');
-  experimentDetails.append(el('summary', 'Try a personal experiment'));
-  host.insertBefore(experimentDetails, experiment);
-  experimentDetails.append(experiment);
-  const expForm = el('form', null, 'ins-experiment'); experiment.append(expForm);
-  const expFields = el('div', null, 'ins-controls'); expForm.append(expFields);
-  const habit = select(expFields, 'Habit to try', habits);
-  experimentButton.addEventListener('click', () => { experimentDetails.open = true; habit.focus(); habit.scrollIntoView({block:'center', behavior:'auto'}); });
-  const expFrom = dateField(expFields, 'Experiment start', saved?.from);
-  const expTo = dateField(expFields, 'Experiment end', saved?.to);
-  if (habits.some(([value]) => value === saved?.habit)) habit.value = saved.habit;
-  const save = el('button', 'Save experiment', 'ins-primary'); save.type = 'submit'; expForm.append(save);
-  const expStatus = el('p', '', 'ins-status'); expStatus.setAttribute('role', 'status'); expForm.append(expStatus);
-  const expResult = el('div'); experiment.append(expResult);
 
   function updateReps(preserve = true) {
     const previous = preserve ? reps.value : '';
@@ -135,25 +196,27 @@ export function mount(host, ctx) {
   }
   function renderExperiment() {
     resetNode(expResult);
-    if (!saved) { expResult.append(el('p', 'Save an experiment to see its comparison.', 'ins-note')); return; }
+    experimentButton.textContent = saved ? 'Edit experiment' : 'Explore an experiment';
+    expResult.hidden = !saved;
+    if (!saved) return;
     const habitName = habits.find(([id]) => id === saved.habit)?.[1] || 'Your routine';
-    expResult.append(el('h3', `Saved experiment · ${habitName}`), el('p', `${saved.from} to ${saved.to}`, 'ins-note'));
+    expResult.append(el('h3', `Saved experiment: ${habitName}`), el('p', dateRange(saved.from, saved.to), 'ins-note'));
     const result = compareExperiment(data, source.value, saved, sleepSource.value);
     if (!result) { expResult.append(el('p', 'The saved dates cannot be compared.')); return; }
     const {before, during, difference} = result;
-    expResult.append(el('p', `Before ${before.from} to ${before.to} · ${before.n} of ${before.days} days recorded. During ${during.from} to ${during.to} · ${during.n} of ${during.days} days recorded.`, 'ins-note'));
+    expResult.append(el('p', `Before: ${dateRange(before.from, before.to)}, ${before.n} of ${before.days} days recorded. During: ${dateRange(during.from, during.to)}, ${during.n} of ${during.days} days recorded.`, 'ins-note'));
     if (difference === null) expResult.append(el('p', 'At least three recorded step days are needed in each window.'));
     else { compare(expResult, 'Before', before, 'During', during, 'steps'); expResult.append(el('p', `The during-window median is ${signed(difference)} steps compared with before.`)); }
     if (result.sleep) {
       const comparison = result.sleep;
-      expResult.append(el('p', `Sleep from ${sleepSource.value || 'the selected source'} · before ${comparison.before.n} of ${before.days} days, during ${comparison.during.n} of ${during.days} days recorded.`, 'ins-note'));
+      expResult.append(el('p', `Sleep from ${sleepSource.value || 'the selected source'}: before ${comparison.before.n} of ${before.days} days, during ${comparison.during.n} of ${during.days} days recorded.`, 'ins-note'));
       if (comparison.difference === null) expResult.append(el('p', 'At least three recorded sleep days are needed in each window.'));
       else {
         compare(expResult, 'Before', comparison.before, 'During', comparison.during, 'minutes');
         expResult.append(el('p', `The during-window median is ${signed(comparison.difference)} minutes compared with before.`));
       }
     }
-    if (result.training) expResult.append(el('p', `Logged training · before ${result.training.before} of ${before.days} calendar days, during ${result.training.during} of ${during.days} calendar days. No logged session does not establish a rest day.`, 'ins-note'));
+    if (result.training) expResult.append(el('p', `Logged training: before ${result.training.before} of ${before.days} calendar days, during ${result.training.during} of ${during.days} calendar days. No logged session does not establish a rest day.`, 'ins-note'));
     expResult.append(el('p', 'This comparison does not show whether the habit happened or caused a change.', 'ins-note'));
   }
   const factorNames = {morningCaffeine:'Morning caffeine', eveningWalk:'Evening walk', lateMeal:'Late meal', mood:'Mood', plan:'Plan completion', smoking:'Smoking status', training:'Logged training', steps:'Recorded steps', sleep:'Recorded sleep'};
@@ -167,7 +230,6 @@ export function mount(host, ctx) {
     const hours = Math.floor(value / 60), minutes = value - hours * 60;
     return hours ? `${hours}h ${number(minutes)}m` : `${number(minutes)}m`;
   };
-  const displayDate = value => new Date(`${value}T12:00:00Z`).toLocaleDateString(undefined, {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
   const groupContext = (item, split) => ({
     morningCaffeine:['after days with morning caffeine recorded', 'after days marked no morning caffeine'],
     eveningWalk:['after days with an evening walk recorded', 'after days marked no evening walk'],
@@ -191,31 +253,32 @@ export function mount(host, ctx) {
     if (choices.some(item => `${item.factor}|${item.outcome}` === previous)) comparison.value = previous;
     if (choices.length) selection = comparison.value;
     discoveryControls.hidden = choices.length < 2;
+    discoveryTopic.hidden = !choices.length;
     resetNode(discoveryResult);
     if (!choices.length) {
       discoveryResult.append(el('p', invalid ? 'Choose valid dates ending no later than yesterday.' : 'More recorded days are needed to find a pattern.'));
-      experimentButton.hidden = true;
       return;
     }
-    experimentButton.hidden = false;
     const item = choices.find(row => `${row.factor}|${row.outcome}` === selection);
     if (!item) return;
     const unit = item.outcome === 'energy' ? 'percentage points' : item.outcome === 'sleep' ? 'minutes' : 'steps';
     const split = item.threshold === null ? 'the paired median' : item.factor === 'sleep' ? duration(item.threshold) : `${number(item.threshold)} steps`;
     const labels = groupNames[item.factor] || [`At least ${split}${item.factor === 'sleep' ? ' sleep' : ''}`, `Less than ${split}${item.factor === 'sleep' ? ' sleep' : ''}`];
     const context = groupContext(item, split);
-    const panel = el('div', null, 'ins-finding'); discoveryResult.append(panel);
-    panel.append(el('h3', `${factorNames[item.factor]} and ${item.factor === 'sleep' ? 'same-day' : 'next-day'} ${outcomeNames[item.outcome]}`, 'ins-finding-title'));
+    const finding = el('div', null, 'ins-finding'); discoveryResult.append(finding);
+    discoveryTopic.textContent = `${factorNames[item.factor]} and ${item.factor === 'sleep' ? 'same-day' : 'next-day'} ${outcomeNames[item.outcome]}`;
+    let contrast = '';
     if (item.difference === null) {
-      panel.append(el('p', `${labels[0]} · ${item.first.n} paired days. ${labels[1]} · ${item.second.n} paired days.`));
-      panel.append(el('p', 'At least five paired days in each group are needed to show a comparison.'));
+      finding.append(el('p', `${labels[0]}: ${item.first.n} paired days. ${labels[1]}: ${item.second.n} paired days.`));
+      finding.append(el('p', 'At least five paired days in each group are needed to show a comparison.'));
     }
     else {
       const formatValue = value => item.outcome === 'energy' ? `${number(value)}% High` : item.outcome === 'sleep' ? duration(value) : `${number(value)} steps`;
       const summary = item.outcome === 'energy'
         ? `High energy was reported in ${item.first.high} of ${item.first.n} check-ins ${context[0]}, compared with ${item.second.high} of ${item.second.n} ${context[1]}.`
         : `Median next-day ${item.outcome} was ${formatValue(item.first.value)} ${context[0]}, and ${formatValue(item.second.value)} ${context[1]}.`;
-      panel.append(el('p', summary, 'ins-finding-summary'));
+      finding.append(el('p', summary, 'ins-finding-summary'));
+      finding.append(el('p', `${item.first.n} paired days in the first group, ${item.second.n} in the second.`, 'ins-note'));
       const groups = el('div', null, 'ins-discovery-groups');
       const scale = Math.max(item.first.value, item.second.value, 1);
       for (const [label, group] of [[labels[0], item.first], [labels[1], item.second]]) {
@@ -225,32 +288,38 @@ export function mount(host, ctx) {
         track.setAttribute('aria-hidden', 'true');
         bar.style.width = `${Math.max(0, Math.min(100, group.value / scale * 100))}%`;
         track.append(bar);
-        card.append(el('strong', label), el('p', formatValue(group.value), 'ins-discovery-value'), el('p', `${group.n} paired days`, 'ins-note'), track);
+        const barLabel = item.outcome === 'energy' ? `${label}: ${formatValue(group.value)}` : label;
+        card.append(el('strong', barLabel), track);
         groups.append(card);
       }
-      const breakdown = el('details', null, 'ins-finding-details');
-      breakdown.append(el('summary', 'View paired days'), groups);
-      panel.append(breakdown);
+      finding.append(groups);
       const delta = Math.abs(item.difference);
       const amount = item.outcome === 'sleep' ? duration(delta) : `${number(delta)} ${unit}`;
       const smallUnit = {energy: 'percentage point', sleep: 'minute', steps: 'step'}[item.outcome];
-      const contrast = delta === 0 ? 'The two groups have the same value.'
+      contrast = delta === 0 ? 'The two groups have the same value.'
         : delta < 0.05 ? `The groups differ by less than 0.1 ${smallUnit}.`
         : `The first group is ${amount} ${item.difference > 0 ? 'higher' : 'lower'} than the second.`;
-      panel.append(el('p', contrast, 'ins-note'));
     }
-    panel.append(el('p', 'This pattern does not establish cause.', 'ins-note'));
-    const details = el('details', null, 'ins-finding-details');
-    details.append(el('summary', 'How this comparison works'));
-    if (item.from && item.to) details.append(el('p', `Matched outcome dates ${displayDate(item.from)} to ${displayDate(item.to)}.`));
-    if (item.factor === 'steps' || item.factor === 'sleep') details.append(el('p', `Groups use the median of paired ${item.factor} values.`));
-    details.append(el('p', item.factor === 'sleep' ? 'Recorded sleep and energy are matched on the same date.' : `Compare ${factorNames[item.factor].toLowerCase()} with ${outcomeNames[item.outcome]} recorded on the next calendar day.`));
-    if (item.difference !== null) details.append(el('p', `Bars start at zero and share a scale up to ${item.outcome === 'energy' ? `${number(Math.max(item.first.value, item.second.value, 1))}% High` : item.outcome === 'sleep' ? duration(Math.max(item.first.value, item.second.value, 1)) : `${number(Math.max(item.first.value, item.second.value, 1))} steps`}.`));
-    if (item.outcome === 'energy' && item.difference !== null) for (const [label, group] of [[labels[0], item.first], [labels[1], item.second]]) details.append(el('p', `${label}: Low ${group.low}, Steady ${group.steady}, High ${group.high}.`));
-    details.append(el('p', 'Comparisons with a difference appear first, ranked by the smaller group count and then total pairs. Missing answers stay unknown.'));
-    if (item.factor === 'training') details.append(el('p', 'A day without a log may still include training.'));
-    if (item.factor === 'plan') details.append(el('p', 'Not marked done does not establish that a plan was missed.'));
-    panel.append(details);
+    finding.append(el('p', 'This pattern does not establish cause.', 'ins-note'));
+    if (item.difference !== null) {
+      const why = disclosure('Why this idea?', 'ins-why', 'pf-explain');
+      const body = el('div', null, 'pf-explain__body');
+      const value = group => item.outcome === 'energy' ? `${group.high} of ${group.n} reported High energy` : item.outcome === 'sleep' ? `median ${duration(group.value)}` : `median ${number(group.value)} steps`;
+      body.append(el('p', `It comes from the two recorded groups shown. ${labels[0]}: ${item.first.n} paired days, ${value(item.first)}. ${labels[1]}: ${item.second.n} paired days, ${value(item.second)}.`),
+        el('p', contrast), el('p', 'Other routines, recording gaps and chance may explain it. It does not show a cause.'));
+      why.append(body); escapable(why); finding.append(why);
+    }
+    const details = disclosure('How this comparison works', 'ins-finding-details', 'pf-explain');
+    const body = el('div', null, 'pf-explain__body');
+    if (item.from && item.to) body.append(el('p', `Matched outcome dates ${dateRange(item.from, item.to)}.`));
+    if (item.factor === 'steps' || item.factor === 'sleep') body.append(el('p', `Groups use the median of paired ${item.factor} values.`));
+    body.append(el('p', item.factor === 'sleep' ? 'Recorded sleep and energy are matched on the same date.' : `Compare ${factorNames[item.factor].toLowerCase()} with ${outcomeNames[item.outcome]} recorded on the next calendar day.`));
+    if (item.difference !== null) body.append(el('p', `Bars start at zero and share a scale up to ${item.outcome === 'energy' ? `${number(Math.max(item.first.value, item.second.value, 1))}% High` : item.outcome === 'sleep' ? duration(Math.max(item.first.value, item.second.value, 1)) : `${number(Math.max(item.first.value, item.second.value, 1))} steps`}.`));
+    if (item.outcome === 'energy' && item.difference !== null) for (const [label, group] of [[labels[0], item.first], [labels[1], item.second]]) body.append(el('p', `${label}: Low ${group.low}, Steady ${group.steady}, High ${group.high}.`));
+    body.append(el('p', 'Comparisons with a difference appear first, ranked by the smaller group count and then total pairs. Missing answers stay unknown.'));
+    if (item.factor === 'training') body.append(el('p', 'A day without a log may still include training.'));
+    if (item.factor === 'plan') body.append(el('p', 'Not marked done does not establish that a plan was missed.'));
+    details.append(body); escapable(details); finding.append(details);
   }
   function render() {
     const hasHistory = Boolean(data.from && data.to);
@@ -264,8 +333,9 @@ export function mount(host, ctx) {
     renderDiscovery(result?.discovery, hasHistory && !result);
     if (!data.from || !data.to) {
       notice.textContent = 'No recorded history is available yet. Import history to explore patterns.';
+      controls.classList.add('pf-empty');
       if (!controls.querySelector('[data-open-history]')) {
-        const importButton = button('Add your history', 'ins-secondary');
+        const importButton = button('Add your history', 'primary');
         importButton.dataset.openHistory = '';
         controls.append(importButton);
       }
@@ -274,7 +344,7 @@ export function mount(host, ctx) {
     }
     if (!result) { rangeSummary.textContent = ''; presets.querySelectorAll('button').forEach(preset => preset.setAttribute('aria-pressed', 'false')); notice.textContent = 'Choose valid dates in order, ending no later than yesterday.'; renderExperiment(); return; }
     notice.textContent = '';
-    rangeSummary.textContent = `${displayDate(from.value)} – ${displayDate(to.value)} · Steps: ${source.value || 'no source'} · Sleep: ${sleepSource.value || 'no source'}`;
+    rangeSummary.textContent = `${dateRange(from.value, to.value)}. Steps from ${source.value || 'no source'}, sleep from ${sleepSource.value || 'no source'}.`;
     for (const preset of presets.querySelectorAll('button[data-days]')) {
       const days = preset.dataset.days;
       const selected = days === 'all'
@@ -282,9 +352,9 @@ export function mount(host, ctx) {
         : from.value === shift(data.yesterday, 1 - Number(days)) && to.value === data.yesterday;
       preset.setAttribute('aria-pressed', String(selected));
     }
-    overview.append(el('p', `${result.sessions} recorded workouts on ${result.trainingDays} days · ${number(result.sessions * 7 / result.days)} workouts per week · ${result.sets} recorded sets.`, 'ins-lead'));
-    const coverage = el('details', null, 'ins-coverage');
-    coverage.append(el('summary', 'View recording coverage'),
+    overview.append(el('p', `${result.sessions} recorded workouts on ${result.trainingDays} days, ${number(result.sessions * 7 / result.days)} workouts per week and ${result.sets} recorded sets.`, 'ins-lead'));
+    const coverage = disclosure('View recording coverage', 'ins-coverage');
+    coverage.append(
       el('p', `${result.stepDays} of ${result.days} days have steps; ${result.sleepDays} have sleep records. A day without a logged workout may still include training.`, 'ins-note'),
       el('p', `${result.medianSteps === null ? 'No median steps are available.' : `Median recorded steps ${number(result.medianSteps)}.`} Sources may overlap and recording habits can change. Missing days remain unknown.`, 'ins-note'),
       el('p', result.medianSleepMinutes === null ? 'No median sleep is available for this source.' : `Median recorded sleep ${duration(result.medianSleepMinutes)}.`, 'ins-note'));
@@ -310,14 +380,14 @@ export function mount(host, ctx) {
     const {early, late} = result;
     if (!early || !late || early.perWeek === null || late.perWeek === null) consistency.append(el('p', 'Two comparable periods need at least seven days and logged sessions on each side.'));
     else {
-      consistency.append(el('p', `${early.from} to ${early.to} · ${number(early.perWeek)} training days per week, ${early.sessions} sessions.`, 'ins-lead'));
-      consistency.append(el('p', `${late.from} to ${late.to} · ${number(late.perWeek)} training days per week, ${late.sessions} sessions.`, 'ins-lead'));
+      consistency.append(el('p', `${dateRange(early.from, early.to)}: ${number(early.perWeek)} training days per week, ${early.sessions} sessions.`, 'ins-lead'));
+      consistency.append(el('p', `${dateRange(late.from, late.to)}: ${number(late.perWeek)} training days per week, ${late.sessions} sessions.`, 'ins-lead'));
       consistency.append(el('p', 'The middle day is excluded when the selected range has an odd number of days.', 'ins-note'));
     }
-    if (early?.days && late?.days) liftResult.append(el('p', `Earlier period ${early.from} to ${early.to}. Later period ${late.from} to ${late.to}. The middle day is excluded when the selected range has an odd number of days.`, 'ins-note'));
+    if (early?.days && late?.days) liftResult.append(el('p', `Earlier period ${dateRange(early.from, early.to)}. Later period ${dateRange(late.from, late.to)}. The middle day is excluded when the selected range has an odd number of days.`, 'ins-note'));
     if (result.retention === null) {
       liftResult.append(el('p', 'Load progress needs matching repetitions on at least two days in each period and consistent known or confirmed units. Review missing units in Training.'));
-      const reviewUnits = button('Review units in Training', 'ins-secondary');
+      const reviewUnits = button('Review units in Training');
       reviewUnits.addEventListener('click', () => ctx.go('training')); liftResult.append(reviewUnits);
     } else liftResult.append(el('p', `Median session loads were ${number(early.median)} and ${number(late.median)} ${result.lift.unit} across ${early.liftDays} and ${late.liftDays} recorded lift days. The later median is ${number(result.retention * 100)}% of the earlier median.`));
     const m = result.model;
@@ -326,7 +396,7 @@ export function mount(host, ctx) {
       if (m?.trials) model.append(el('p', `The model's average error was ${number(m.mae)} steps and the baseline error was ${number(m.baselineMae)} steps.`, 'ins-note'));
     }
     else {
-      model.append(el('p', `${m.date < ctx.today() ? 'Historical estimate' : 'Estimated recorded steps'} for ${m.date}`, 'ins-note'), el('p', number(m.forecast), 'ins-forecast'));
+      model.append(el('p', `${m.date < ctx.today() ? 'Historical estimate' : 'Estimated recorded steps'} for ${dayName(m.date)}`, 'ins-note'), el('p', number(m.forecast), 'ins-forecast'));
       model.append(el('p', `Across ${m.trials} past-only trials, average error was ${number(m.mae)} steps. The baseline had an average error of ${number(m.baselineMae)} steps.`, 'ins-note'));
     }
     model.append(el('p', 'The model fits a straight line from the previous day’s recorded steps to the next day’s steps. Each trial uses only earlier pairs. The baseline predicts the average next-day steps from those earlier pairs.', 'ins-note'));
@@ -351,7 +421,8 @@ export function mount(host, ctx) {
   source.parentElement.hidden = data.sources.length < 2;
   sleepSource.parentElement.hidden = data.sleepSources.length < 2;
   for (const [label, days] of [['28 days', 28], ['90 days', 90], ['All history', null]]) {
-    const preset = button(label, 'ins-secondary');
+    const preset = el('button', label);
+    preset.type = 'button';
     preset.dataset.days = days === null ? 'all' : String(days);
     preset.addEventListener('click', () => {
       from.value = days ? shift(data.yesterday, 1 - days) : data.from || '';
@@ -367,21 +438,31 @@ export function mount(host, ctx) {
   reps.addEventListener('change', render);
   exercise.addEventListener('change', () => { updateReps(); render(); });
   reset.addEventListener('click', () => { selection = ''; from.value = data.from || ''; to.value = data.to || ''; automaticSteps = automaticSleep = true; chooseSources(); exercise.value = exerciseChoices[0] || ''; updateReps(false); adjustments.open = false; render(); });
+  const busy = on => {
+    if (on) save.setAttribute('aria-busy', 'true'); else save.removeAttribute('aria-busy');
+    cancel.disabled = close.disabled = on;
+  };
   expForm.addEventListener('submit', async event => {
     event.preventDefault();
     if (saving) return;
-    const draft = {...(saved || {}), habit: habit.value, from: expFrom.value, to: expTo.value};
+    const draft = {...(saved || {}), ...values()};
     if (!habits.some(([id]) => id === draft.habit) || !compareExperiment(data, source.value, draft)) {
       expStatus.textContent = 'Choose a habit and valid start and end dates in order.'; return;
     }
-    saving = true; save.disabled = true; expStatus.textContent = 'Saving…';
+    saving = true; busy(true); expStatus.textContent = '';
     try {
       await ctx.save('insights', {...ctx.get('insights'), version: 1, experiment: draft});
       if (!alive) return;
-      saved = draft; expStatus.textContent = 'Experiment saved.'; renderExperiment();
+      saved = draft; renderExperiment();
+      if (JSON.stringify(values()) === JSON.stringify({habit: draft.habit, from: draft.from, to: draft.to})) {
+        committed = true; closePanel(panel);
+      } else {
+        opened = stored(); committed = false;
+      }
+      toast('Experiment saved.');
     } catch {
       if (alive) expStatus.textContent = 'Could not save. Your entered values are still here and the previous saved experiment is unchanged.';
-    } finally { if (alive) { saving = false; save.disabled = false; } }
+    } finally { if (alive) { saving = false; busy(false); } }
   });
   chooseSources();
   render();

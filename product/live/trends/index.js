@@ -1,4 +1,6 @@
 import {METRICS, prepare, analyze, shift} from './analysis.js';
+import {formatDay} from '../ui.js';
+import {icon} from '../icons.js';
 export {summarize} from './analysis.js';
 
 const element = (tag, text, className) => {
@@ -11,23 +13,24 @@ const attr = (node, name) => { node.dataset.trends = name; return node; };
 const number = value => new Intl.NumberFormat(undefined, value !== 0 && Math.abs(value) < 0.01
   ? {maximumSignificantDigits: 2} : {maximumFractionDigits: 2}).format(value);
 const valueText = (value, unit) => value == null ? 'No data' : `${number(value)} ${unit}`;
-const readableDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`))
-  ? new Intl.DateTimeFormat(undefined, {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'}).format(new Date(`${value}T00:00:00Z`)) : value;
 
 export function mount(host, ctx) {
   const history = ctx?.history || {};
   const series = prepare(history);
+  const today = ctx?.today?.();
+  const now = today ? new Date(`${today}T12:00:00`) : new Date();
+  const readableDate = value => formatDay(value, {now});
   host.replaceChildren();
   const wrap = element('div', null, 'trends-content');
-  const heading = element('div', null, 'trends-heading');
-  const title = element('div');
-  title.append(element('h1', 'Trends'), element('p', 'Explore changes in your recorded measurements.', 'trends-intro'));
-  heading.append(title);
+  const heading = element('header', null, 'pf-page-header');
+  heading.append(element('h1', 'Trends'), element('p', 'Explore changes in your recorded measurements.'));
   wrap.append(heading);
   if (!series.length) {
     const empty = element('section', null, 'trends-empty');
-    empty.append(element('h2', 'No measurements available'), element('p', 'This history has no supported resting heart rate, heart rate variability, respiratory rate or VO₂ max observations. Import a supported Apple Health export to explore them.'));
-    const help = element('button', 'Add health history'); help.type = 'button'; help.dataset.openHistory = ''; empty.append(help);
+    const invite = element('div', null, 'pf-empty');
+    const help = element('button', 'Add health history', 'pf-btn pf-btn--primary'); help.type = 'button'; help.dataset.openHistory = '';
+    invite.append(element('p', 'This history has no supported resting heart rate, heart rate variability, respiratory rate or VO₂ max observations. Import a supported Apple Health export to explore them.'), help);
+    empty.append(element('h2', 'No measurements available'), invite);
     wrap.append(empty);
     host.append(wrap);
     return () => host.replaceChildren();
@@ -37,24 +40,24 @@ export function mount(host, ctx) {
   controls.setAttribute('aria-label', 'Explore measurements');
   const fields = element('div', null, 'trends-fields');
   function field(labelText, control) {
-    const label = element('label');
-    label.append(element('span', labelText), control);
+    const label = element('label', null, 'pf-field');
+    label.append(element('span', labelText, 'pf-field__label'), control);
     fields.append(label);
     return control;
   }
   const metric = field('Measurement', attr(element('select'), 'metric'));
   const period = field('Days per period', attr(element('select'), 'period'));
   period.parentElement.hidden = true;
-  const presets = element('div', null, 'trends-presets');
+  const presets = element('div', null, 'trends-presets pf-segmented');
   presets.setAttribute('role', 'group'); presets.setAttribute('aria-label', 'Days per period');
   fields.append(presets);
-  const advanced = element('details', null, 'trends-advanced');
+  const advanced = element('details', null, 'pf-disclosure trends-advanced');
   advanced.append(element('summary', 'Change date or source'));
   const advancedFields = element('div', null, 'trends-fields');
   const source = attr(element('select'), 'source');
-  const sourceLabel = element('label'); sourceLabel.append(element('span', 'Source'), source); advancedFields.append(sourceLabel);
+  const sourceLabel = element('label', null, 'pf-field'); sourceLabel.append(element('span', 'Source', 'pf-field__label'), source); advancedFields.append(sourceLabel);
   const end = attr(element('input'), 'end');
-  const endLabel = element('label'); endLabel.append(element('span', 'End date'), end); advancedFields.append(endLabel);
+  const endLabel = element('label', null, 'pf-field'); endLabel.append(element('span', 'End date', 'pf-field__label'), end); advancedFields.append(endLabel);
   advanced.append(advancedFields);
   end.type = 'date';
   const addOption = (select, value, text) => {
@@ -71,17 +74,20 @@ export function mount(host, ctx) {
     presets.append(b); presetButtons.push(b);
   }
   const actions = element('div', null, 'trends-actions');
-  const button = (name, label) => { const b = attr(element('button', label), name); b.type = 'button'; actions.append(b); return b; };
-  const earlier = button('earlier', '← Earlier');
-  const later = button('later', 'Later →');
+  const button = (name, label, variant = 'secondary') => { const b = attr(element('button', label, `pf-btn pf-btn--${variant} pf-btn--sm`), name); b.type = 'button'; actions.append(b); return b; };
+  const earlier = button('earlier', 'Earlier');
+  earlier.prepend(icon('chevron'));
+  const later = button('later', 'Later');
+  later.append(icon('chevron'));
   const latest = button('latest', 'Latest');
-  const reset = button('reset', 'Reset');
+  const reset = button('reset', 'Reset', 'quiet');
   const active = element('p', '', 'trends-active');
-  controls.append(fields, actions, active, advanced);
+  controls.append(fields, actions, active);
   const error = element('p', null, 'trends-error');
   error.setAttribute('role', 'alert');
   const comparison = attr(element('div', null, 'trends-comparison'), 'comparison');
   comparison.setAttribute('aria-live', 'polite');
+  comparison.tabIndex = -1;
   const chartSection = element('section', null, 'trends-section');
   const chartHead = element('div', null, 'trends-section-head');
   const chartTitle = element('h2', 'Daily observations');
@@ -89,21 +95,25 @@ export function mount(host, ctx) {
   const chart = attr(element('div', null, 'trends-chart'), 'chart');
   chart.tabIndex = 0;
   chart.setAttribute('aria-label', 'Scrollable daily observations chart');
-  const detail = element('details', null, 'trends-details');
+  const detail = element('details', null, 'pf-disclosure trends-details');
   detail.append(element('summary', 'View daily values'));
   const tableContainer = attr(element('div', null, 'trends-table-wrap'), 'table');
   tableContainer.tabIndex = 0;
   detail.append(tableContainer);
   chartSection.append(chartHead, chart, detail);
-  const relationSection = element('section', null, 'trends-section');
-  relationSection.append(element('h2', 'Explore alongside your history'), element('p', 'These observations do not establish a cause. Recording habits and other factors can affect comparisons.', 'trends-muted'));
+  const relationSection = element('details', null, 'pf-disclosure trends-section trends-history');
+  relationSection.append(element('summary', 'Explore sleep and training'), element('p', 'These observations do not establish a cause. Recording habits and other factors can affect comparisons.', 'trends-muted'));
   const relations = element('div', null, 'trends-relations');
   const sleep = attr(element('article'), 'sleep');
   const training = attr(element('article'), 'training');
   relations.append(sleep, training);
   relationSection.append(relations);
   const note = element('p', 'Each period compares the median of daily values from one source. Each daily value is a median. Identical records are counted once. Sources can overlap, and missing days are unknown.', 'trends-footnote');
-  wrap.append(controls, error, comparison, chartSection, relationSection, note);
+  const methodology = element('details', null, 'pf-explain trends-methodology');
+  const methodBody = element('div', null, 'pf-explain__body');
+  methodBody.append(note);
+  methodology.append(element('summary', 'How this comparison works'), methodBody);
+  wrap.append(controls, error, chartSection, comparison, methodology, advanced, relationSection);
   host.append(wrap);
 
   let manualSource = false, manualEnd = false;
@@ -132,7 +142,7 @@ export function mount(host, ctx) {
     manualEnd = false;
     period.value = '7'; end.value = latestDate();
     setSources();
-    detail.open = false; advanced.open = false;
+    detail.open = false; advanced.open = false; relationSection.open = false; methodology.open = false;
     render();
   }
   function periodBlock(titleText, item, unit, className) {
@@ -140,7 +150,8 @@ export function mount(host, ctx) {
     const dates = element('p', null, 'trends-date');
     const from = element('time', readableDate(item.from)), to = element('time', readableDate(item.to));
     from.dateTime = item.from; to.dateTime = item.to; dates.append(from, document.createTextNode(' – '), to);
-    block.append(element('p', titleText, 'trends-period-label'), dates, element('p', valueText(item.median, unit), 'trends-reading'), element('p', `${item.count} of ${period.value} days recorded`, 'trends-coverage'));
+    const reading = element('p', valueText(item.median, unit), item.median == null ? 'trends-reading pf-missing' : 'trends-reading');
+    block.append(element('p', titleText, 'trends-period-label'), dates, reading, element('p', `${item.count} of ${period.value} days recorded`, 'trends-coverage'));
     return block;
   }
   function makeChart(items, unit) {
@@ -163,19 +174,19 @@ export function mount(host, ctx) {
     const low = Math.max(0, min - padding), high = max + padding;
     const x = i => 58 + (items.length === 1 ? 0 : i * 640 / (items.length - 1));
     const y = value => 177 - (value - low) / (high - low) * 145;
-    svgElement('rect', {x: 52, y: 16, width: 326, height: 161, fill: 'var(--pf-wisteria-tint, #f0eeff)'});
-    svgElement('rect', {x: 378, y: 16, width: 336, height: 161, fill: 'var(--pf-lagoon-tint, #e6f4f3)'});
-    svgElement('line', {x1: 52, y1: 177, x2: 710, y2: 177, stroke: 'var(--pf-line-strong, #bdbdc8)'});
+    svgElement('rect', {x: 52, y: 16, width: 326, height: 161, fill: 'var(--pf-wisteria-tint)'});
+    svgElement('rect', {x: 378, y: 16, width: 336, height: 161, fill: 'var(--pf-lagoon-tint)'});
+    svgElement('line', {x1: 52, y1: 177, x2: 710, y2: 177, stroke: 'var(--pf-line-strong)'});
     svgElement('text', {x: 46, y: 26, 'text-anchor': 'end'}, number(high));
     svgElement('text', {x: 46, y: 180, 'text-anchor': 'end'}, number(low));
-    svgElement('text', {x: 58, y: 207}, items[0].date);
-    svgElement('text', {x: 698, y: 207, 'text-anchor': 'end'}, items.at(-1).date);
+    svgElement('text', {x: 58, y: 207}, readableDate(items[0].date));
+    svgElement('text', {x: 698, y: 207, 'text-anchor': 'end'}, readableDate(items.at(-1).date));
     svgElement('text', {x: 58, y: 225}, 'Previous');
     svgElement('text', {x: 698, y: 225, 'text-anchor': 'end'}, 'Current');
     let prior = null;
     items.forEach((item, index) => {
       if (item.value == null) { prior = null; return; }
-      const color = index < items.length / 2 ? 'var(--pf-wisteria, #6350a1)' : 'var(--pf-lagoon, #096f70)';
+      const color = index < items.length / 2 ? 'var(--pf-wisteria)' : 'var(--pf-lagoon)';
       if (prior && index !== items.length / 2) svgElement('line', {x1: prior.x, y1: prior.y, x2: x(index), y2: y(item.value), stroke: color, 'stroke-width': 2});
       svgElement('circle', {cx: x(index), cy: y(item.value), r: items.length > 60 ? 2 : 3.5, fill: color});
       prior = {x: x(index), y: y(item.value)};
@@ -192,7 +203,8 @@ export function mount(host, ctx) {
     const body = element('tbody');
     items.forEach((item, i) => {
       const row = element('tr');
-      const day = element('th', item.date); day.scope = 'row';
+      const day = element('th'); day.scope = 'row';
+      const time = element('time', readableDate(item.date)); time.dateTime = item.date; day.append(time);
       row.append(day, element('td', i < items.length / 2 ? 'Previous' : 'Current'), element('td', valueText(item.value, unit)));
       body.append(row);
     });
@@ -202,13 +214,13 @@ export function mount(host, ctx) {
     const detail = element('p', explanation, 'trends-muted');
     target.replaceChildren(element('h3', titleText), detail);
     if (a.median == null || b.median == null) {
-      target.append(element('p', `${aLabel} ${a.count} days · ${bLabel} ${b.count} days. At least 3 recorded days in each group are needed. Try a longer period.`, 'trends-sparse'));
+      target.append(element('p', `${aLabel}: ${a.count} days. ${bLabel}: ${b.count} days. At least 3 recorded days in each group are needed. Try a longer period.`, 'trends-sparse'));
       return;
     }
     const list = element('dl', null, 'trends-groups');
     for (const [label, item] of [[aLabel, a], [bLabel, b]]) {
       const part = element('div');
-      part.append(element('dt', `${label} · ${item.count} days`), element('dd', valueText(item.median, unit)));
+      part.append(element('dt', `${label}, ${item.count} days`), element('dd', valueText(item.median, unit)));
       list.append(part);
     }
     target.append(list);
@@ -217,7 +229,7 @@ export function mount(host, ctx) {
     if (!manualSource) chooseSource();
     const selected = selectedSeries();
     presetButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.days === period.value)));
-    active.textContent = selected ? `Using ${selected.source} · Ending ${end.value ? readableDate(end.value) : 'choose a date'}` : '';
+    active.textContent = selected ? `Using ${selected.source}, ${end.value ? `ending ${readableDate(end.value)}` : 'choose an end date'}.` : '';
     const result = analyze(history, selected, end.value, Number(period.value));
     if (!result) {
       error.textContent = 'Choose a valid end date that allows both comparison periods.';
@@ -231,12 +243,12 @@ export function mount(host, ctx) {
     change.append(element('p', direction));
     if (result.delta == null && Number(period.value) < 90) {
       const next = [14, 28, 90].find(days => days > Number(period.value));
-      const expand = element('button', `Try ${next} days`, 'trends-expand');
+      const expand = element('button', `Try ${next} days`, 'pf-btn pf-btn--secondary pf-btn--sm trends-expand');
       expand.type = 'button';
       expand.addEventListener('click', () => {
         period.value = String(next);
         render();
-        presetButtons.find(b => b.dataset.days === String(next))?.focus();
+        comparison.focus({preventScroll:true});
       });
       change.append(expand);
     }

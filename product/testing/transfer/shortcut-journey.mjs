@@ -108,23 +108,33 @@ async function click(label) {
     el.click();
   }, label);
 }
-async function confirmClick(label) {
-  const old = socket.onmessage;
-  const dialog = new Promise((resolveDialog, reject) => {
-    socket.onmessage = (event) => {
-      const msg = JSON.parse(event.data);
-      if (msg.method === "Page.javascriptDialogOpening") {
-        socket.onmessage = old;
-        send("Page.handleJavaScriptDialog", { accept: true }).then(
-          resolveDialog,
-          reject,
-        );
-      }
-      old(event);
-    };
-  });
-  await click(label);
-  await dialog;
+// An action that cannot be undone asks in a row in the page.
+async function answer(label) {
+  await evaluate((label) => {
+    const el = [...document.querySelectorAll(".pf-confirm button")].find((x) => x.textContent.trim() === label);
+    if (!el) throw Error("missing confirm button " + label);
+    el.click();
+  }, label);
+}
+async function escape() {
+  const key = { key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 };
+  await send("Input.dispatchKeyEvent", { type: "keyDown", ...key });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", ...key });
+}
+// Tab and Enter go through CDP key events, so the browser's own focus and activation rules decide the result.
+async function tabUntil(text) {
+  for (let i = 0; i < 300; i++) {
+    if (await evaluate((text) => document.activeElement?.tagName === "SUMMARY" && document.activeElement.textContent.trim() === text, text)) return;
+    const key = { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 };
+    await send("Input.dispatchKeyEvent", { type: "keyDown", ...key });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", ...key });
+  }
+  throw Error("Tab did not reach " + text);
+}
+async function pressEnter() {
+  const key = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
+  await send("Input.dispatchKeyEvent", { type: "keyDown", ...key, text: "\r" });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", ...key });
 }
 function phone(action, data) {
   return new Promise((ok, fail) => {
@@ -259,34 +269,161 @@ try {
     () => document.body.innerText.includes("Set up iPhone sync"),
     "setup",
   );
+  await until(() => document.querySelector('.shortcut-guide .shortcut-option-links'), 'shortcut guide');
+  const visibleDownloads = await evaluate(() => ['/sync-pacefold.shortcut', '/sync-health.shortcut', '/sync-activity.shortcut', '/share-strong.shortcut'].every(path => {
+    return [...document.querySelectorAll(`a[href="${path}"]`)].some(link =>
+      link.checkVisibility() && link.getBoundingClientRect().width > 0);
+  }));
+  assert.equal(visibleDownloads, true, "All four Shortcut downloads are visible before setup");
+  const exportGuideText = [
+    "Before you set up Health sync",
+    "Start with a full Apple Health export. Searching years of history in a Shortcut can take a very long time or make it appear stuck.",
+    "On your iPhone, open Health, tap your profile picture or initials, then choose Export All Health Data.",
+    "AirDrop the ZIP privately to this Mac.",
+    "Keep the ZIP intact. Unzip a separate copy and keep export.xml.",
+    "Stop Pacefold, then open Choose Pacefold Exports.command and select export.xml for this session.",
+    "Check that Imported history on this page shows your Apple Health dates.",
+    "Pacefold reads supported daily summaries from export.xml and never changes the file. Don’t use Choose a JSON file for this export.",
+  ];
+  const exportGuide = () => evaluate(() => {
+    const host = document.querySelector(".shortcut-guide [data-export-guide]");
+    const details = host.querySelector("details");
+    return {
+      form: details ? "disclosure" : "callout",
+      open: details ? details.open : true,
+      summary: details?.querySelector("summary").textContent ?? null,
+      text: [...host.querySelectorAll("strong,p,li")].map((node) => node.textContent),
+      aboveSetup: host.nextElementSibling.matches("[data-shortcuts]"),
+    };
+  });
+  assert.deepEqual(await exportGuide(), { form: "callout", open: true, summary: null, text: exportGuideText, aboveSetup: true }, "export guide is open before any catch-up date");
+  assert.equal(await evaluate(() => document.querySelector("[data-catch-up]").childElementCount), 0, "no catch-up line without a date");
+  assert.equal(await evaluate(() => document.body.innerText.includes("Choose a JSON file")), true, "JSON import stays available");
+  const replacementGuide = await evaluate(() => {
+    const guide = document.querySelector(".shortcut-guide");
+    return {
+      callout: guide.textContent.includes("Already using Pacefold shortcuts?") && guide.textContent.includes("Install the replacement Health or Activity shortcut on your iPhone once. Use your existing Mac name, account, port and SSH key. Reapply any custom list in the first Text action."),
+      links: [...guide.querySelectorAll(":scope > .shortcut-option-links a")].map((link) => ({
+        href: link.getAttribute("href"),
+        label: link.getAttribute("aria-label"),
+        updated: link.querySelector(":scope > span")?.textContent === "Updated",
+      })),
+      summaries: [...guide.querySelectorAll(":scope > details > summary")].map((summary) => summary.textContent.trim()),
+      paragraphs: [...guide.querySelectorAll("p")].map((p) => p.textContent.trim()),
+      bodies: Object.fromEntries([...guide.querySelectorAll(":scope > details")].map((details) => [details.querySelector(":scope > summary").textContent.trim(), details.querySelector(":scope > p")?.textContent.trim()])),
+    };
+  });
+  assert.equal(replacementGuide.callout, true, "replacement callout is shown above the downloads");
+  assert.deepEqual(replacementGuide.links, [
+    { href: "/sync-health.shortcut", label: "Download Health shortcut, updated replacement, experimental", updated: true },
+    { href: "/sync-activity.shortcut", label: "Download Activity shortcut, updated replacement", updated: true },
+    { href: "/share-strong.shortcut", label: "Download Share Strong to Pacefold", updated: false },
+    { href: "/sync-pacefold.shortcut", label: "Download Sync Pacefold for steps", updated: false },
+  ], "Health and Activity are marked Updated and keep their hrefs");
+  assert.ok(replacementGuide.summaries.includes("How Health and Activity read your iPhone data"), "Health and Activity disclosure is present");
+  assert.ok(replacementGuide.summaries.includes("If “No Samples Found” appears"), "No Samples Found disclosure is present");
+  assert.ok(replacementGuide.paragraphs.includes("Health and Activity shortcuts installed before this version, including the two-day version, can’t catch up. Download Health or Activity again."), "replacement callout explains the catch-up reinstall");
+  assert.equal(replacementGuide.bodies["How Health and Activity read your iPhone data"], "Health and Activity each resume from their own last saved day, or from a newer export.xml date, and run through today. The first day is checked again so late readings can be reviewed. A day counts as saved only after you accept its readings. A valid recorded zero stays zero. Adding a measurement later doesn’t fill in earlier days.", "Health and Activity disclosure body describes catching up");
+  assert.equal(replacementGuide.bodies["If “No Samples Found” appears"], "If iOS shows No Samples Found for a measurement your iPhone doesn’t record, remove that measurement, such as Exercise Minutes, from the first Text action and run again. The checklist here is for Sync Pacefold Health only.", "No Samples Found disclosure body names the unrecorded measurement");
+  const disclosureOpen = (text) => evaluate((text) => [...document.querySelectorAll(".shortcut-guide > details")].find((details) => details.querySelector(":scope > summary").textContent.trim() === text).open, text);
+  for (const text of ["How Health and Activity read your iPhone data", "If “No Samples Found” appears"]) {
+    await tabUntil(text);
+    await pressEnter();
+    assert.equal(await disclosureOpen(text), true, `Enter opens ${text}`);
+    await pressEnter();
+    assert.equal(await disclosureOpen(text), false, `Enter closes ${text}`);
+  }
+  const unavailableShortcuts = await evaluate(async () => {
+    const {mount} = await import('/transfer/index.js');
+    const host = document.createElement('div');
+    document.body.append(host);
+    const cleanup = mount(host, {get: () => ({}), history: {apple:{}, strong:{}}, go() {}});
+    const paths = ['/sync-pacefold.shortcut', '/sync-health.shortcut', '/sync-activity.shortcut', '/share-strong.shortcut'];
+    const visible = paths.every(path => host.querySelector(`a[href="${path}"]`)?.checkVisibility());
+    const help = host.querySelector('[data-shortcuts]')?.textContent || '';
+    cleanup(); host.remove();
+    return {visible, help};
+  });
+  assert.equal(unavailableShortcuts.visible, true, "Downloads remain available when receiver is off");
+  assert.match(unavailableShortcuts.help, /receiver is unavailable/i);
+  const pairingUnavailable = await evaluate(() => {
+    const pair = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Pair your iPhone');
+    if (!pair || !pair.getBoundingClientRect().width) throw Error('Pair your iPhone is not visible');
+    pair.focus(); pair.click();
+    return {expanded: pair.getAttribute('aria-expanded'), text: document.querySelector('[data-phone-setup]')?.innerText};
+  });
+  assert.equal(pairingUnavailable.expanded, 'true');
+  assert.match(pairingUnavailable.text, /sync-address/);
+  await escape();
+  assert.deepEqual(await evaluate(() => ({hidden: document.querySelector('[data-phone-setup]').hidden, focus: document.activeElement.textContent, expanded: document.activeElement.getAttribute('aria-expanded')})),
+    {hidden: true, focus: 'Pair your iPhone', expanded: 'false'}, 'Escape closes pairing steps and returns focus');
+  const pairingActive = await evaluate(async () => {
+    const {mountSync} = await import('/phone-sync.js');
+    const host = document.createElement('div');
+    host.innerHTML = '<h1>Phone import</h1><section data-phone-pairing></section>';
+    document.body.append(host);
+    let action = '';
+    const render = mountSync(host, {action: value => { action = value; }, poll() {}, choose() {}});
+    render({message:'', lastSync:null, paired:false, qr:null, hasPending:false, changes:[]});
+    const pair = [...host.querySelectorAll('button')].find(b => b.textContent.trim() === 'Pair your iPhone');
+    pair.click();
+    const result = {action, placeholders:host.querySelectorAll('[data-phone-pairing]').length};
+    host.remove();
+    return result;
+  });
+  assert.deepEqual(pairingActive, {action:'pair', placeholders:0});
+  // A wrong bulk action or a stale list would send the wrong Health measurements to the iPhone.
+  await click('Choose Health measurements');
   const selectionChecks = await evaluate(() => {
     const panel = document.querySelector('.shortcut-measurements');
-    panel.open = true;
     const output = panel.querySelector('textarea');
-    const button = [...panel.querySelectorAll('button')].find(item => item.textContent === 'Copy selection');
-    const initial = output.value;
-    const set = (name, checked) => {
-      const label = [...panel.querySelectorAll('label')].find(item => item.textContent === name);
-      const box = label.querySelector('input'); box.checked = checked;
-      box.dispatchEvent(new Event('change', {bubbles: true}));
+    const named = text => [...panel.querySelectorAll('button')].find(item => item.textContent === text);
+    const filter = panel.querySelector('input[type=search]');
+    const state = () => ({count: panel.querySelector('.pf-checklist__count').textContent, text: output.value, disabled: named('Copy selection').disabled});
+    const opened = {dialogs: document.querySelectorAll('dialog').length, visible: panel.checkVisibility(), focused: document.activeElement === filter};
+    const total = panel.querySelectorAll('input[type=checkbox]').length;
+    const initial = state();
+    named('Select all').click();
+    const all = state();
+    named('Clear').click();
+    const none = state();
+    named('Defaults').click();
+    const restored = state();
+    const toggle = name => {
+      [...panel.querySelectorAll('label')].find(item => item.textContent === name).querySelector('input').click();
+      return state();
     };
-    set('Swimming Distance', true); set('Sleep', true);
-    const added = output.value;
-    set('Swimming Distance', false); set('Sleep', false);
-    const removed = output.value;
-    for (const input of panel.querySelectorAll('input')) input.checked = false;
-    panel.querySelector('fieldset').dispatchEvent(new Event('change', {bubbles: true}));
-    const empty = {text: output.value, disabled: button.disabled};
-    panel.open = false;
-    return {initial, added, removed, empty};
+    const single = ['Swimming Distance', 'Sleep', 'Swimming Distance', 'Sleep'].map(toggle);
+    filter.value = 'swim'; filter.dispatchEvent(new Event('input', {bubbles: true}));
+    named('Select all').click();
+    const filtered = state();
+    return {opened, total, initial, all, none, restored, single, filtered};
   });
-  assert.equal(selectionChecks.initial, 'Steps, Resting Heart Rate, Heart Rate Variability, Active Calories, Walking + Running Distance');
-  assert.match(selectionChecks.added, /Swimming Distance/);
-  assert.match(selectionChecks.added, /Sleep/);
-  assert.equal(selectionChecks.removed, selectionChecks.initial);
-  assert.deepEqual(selectionChecks.empty, {text: '', disabled: true});
+  const defaultSelection = 'Steps, Resting Heart Rate, Heart Rate Variability, Active Calories, Walking + Running Distance';
+  const {total} = selectionChecks;
+  assert.deepEqual(selectionChecks.opened, {dialogs: 0, visible: true, focused: true});
+  assert.deepEqual(selectionChecks.initial, {count: `5 of ${total} selected`, text: defaultSelection, disabled: false});
+  assert.equal(selectionChecks.all.count, `${total} of ${total} selected`);
+  assert.equal(selectionChecks.all.text.split(', ').length, total);
+  assert.deepEqual(selectionChecks.none, {count: `0 of ${total} selected`, text: '', disabled: true});
+  assert.deepEqual(selectionChecks.restored, selectionChecks.initial);
+  // Ticking two single measurements, then unticking each, changes only that entry.
+  assert.deepEqual(selectionChecks.single, [
+    {count: `6 of ${total} selected`, text: `${defaultSelection}, Swimming Distance`, disabled: false},
+    {count: `7 of ${total} selected`, text: `${defaultSelection}, Swimming Distance, Sleep`, disabled: false},
+    {count: `6 of ${total} selected`, text: `${defaultSelection}, Sleep`, disabled: false},
+    selectionChecks.initial,
+  ]);
+  assert.match(selectionChecks.filtered.text, /Swimming Distance/);
+  assert(Number.parseInt(selectionChecks.filtered.count, 10) < total, 'Select all acts on the filtered choices only');
+  // The first Escape empties the filter, the second closes the panel.
+  await escape();
+  await escape();
+  assert.deepEqual(await evaluate(() => ({hidden: document.querySelector('.shortcut-measurements').hidden, focus: document.activeElement.textContent})),
+    {hidden: true, focus: 'Choose Health measurements'}, 'Escape closes the measurements and returns focus');
   if (process.env.PACEFOLD_TEST_SCREENSHOTS === '1') {
-    await evaluate(() => { const panel = document.querySelector('.shortcut-measurements'); panel.open = true; panel.scrollIntoView(); });
+    await click('Choose Health measurements');
+    await evaluate(() => document.querySelector('.shortcut-measurements').scrollIntoView());
     await writeFile('/tmp/pf-health-picker-narrow.png', Buffer.from((await send('Page.captureScreenshot', {format:'png'})).data, 'base64'));
     await send('Emulation.setDeviceMetricsOverride', {width:1280,height:880,deviceScaleFactor:1,mobile:false});
     await evaluate(() => document.querySelector('.shortcut-measurements').scrollIntoView());
@@ -295,17 +432,29 @@ try {
   }
   await send('Page.reload');
   await until(() => document.querySelector('.shortcut-measurements textarea'), 'measurement reset');
-  assert.equal(await evaluate(() => document.querySelector('.shortcut-measurements textarea').value), selectionChecks.initial);
+  assert.equal(await evaluate(() => document.querySelector('.shortcut-measurements textarea').value), selectionChecks.initial.text);
+  const pageBeforeSetup = await evaluate(() => {
+    document.querySelector('.shortcut-setup button').scrollIntoView({block:'center'});
+    return {scroll:window.scrollY, guide:document.querySelector('.shortcut-guide').getBoundingClientRect().top};
+  });
   await click("Set up iPhone sync");
   await until(
     () => document.body.innerText.includes("Step 1 of 4"),
     "first setup step",
   );
+  const pageDuringSetup = await evaluate(() => ({scroll:window.scrollY, guide:document.querySelector('.shortcut-guide').getBoundingClientRect().top}));
+  assert.deepEqual(pageDuringSetup, pageBeforeSetup, "Opening setup leaves the page in place");
   const visibleDetails = () => [...document.querySelectorAll(".shortcut-step:not([hidden]) .shortcut-value")]
     .map((row) => row.innerText);
   assert.match((await evaluate(visibleDetails)).join(" "), /Pacefold-Mac\.local/);
   assert.match((await evaluate(visibleDetails)).join(" "), /person/);
   await click("Close setup");
+  const pageAfterSetup = await evaluate(() => ({scroll:window.scrollY, guide:document.querySelector('.shortcut-guide').getBoundingClientRect().top}));
+  assert.deepEqual(pageAfterSetup, pageBeforeSetup, "Closing setup leaves the page in place");
+  await click("Set up iPhone sync");
+  await escape();
+  assert.deepEqual(await evaluate(() => ({hidden: document.querySelector('.shortcut-wizard').hidden, focus: document.activeElement.textContent})),
+    {hidden: true, focus: 'Set up iPhone sync'}, 'Escape closes setup and returns focus');
   await until(
     () =>
       [...document.querySelectorAll("button")].some((e) =>
@@ -352,6 +501,16 @@ try {
       mobile: true,
     });
   }
+  const wizardLinks = await evaluate(() => [...document.querySelectorAll(".shortcut-wizard .shortcut-step:not([hidden]) a.shortcut-download")].map((link) => ({
+    href: link.getAttribute("href"),
+    download: link.getAttribute("download"),
+    label: link.getAttribute("aria-label"),
+    updated: link.querySelector(":scope > span")?.textContent === "Updated",
+  })));
+  assert.deepEqual(wizardLinks, [
+    { href: "/sync-activity.shortcut", download: "Sync Pacefold Activity.shortcut", label: "Download Activity shortcut, updated replacement", updated: true },
+    { href: "/sync-health.shortcut", download: "Sync Pacefold Health.shortcut", label: "Download Health shortcut, updated replacement, experimental", updated: true },
+  ], "guided setup Step 1 offers the latest Activity and Health shortcuts");
   let downloadResolve;
   const downloaded = new Promise((resolve) => { downloadResolve = resolve; });
   const previousMessage = socket.onmessage;
@@ -360,11 +519,13 @@ try {
     if (message.method === "Browser.downloadProgress" && message.params.state === "completed") downloadResolve();
     previousMessage(event);
   };
-  await click("Download Sync Pacefold");
+  await evaluate(() => document.querySelector('.shortcut-wizard a[href="/sync-activity.shortcut"]').click());
   await until(() => document.body.innerText.includes("Step 2 of 4"), "download advances setup");
   await Promise.race([downloaded, new Promise((_, reject) => setTimeout(() => reject(Error("download timed out")), 10000))]);
   socket.onmessage = previousMessage;
-  assert.equal((await readFile(join(dir, "Sync Pacefold.shortcut"))).subarray(0, 4).toString(), "AEA1");
+  const downloadedActivity = await readFile(join(dir, "Sync Pacefold Activity.shortcut"));
+  assert.equal(downloadedActivity.subarray(0, 4).toString(), "AEA1");
+  assert.deepEqual(downloadedActivity, await readFile(resolve("apple/Shortcuts/Signed/Sync Pacefold Activity.shortcut")), "wizard downloads the latest signed Activity shortcut");
   await click("Back");
   await until(() => document.body.innerText.includes("Step 1 of 4"), "back to download");
   await click("Continue");
@@ -407,6 +568,17 @@ try {
     () => document.body.innerText.includes("Mac fingerprint:"),
     "host identity",
   );
+  await until(() => document.querySelector("[data-export-guide] details"), "export guide folds away");
+  assert.deepEqual(await exportGuide(), { form: "disclosure", open: false, summary: "How to start with a full Apple Health export", text: exportGuideText, aboveSetup: true }, "export guide is a closed disclosure once a date exists");
+  const catchUp = () => evaluate(() => {
+    const host = document.querySelector("[data-catch-up]");
+    return { lines: [...host.children].map((line) => line.textContent), aboveDownloads: host.nextElementSibling.matches(".shortcut-option-links") };
+  });
+  const [exportDay, firstDay, latestDay] = await evaluate(async () => {
+    const { formatDay } = await import("/ui.js");
+    return ["2020-01-01", "2020-01-02", "2020-01-03"].map((day) => formatDay(day));
+  });
+  assert.deepEqual(await catchUp(), { lines: [`Health catches up from ${exportDay} through today.`, `Activity catches up from ${exportDay} through today.`], aboveDownloads: true });
   const yesterday = new Date();
   yesterday.setDate(yesterday.getDate() - 1);
   const date = yesterday.toLocaleDateString("en-CA");
@@ -429,7 +601,11 @@ try {
     return (await r.json()).modules.transfer || null;
   });
   assert.equal(before, null, "first reading waits for confirmation");
-  await confirmClick("Discard reading");
+  await click("Discard reading");
+  await answer("Cancel");
+  assert.equal(await evaluate(() => !document.querySelector('.pf-confirm') && document.querySelector('.shortcut-review').innerText.includes('Check your first reading')), true, "Cancel keeps the pending reading");
+  await click("Discard reading");
+  await answer("Discard");
   await until(
     () => !document.body.innerText.includes("Check your first reading"),
     "discard completed",
@@ -461,6 +637,37 @@ try {
     "first save",
   );
   assert.match((await phone("send", data)).output, /applied/i, "duplicate");
+  // A catch-up sends several days at once. Each date must show only what arrived for it, including a real zero.
+  const phoneDate = new Date().toLocaleDateString("en-CA");
+  assert.equal((await phone("send-raw", `Pacefold Health Range 1\nhealth\n${phoneDate}\n`)).output, "2020-01-01|2019-12-31");
+  const catchUpDays = `Pacefold Health 2\nhealth\n2020-01-01\n${phoneDate}\nsteps|2020-01-02|4000|count\nsteps|2020-01-03|4100|count\nactiveEnergyKcal|2020-01-03|0|kcal\n`;
+  assert.match((await phone("send-raw", catchUpDays)).output, /received/i, "catch-up submitted");
+  await until(() => document.body.innerText.includes("Check your first readings"), "multi-day comparison");
+  const comparison = await evaluate(() => {
+    const review = document.querySelector(".shortcut-review");
+    return {
+      text: review.innerText,
+      days: [...review.querySelectorAll("[data-day]")].map((group) => ({ label: group.querySelector("strong").textContent, rows: [...group.querySelectorAll("li")].map((row) => row.textContent) })),
+      steps: [4000, 4100].map((count) => `Steps ${count.toLocaleString()}`),
+      narrow: document.documentElement.scrollWidth <= innerWidth,
+    };
+  });
+  assert.match(comparison.text, /Compare these readings with Health on your iPhone\. Each date shows only the values Pacefold received\./);
+  assert.deepEqual(comparison.days, [
+    { label: firstDay, rows: [comparison.steps[0]] },
+    { label: latestDay, rows: [comparison.steps[1], "Active energy 0 kcal"] },
+  ], "each date lists only its own readings");
+  assert.equal(comparison.narrow, true, "multi-day comparison fits a narrow screen");
+  await click("Discard readings");
+  assert.match(await evaluate(() => document.querySelector(".pf-confirm").innerText), /Discard these pending readings\?/);
+  await answer("Cancel");
+  await click("Matches Health");
+  await until(
+    (line) => !document.querySelector(".shortcut-review").innerText.includes("Check your first readings") && document.querySelector("[data-catch-up]").innerText.includes(line),
+    "multi-day save advances Health",
+    `Health catches up from ${latestDay} through today.`,
+  );
+  assert.deepEqual((await catchUp()).lines, [`Health catches up from ${latestDay} through today.`, `Activity catches up from ${exportDay} through today.`]);
   // The first readings of newly enabled metrics need their own comparison.
   const health = `Pacefold Health 1\n${date}\nsteps|5000|count\nactiveEnergyKcal|218|kcal\nrestingHeartRateBpm|55|bpm\nwalkingRunningKm|1|unsupported\n`;
   assert.match((await phone("send-raw", health)).output, /received/i, "health submitted");
@@ -525,7 +732,7 @@ try {
         const r = await fetch("/api/bootstrap", {
           headers: { "X-Pacefold": "1" },
         });
-        if ((await r.json()).modules.transfer?.data.days.length === 2) {
+        if ((await r.json()).modules.transfer?.data.days.length === 4) {
           clearTimeout(timer);
           observer.disconnect();
           resolve();
@@ -638,7 +845,8 @@ try {
     true,
     "keyboard focus",
   );
-  await confirmClick("Remove iPhone connection");
+  await click("Remove iPhone connection");
+  await answer("Remove connection");
   await until(
     () => document.body.innerText.includes("Set up iPhone sync"),
     "revoke",

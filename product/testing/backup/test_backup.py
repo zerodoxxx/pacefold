@@ -179,6 +179,32 @@ class BackupTest(unittest.TestCase):
         self.assertNotEqual(self.cli('restore', self.source, alias).returncode, 0)
         self.assertEqual(self.source.read_bytes(), before)
 
+    def test_restore_refuses_stale_shortcut_companion_and_preserves_it(self):
+        self.journal().close()
+        source_before = self.source.read_bytes()
+        companion = Path(str(self.restored) + '.shortcut-sync')
+        companion.mkdir()
+        state = companion / 'state.json'
+        state.write_text('fictional old receiver state')
+        result = self.cli('restore', self.source, self.restored)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.restored.exists())
+        self.assertEqual(state.read_text(), 'fictional old receiver state')
+        self.assertEqual(self.source.read_bytes(), source_before)
+        fresh = self.directory / 'fresh.sqlite3'
+        self.success('restore', self.source, fresh)
+        self.success('verify', fresh)
+        self.assertEqual(state.read_text(), 'fictional old receiver state')
+
+    def test_restore_refuses_dangling_shortcut_companion_symlink(self):
+        self.journal().close()
+        companion = Path(str(self.restored) + '.shortcut-sync')
+        companion.symlink_to(self.directory / 'missing')
+        result = self.cli('restore', self.source, self.restored)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.restored.exists())
+        self.assertTrue(companion.is_symlink())
+
     def test_unsafe_paths_and_permissions_are_rejected(self):
         self.journal().close()
         os.chmod(self.source, 0o644)

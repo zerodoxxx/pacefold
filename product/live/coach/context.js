@@ -1,4 +1,5 @@
 import { analyze as analyzeTraining } from '../training/analysis.js';
+import { formatDay, formatRange } from '../ui.js';
 export const DAY = 86400000;
 export const parseDay = value => {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
@@ -11,6 +12,13 @@ export const median = values => {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 };
 export const rounded = n => Math.round(n * 100) / 100;
+// Same rule as `duration` in transfer/index.js, copied so Coach does not load another feature's module.
+const duration = value => {
+  const minutes = Math.round(value);
+  if (minutes < 60) return `${minutes} m`;
+  const rest = minutes % 60;
+  return rest ? `${Math.floor(minutes / 60)} h ${rest} m` : `${Math.floor(minutes / 60)} h`;
+};
 const MONTHS = ['january','february','march','april','may','june','july','august','september','october','november','december'];
 const explicitPeriod = q => /\b(?:\d{4}-\d{2}-\d{2}|today|yesterday|tomorrow|(?:last|past|this|next)\s+(?:week|month|year|\d+\s+(?:days?|weeks?|months?))|(?:january|february|march|april|may|june|july|august|september|october|november|december)\b)/i.test(q);
 export function bounds(q, from, to, today) {
@@ -117,7 +125,7 @@ const explanations = {
 function liftComparison(s) {
   if (!count(s?.comparableLifts) || !s.comparableLifts || !count(s.improvingLifts) ||
       !count(s.decliningLifts) || s.improvingLifts + s.decliningLifts > s.comparableLifts) return '';
-  return `As of ${s.asOf}, ${s.improvingLifts} improving and ${s.decliningLifts} declining out of ${s.comparableLifts} comparable lifts`;
+  return `As of ${formatDay(s.asOf)}, ${s.improvingLifts} improving and ${s.decliningLifts} declining out of ${s.comparableLifts} comparable lifts`;
 }
 
 function energyCoverage(s, range, today) {
@@ -125,7 +133,7 @@ function energyCoverage(s, range, today) {
   const exact = window && window.from === range.from && window.to === range.to;
   if (!window || (!exact && range.to !== today) || !count(s.energyDays) || s.energyDays > window.span)
     return 'Energy evidence for this period is unavailable.';
-  const label = exact ? '' : `Separate Insights window ${window.from} to ${window.to}. `;
+  const label = exact ? '' : `Separate Insights window ${formatRange(window.from, window.to)}. `;
   const stale = parseDay(today) - parseDay(window.to) > 30*DAY;
   const caution = stale ? ' This window is stale.' : s.energyDays < 2 ? ' Too few check-ins to compare.' : '';
   const patterns = count(s.supportedPatterns) ? ` Insights lists ${s.supportedPatterns} supported patterns overall.` : '';
@@ -160,12 +168,12 @@ function snapshot(summary, focus, range, today) {
     }
     if (key === 'Nutrition') {
       const s = summary('nutrition');
-      if (number(s?.todayProteinG) && s.todayProteinG >= 0) return `Today only (${today}), ${rounded(s.todayProteinG)} g of protein logged.`;
+      if (number(s?.todayProteinG) && s.todayProteinG >= 0) return `Today only (${formatDay(today)}), ${rounded(s.todayProteinG)} g of protein logged.`;
       if (count(s?.templateCount) && s.templateCount) return `Currently ${s.templateCount} saved meal templates.`;
     }
     if (key === 'Quit') {
       const s = summary('quit');
-      if (count(s?.todayCravings)) return `Today only (${today}), ${s.todayCravings} cravings recorded.`;
+      if (count(s?.todayCravings)) return `Today only (${formatDay(today)}), ${s.todayCravings} cravings recorded.`;
     }
     if (key === 'Patterns') {
       const s = summary('insights');
@@ -209,7 +217,7 @@ export function createConversation(ctx, {includeDatePrefix = true} = {}) {
     const e=evidence(ctx.history,range,source); source=e.source; const prefix=`${range.from} to ${range.to} (${range.span} ${range.span === 1 ? 'day' : 'days'}). `;
     let text='', target='', action='', share;
     const shareFor = (key, days) => days>=2 ? {question:`What can I learn from my recorded ${key.toLowerCase()} during this period?`,keys:[key]} : undefined;
-    if(topic==='sleep') { text=e.sleepDays?`Median sleep ${rounded(median(e.sleep.map(x=>x.minutes)))} minutes across ${e.sleepDays} recorded ${e.sleepDays === 1 ? 'day' : 'days'}.`:'Sleep is unavailable for this period.'; target='today'; action='Review a recorded sleep day.'; share=shareFor('Sleep',e.sleepDays); }
+    if(topic==='sleep') { text=e.sleepDays?`Median sleep ${duration(median(e.sleep.map(x=>x.minutes)))} across ${e.sleepDays} recorded ${e.sleepDays === 1 ? 'day' : 'days'}.`:'Sleep is unavailable for this period.'; target='today'; action='Review a recorded sleep day.'; share=shareFor('Sleep',e.sleepDays); }
     if(topic==='steps') { text=!source?'Step records are unavailable for this period.':e.stepDays?`Median steps for ${source}: ${rounded(median(e.steps.map(x=>x.count)))} across ${e.stepDays} recorded ${e.stepDays === 1 ? 'day' : 'days'}.`:`Steps for ${source} are unavailable for this period.`; target='insights'; action='Review step coverage in Insights.'; share=shareFor('Steps',e.stepDays); }
     if (topic === 'workouts') {
       const sessions = e.workouts.length;
@@ -235,7 +243,7 @@ export function createConversation(ctx, {includeDatePrefix = true} = {}) {
         const parts = [latest.sessions
           ? `${latest.sessions} workouts, ${rounded(latest.sessionsPerWeek)} per week and ${latest.sets} recorded sets on ${latest.trainingDays} days in Strong.`
           : 'Strong workout records are unavailable for this period.'];
-        parts.push(`Compared with ${earlier.from} to ${earlier.to}.`);
+        parts.push(`Compared with ${formatRange(earlier.from, earlier.to)}.`);
         for (const group of groups) {
           const current = group.periods[1];
           const activity = current.days ? `${current.sets} sets on ${current.days} recorded days` : 'no recorded group days';
@@ -253,13 +261,13 @@ export function createConversation(ctx, {includeDatePrefix = true} = {}) {
       if(!s) text=`The ${topic} summary is unavailable.`;
       else if(range.to!==ctx.today()) text=`The ${topic} summary is a current snapshot and is unavailable for this historical period.`;
       else if(topic==='nutrition') {
-        const parts=[]; if(number(s.todayProteinG) && s.todayProteinG>=0) parts.push(`Protein recorded today (${ctx.today()}): ${rounded(s.todayProteinG)} g`);
-        else parts.push(`Protein recorded today (${ctx.today()}) is unavailable`);
+        const parts=[]; if(number(s.todayProteinG) && s.todayProteinG>=0) parts.push(`Protein recorded today (${formatDay(ctx.today())}): ${rounded(s.todayProteinG)} g`);
+        else parts.push(`Protein recorded today (${formatDay(ctx.today())}) is unavailable`);
         if(number(s.todayKcal) && s.todayKcal>=0) parts.push(`${rounded(s.todayKcal)} kcal recorded today`);
         if(count(s.templateCount) && s.templateCount>0) parts.push(`${s.templateCount} saved templates, current count`);
         text=parts.length?parts.join('. ')+'. Coverage beyond today is unknown.':`The ${topic} summary is unavailable for this question.`;
       } else {
-        const parts=[]; if(count(s.todayCravings)) parts.push(`${s.todayCravings} cravings recorded today (${ctx.today()})`);
+        const parts=[]; if(count(s.todayCravings)) parts.push(`${s.todayCravings} cravings recorded today (${formatDay(ctx.today())})`);
         if(count(s.helpedOutcomes)&&count(s.knownOutcomes)&&s.knownOutcomes>0&&count(s.interventionAttempts)&&s.helpedOutcomes<=s.knownOutcomes&&s.knownOutcomes<=s.interventionAttempts) parts.push(`${s.helpedOutcomes} helped out of ${s.knownOutcomes} known outcomes across ${s.interventionAttempts} attempts, current snapshot without dates`);
         if ((s.knownOutcomes === 0 || s.knownOutcomes === undefined) && count(s.interventionAttempts))
           parts.push(`Current journal, ${s.interventionAttempts} attempts with no known outcomes. Helpfulness is unavailable`);
@@ -271,11 +279,11 @@ export function createConversation(ctx, {includeDatePrefix = true} = {}) {
       const requestedComparison = explicitPeriod(q) || (follow && previousRange && previousExplicit) || range.to !== ctx.today();
       const s=summary('training'); const dated=!requestedComparison && s && parseDay(s.asOf)!==null && s.asOf<=ctx.today() && s.asOf>=range.from && s.asOf<=range.to;
       const parts=[];
-      if (dated) parts.push(`Training comparison snapshot as of ${s.asOf}, using Training’s own periods`);
+      if (dated) parts.push(`Training comparison snapshot as of ${formatDay(s.asOf)}, using Training’s own periods`);
       if(dated && liftComparison(s)) parts.push(liftComparison(s));
       else if(dated) parts.push('A lift comparison is unavailable');
       else if(parseDay(s?.asOf) !== null && s.asOf > ctx.today()) parts.push('The training snapshot is future-dated and unavailable');
-      else if(parseDay(s?.asOf) !== null && s.asOf < range.from) parts.push(`The latest training snapshot (${s.asOf}) predates this period and is unavailable here`);
+      else if(parseDay(s?.asOf) !== null && s.asOf < range.from) parts.push(`The latest training snapshot (${formatDay(s.asOf)}) predates this period and is unavailable here`);
       if(dated && number(s.weightDeltaKg)) parts.push(`Median weight change ${rounded(s.weightDeltaKg)} kg`);
       if(dated && number(s.waistDeltaCm)) parts.push(`Median waist change ${rounded(s.waistDeltaCm)} cm`);
       if (requestedComparison && /\b(strength|stronger|lifts?|lifting)\b/i.test(q) || (requestedComparison && follow && previous === 'training')) {
@@ -285,8 +293,8 @@ export function createConversation(ctx, {includeDatePrefix = true} = {}) {
           const local = {today:ctx.today,history:ctx.history,get:key => { try { return ctx.get?.(key) || {}; } catch { return {}; } }};
           const comparable = analyzeTraining(local,[earlier,range]).lifts.filter(lift => lift.delta !== null);
           parts.length = 0;
-          if (comparable.length) parts.push(`${comparable.filter(lift=>lift.delta>0).length} improving and ${comparable.filter(lift=>lift.delta<0).length} declining out of ${comparable.length} comparable lifts, compared with ${earlier.from} to ${earlier.to}`);
-          else parts.push(`No comparable lifts for ${earlier.from} to ${earlier.to} and the requested period. Matching repetitions, confirmed units and at least two recorded days in each period are needed`);
+          if (comparable.length) parts.push(`${comparable.filter(lift=>lift.delta>0).length} improving and ${comparable.filter(lift=>lift.delta<0).length} declining out of ${comparable.length} comparable lifts, compared with ${formatRange(earlier.from, earlier.to)}`);
+          else parts.push(`No comparable lifts for ${formatRange(earlier.from, earlier.to)} and the requested period. Matching repetitions, confirmed units and at least two recorded days in each period are needed`);
         } catch { parts.length = 0; }
       }
       text=(parts.length?parts.join('. ')+'. ':'Comparable lift and measurement evidence is unavailable for this period. ')+'Weight change alone does not establish body composition.';
@@ -297,7 +305,7 @@ export function createConversation(ctx, {includeDatePrefix = true} = {}) {
       action='Review energy coverage in Insights.';
       text=energyCoverage(summary('insights'),range,ctx.today());
       if (topic==='sleepEnergy') {
-        text+=e.sleepDays ? ` Median sleep ${rounded(median(e.sleep.map(x=>x.minutes)))} minutes across ${e.sleepDays} recorded days in the requested period.` : ' Sleep is unavailable for this period.';
+        text+=e.sleepDays ? ` Median sleep ${duration(median(e.sleep.map(x=>x.minutes)))} across ${e.sleepDays} recorded days in the requested period.` : ' Sleep is unavailable for this period.';
         if (!explain) text+=' These totals alone cannot establish a connection.';
       }
     }
@@ -306,7 +314,7 @@ export function createConversation(ctx, {includeDatePrefix = true} = {}) {
       for (const [key,label,unit] of [['restingHR','Resting heart rate','count/min'],['hrvSDNN','Heart rate variability','ms'],['respiratoryRate','Respiratory rate','breaths/min'],['vo2max','VO₂ max','mL/kg/min']]) {
         const end=s?.[`${key}End`], days=s?.[`${key}Days`], value=s?.[`${key}Median`];
         if (parseDay(end)!==null && end<=ctx.today() && count(days) && days>0 && days<=7 && number(value) && value>=0) {
-          const start=day(parseDay(end)-6*DAY); if(start>=range.from && end<=range.to) parts.push(`${label} median ${rounded(value)} ${unit}, ${days} recorded days from ${start} to ${end}${parseDay(ctx.today())-parseDay(end)>30*DAY?' (stale)':''}`);
+          const start=day(parseDay(end)-6*DAY); if(start>=range.from && end<=range.to) parts.push(`${label} median ${rounded(value)} ${unit}, ${days} recorded days, ${formatRange(start, end)}${parseDay(ctx.today())-parseDay(end)>30*DAY?' (stale)':''}`);
         }
       }
       text=parts.length?parts.slice(0,2).join('. ')+'.':'The trends summary is unavailable for this period.';
@@ -317,7 +325,7 @@ export function createConversation(ctx, {includeDatePrefix = true} = {}) {
       const plan = planFor(profile,topic==='recap');
       target = plan.target;
       action = plan.action;
-      const sleep = e.sleepDays ? `Median sleep ${rounded(median(e.sleep.map(x=>x.minutes)))} minutes (${e.sleepDays} of ${range.span} days).` : 'Sleep evidence is unavailable.';
+      const sleep = e.sleepDays ? `Median sleep ${duration(median(e.sleep.map(x=>x.minutes)))} (${e.sleepDays} of ${range.span} days).` : 'Sleep evidence is unavailable.';
       const workouts = e.workoutDays ? `${e.workouts.length} workouts recorded on ${e.workoutDays} of ${range.span} days.` : 'Workout evidence is unavailable.';
       const detail = snapshot(summary,plan.focus,range,ctx.today());
       const headline = topic==='recap' ? 'Recap' : 'Morning plan';

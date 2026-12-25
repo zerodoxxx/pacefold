@@ -1,5 +1,5 @@
 """Private, opt-in inbox for a single Shortcuts step-count sender."""
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import fcntl
 import getpass
 import hashlib
@@ -18,6 +18,16 @@ from phone_validation import validate_upload
 from shortcut_ssh import SSHListener, key_fingerprint, normalize_key, wire_kind
 
 _NETWORKS = tuple(ipaddress.ip_network(value) for value in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'))
+_HEALTH_PRESETS = ('health', 'activity')
+
+
+def _health_date(value):
+    if not isinstance(value, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', value):
+        raise ValueError('Invalid health date')
+    parsed = date.fromisoformat(value)
+    if parsed.isoformat() != value or not date.min < parsed <= date.today():
+        raise ValueError('Invalid health date')
+    return value
 
 
 def _private_address(value):
@@ -125,7 +135,7 @@ def diagnose_transfer(raw):
 
 
 class ShortcutSync:
-    def __init__(self, state, *, _test_address=None, _test_port=0):
+    def __init__(self, state, *, export_date=None, _test_address=None, _test_port=0):
         self.directory = Path(state).parent / (Path(state).name + '.shortcut-sync')
         self.path = self.directory / 'state.json'
         self.test_address = _test_address
@@ -140,6 +150,7 @@ class ShortcutSync:
         self._network_cache = ('', '')
         self._network_at = 0
         self._key_fingerprint = None
+        self.export_date = _health_date(export_date) if export_date is not None else None
 
     def _address(self):
         if self.test_address is not None:
@@ -169,8 +180,15 @@ class ShortcutSync:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             _safe_file(self.path)
             state = json.loads(self.path.read_text()) if self.path.exists() else {}
-            if not isinstance(state, dict) or set(state) - {'key', 'pending', 'applied', 'lastSync', 'knownFields'}:
+            if not isinstance(state, dict) or set(state) - {'key', 'pending', 'applied', 'lastSync', 'knownFields', 'healthBaseline', 'healthThrough'}:
                 raise ValueError('Invalid state')
+            if 'healthBaseline' in state:
+                _health_date(state['healthBaseline'])
+            through = state.get('healthThrough', {})
+            if type(through) is not dict or set(through) - set(_HEALTH_PRESETS):
+                raise ValueError('Invalid state')
+            for value in through.values():
+                _health_date(value)
             known = state.get('knownFields', [])
             if not isinstance(known, list) or any(not isinstance(x, str) for x in known):
                 raise ValueError('Invalid state')
@@ -190,12 +208,17 @@ class ShortcutSync:
                     _validate(json.dumps(data, allow_nan=False).encode())
                 if 'skipped' in pending and (type(pending['skipped']) is not int or pending['skipped'] < 0):
                     raise ValueError('Invalid state')
+                if 'healthPreset' in pending and (pending['healthPreset'] not in _HEALTH_PRESETS
+                        or not isinstance(data, dict) or data.get('version') != 3
+                        or not data.get('days')):
+                    raise ValueError('Invalid state')
             if state.get('applied') is not None and not re.fullmatch(r'[0-9a-f]{64}', state['applied']):
                 raise ValueError('Invalid receipt')
             self.state = state
             self._key_fingerprint = key_fingerprint(state['key']) if state.get('key') else None
             self.lock_fd = fd
         except BaseException:
+            self.lock_fd = None
             os.close(fd)
             raise
 
@@ -259,6 +282,8 @@ class ShortcutSync:
         value.pop('lastSync', None)
         value.pop('applied', None)
         value.pop('knownFields', None)
+        value.pop('healthBaseline', None)
+        value.pop('healthThrough', None)
         self._save(value)
         self._key_fingerprint = None
         marker.unlink()
@@ -311,6 +336,10 @@ class ShortcutSync:
         result['knownFields'] = sorted(set(self.state.get('knownFields', [])) | ({'steps'} if self.state.get('lastSync') and 'knownFields' not in self.state else set()))
         if self.state.get('key'):
             result['keyFingerprint'] = self._key_fingerprint
+            starts = {preset: self._health_start(preset) for preset in _HEALTH_PRESETS}
+            starts = {preset: start for preset, start in starts.items() if start}
+            if starts:
+                result['healthStart'] = starts
         if self.listener and self.listener.host_fingerprint:
             result['hostFingerprint'] = self.listener.host_fingerprint
         for name in ('pending', 'lastSync'):
@@ -319,6 +348,14 @@ class ShortcutSync:
         if self.error:
             result['error'] = self.error
         return result
+
+    def _health_start(self, preset):
+        if preset not in _HEALTH_PRESETS:
+            raise ValueError('Invalid health preset')
+        if not self.export_date:
+            return None
+        checkpoint = self.state.get('healthThrough', {}).get(preset)
+        return max(self.export_date, checkpoint) if checkpoint else self.export_date
 
     def control(self, request):
         if not isinstance(request, dict) or request.get('action') not in ('status', 'authorize', 'retry', 'revoke', 'ack', 'discard'):
@@ -345,6 +382,8 @@ class ShortcutSync:
                         value.pop('lastSync', None)
                         value.pop('applied', None)
                         value.pop('knownFields', None)
+                        value.pop('healthBaseline', None)
+                        value.pop('healthThrough', None)
                         self._save(value)
                         self._key_fingerprint = fingerprint
                 if self.listener is None:
@@ -384,6 +423,11 @@ class ShortcutSync:
                                 fields.update(set(day) - {'date'})
                             value['knownFields'] = sorted(fields)
                             value['lastSync'] = datetime.now(timezone.utc).isoformat()
+                        preset = pending.get('healthPreset')
+                        if preset and value.get('key'):
+                            through = dict(value.get('healthThrough', {}))
+                            through[preset] = max(through.get(preset, ''), max(day['date'] for day in data['days']))
+                            value['healthThrough'] = through
                     self._save(value)
             with self.lock:
                 return self._status()
@@ -396,11 +440,43 @@ class ShortcutSync:
                 if raw[3:].startswith(b'\xef\xbb\xbf'):
                     return 'Invalid transfer: the input format is not valid JSON. No reading was changed.'
                 raw = raw[3:]
+            if kind == 'healthRange':
+                try:
+                    lines = raw.replace(b'\r\n', b'\n').decode('utf-8').split('\n')
+                    if lines[-1] == '':
+                        lines.pop()
+                    if (len(lines) != 3 or lines[0] != 'Pacefold Health Range 1'
+                            or lines[1] not in _HEALTH_PRESETS):
+                        raise ValueError('Invalid health range')
+                    phone_date = _health_date(lines[2])
+                    if phone_date != date.today().isoformat():
+                        return 'Check the date on both devices and try again. No reading was changed.'
+                except (ValueError, UnicodeError):
+                    return 'Invalid range request. No reading was changed.'
+                with self.lock:
+                    if self.closed or not self.state.get('key') or self.listener is None:
+                        return 'Connection no longer authorized.'
+                    if self.state.get('pending'):
+                        return 'An earlier transfer is pending. Open Pacefold and review it first.'
+                    start = self._health_start(lines[1])
+                    if not start:
+                        return 'Export Apple Health data and open it in Pacefold before syncing.'
+                    previous = (date.fromisoformat(start) - timedelta(days=1)).isoformat()
+                    return f'{start}|{previous}'
             skipped = 0
-            if kind == 'health':
+            preset = start = end = None
+            if kind in ('health', 'health2'):
                 from health_summary import parse_health
                 from phone_validation import validate_transfer
-                data, skipped = parse_health(raw.replace(b'\r\n', b'\n'))
+                normalized = raw.replace(b'\r\n', b'\n')
+                if kind == 'health2':
+                    from health_summary import parse_health_v2
+                    data, skipped, preset, start, end = parse_health_v2(normalized)
+                    if (preset not in _HEALTH_PRESETS or _health_date(start) > _health_date(end)
+                            or any(not start <= _health_date(day['date']) <= end for day in data['days'])):
+                        raise ValueError('Invalid health range')
+                else:
+                    data, skipped = parse_health(normalized)
                 validate_transfer(data)
                 if data.get('events') or data.get('strongSessions') or not any(set(day) - {'date'} for day in data['days']):
                     raise ValueError('No supported measurements')
@@ -416,7 +492,11 @@ class ShortcutSync:
             canonical = json.dumps(data, sort_keys=True, separators=(',', ':'), ensure_ascii=True, allow_nan=False).encode()
             if len(canonical) > 2 * 1024 * 1024:
                 raise ValueError('Invalid transfer')
-            digest = hashlib.sha256(canonical if kind != 'legacy' else raw).hexdigest()
+            if kind == 'health2':
+                receipt = b'Pacefold Health 2\n' + preset.encode() + b'\n' + start.encode() + b'\n' + end.encode() + b'\n' + canonical
+            else:
+                receipt = canonical if kind != 'legacy' else raw
+            digest = hashlib.sha256(receipt).hexdigest()
             with self.lock:
                 if self.closed or not self.state.get('key') or self.listener is None:
                     return 'Connection no longer authorized.'
@@ -426,14 +506,20 @@ class ShortcutSync:
                     return 'Already applied in Pacefold.'
                 if self.state.get('pending'):
                     return 'An earlier transfer is pending. Open Pacefold and review it first.'
+                if kind == 'health2':
+                    expected = self._health_start(preset)
+                    if not expected or start != expected or end != date.today().isoformat():
+                        return 'Invalid range. Request the current range and try again. No reading was changed.'
                 item = {'id': digest, 'data': data}
-                if kind == 'health':
+                if kind in ('health', 'health2'):
                     item['skipped'] = skipped
+                if kind == 'health2':
+                    item['healthPreset'] = preset
                 self._save(dict(self.state, pending=item))
                 return 'Received on Mac. Open Pacefold to process this reading.'
         except OSError:
             return 'Could not save the transfer. No reading was changed.'
         except (ValueError, TypeError, ImportError):
-            if kind in ('health', 'strong') or isinstance(raw, bytes) and len(raw) > 4096:
+            if kind in ('health', 'health2', 'healthRange', 'strong') or isinstance(raw, bytes) and len(raw) > 4096:
                 return 'Invalid transfer: the health or workout summary could not be processed. No reading was changed.'
             return diagnose_transfer(raw) or 'Could not save the transfer. No reading was changed.'

@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, time, timedelta
 import math
 from pathlib import Path
+import re
 from xml.parsers import expat
 
 SLEEP = 'HKCategoryTypeIdentifierSleepAnalysis'
@@ -82,7 +83,7 @@ def _union_minutes(intervals):
     return (seconds + end - start) / 60
 
 
-def read_apple(path: Path):
+def read_apple(path: Path, *, export_date_out=None):
     inventory, sources = {}, {}
     sleep = defaultdict(list)
     steps = defaultdict(list)
@@ -90,6 +91,7 @@ def read_apple(path: Path):
     vitals = defaultdict(set)
     issues = Counter()
     records = 0
+    export_markers = []
     depth = 0
     root_seen = False
     parser = expat.ParserCreate()
@@ -108,6 +110,8 @@ def read_apple(path: Path):
             if name != 'HealthData':
                 raise ValueError('Expected a HealthData root')
             root_seen = True
+        if depth == 2 and name == 'ExportDate' and len(export_markers) < 2:
+            export_markers.append(attributes.get('value', ''))
         if depth != 2 or name != 'Record':
             return
         records += 1
@@ -213,7 +217,7 @@ def read_apple(path: Path):
         middle = len(values) // 2
         value = values[middle] if len(values) % 2 else values[middle - 1] + (values[middle] - values[middle - 1]) / 2
         daily_vitals.append({'date': day, 'metric': metric, 'source': source, 'value': value, 'unit': unit})
-    return {
+    result = {
         'records': records,
         'inventory': [{'type': kind, 'unit': unit, **details} for (kind, unit), details in sorted(inventory.items())],
         'sources': [{'name': name, **details} for name, details in sorted(sources.items())],
@@ -223,3 +227,14 @@ def read_apple(path: Path):
         'vitals': daily_vitals,
         'issues': dict(sorted(issues.items())),
     }
+    if export_date_out is not None and len(export_markers) == 1 and any(
+            result[key] for key in ('sleep', 'steps', 'mass', 'vitals')):
+        marker = export_markers[0]
+        if re.fullmatch(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [+-]\d{4}', marker):
+            try:
+                exported = _timestamp(marker).date()
+                if date.min < exported <= date.today():
+                    export_date_out.append(exported.isoformat())
+            except (ValueError, TypeError, OverflowError):
+                pass
+    return result

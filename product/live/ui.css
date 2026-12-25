@@ -1,0 +1,179 @@
+/* Shared component layer. Tokens live in base.css; behaviours in ui.js. */
+
+/* Focus: one ring for controls, a border ring for text fields. */
+:focus-visible { outline: 2px solid var(--pf-focus); outline-offset: 2px; }
+:where(input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=button], [type=submit], [type=reset], [type=color], [type=image]), select, textarea):focus-visible {
+  outline: none; border-color: var(--pf-accent); box-shadow: 0 0 0 3px var(--pf-ring);
+}
+@media (forced-colors: active) {
+  :where(input, select, textarea):focus-visible { outline: 2px solid CanvasText; }
+}
+
+/* Button */
+.pf-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--pf-space-2);
+  min-height: var(--pf-control); padding: 0 14px; border: 1px solid transparent; border-radius: var(--pf-radius-sm);
+  background: transparent; color: var(--pf-ink); font: 550 var(--pf-text-md)/1.2 var(--pf-font-ui);
+  text-decoration: none; cursor: pointer;
+  transition: background-color var(--pf-dur-fast) var(--pf-ease), filter var(--pf-dur-fast) var(--pf-ease);
+}
+.pf-btn svg { width: 16px; height: 16px; flex: none; }
+.pf-btn--primary { background: var(--pf-accent); border-color: var(--pf-accent); color: var(--pf-on-accent); }
+.pf-btn--primary:hover:not(:disabled) { background: var(--pf-accent-hover); border-color: var(--pf-accent-hover); }
+.pf-btn--secondary { background: var(--pf-surface); border-color: var(--pf-line-strong); }
+.pf-btn--quiet { color: var(--pf-accent-ink); }
+.pf-btn--danger { color: var(--pf-error); }
+.pf-btn--secondary:hover:not(:disabled), .pf-btn--quiet:hover:not(:disabled) { background: var(--pf-subtle); }
+.pf-btn--danger:hover:not(:disabled) { background: var(--pf-error-tint); }
+.pf-btn--sm { min-height: var(--pf-control-sm); padding: 0 10px; font-size: var(--pf-text-sm); }
+.pf-btn--icon { width: var(--pf-control); padding: 0; flex: none; }
+.pf-btn--icon.pf-btn--sm { width: var(--pf-control-sm); padding: 0; }
+.pf-btn:active:not(:disabled) { filter: brightness(.94); }
+.pf-btn:disabled { opacity: .45; cursor: not-allowed; }
+/* Clicks on a busy button are blocked in ui.js. */
+.pf-btn[aria-busy="true"] { cursor: progress; }
+.pf-btn[aria-busy="true"]::before {
+  content: ""; width: 14px; height: 14px; flex: none; border: 2px solid currentColor; border-right-color: transparent;
+  border-radius: var(--pf-radius-pill); animation: pf-spin .8s linear infinite;
+}
+@keyframes pf-spin { to { transform: rotate(360deg); } }
+
+/* Field */
+.pf-field { display: flex; flex-direction: column; gap: var(--pf-space-1); min-width: 0; }
+.pf-field > label, .pf-field__label { color: var(--pf-ink); font-size: var(--pf-text-sm); line-height: var(--pf-leading-sm); font-weight: 550; }
+.pf-field :where(input:not([type=checkbox], [type=radio], [type=range], [type=file]), select, textarea) {
+  width: 100%; height: var(--pf-control); padding: 0 10px; border: 1px solid var(--pf-line-strong); border-radius: var(--pf-radius-sm);
+  background: var(--pf-surface); color: var(--pf-ink); font-size: var(--pf-text-md);
+}
+.pf-field textarea { height: auto; min-height: calc(var(--pf-control) * 2); padding-block: var(--pf-space-2); resize: vertical; }
+.pf-field__hint, .pf-field__error { margin: 0; font-size: var(--pf-text-xs); line-height: var(--pf-leading-xs); }
+.pf-field__hint { color: var(--pf-muted); }
+.pf-field__error { display: none; color: var(--pf-error); }
+.pf-field:has(:user-invalid, [aria-invalid="true"]) .pf-field__error { display: block; }
+.pf-field :is(:user-invalid, [aria-invalid="true"]) { border-color: var(--pf-error); }
+
+/* Checklist */
+.pf-checklist { display: grid; gap: var(--pf-space-3); min-width: 0; margin: 0; padding: 0; border: 0; }
+.pf-checklist > legend { margin-bottom: var(--pf-space-2); padding: 0; font-size: var(--pf-text-sm); font-weight: 600; }
+.pf-checklist__header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pf-space-1); }
+.pf-checklist__count { margin: 0 auto 0 0; color: var(--pf-muted); font-size: var(--pf-text-sm); font-variant-numeric: tabular-nums; }
+.pf-checklist__filter { width: 100%; max-width: 20rem; }
+.pf-checklist__options { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: 0 var(--pf-space-4); }
+.pf-checklist__option { display: flex; align-items: center; gap: var(--pf-space-2); min-height: 32px; font-size: var(--pf-text-md); cursor: pointer; }
+@media (max-width: 720px), (pointer: coarse) { .pf-checklist__option { min-height: 44px; } }
+.pf-checklist__option input { flex: none; margin: 0; accent-color: var(--pf-accent); }
+.pf-checklist__group { display: grid; gap: var(--pf-space-1); }
+.pf-checklist__heading { margin: 0; font-size: var(--pf-text-sm); font-weight: 600; }
+.pf-checklist__empty { margin: 0; color: var(--pf-muted); font-size: var(--pf-text-sm); }
+
+/* Disclosure and explanation */
+.pf-disclosure > summary, .pf-explain > summary {
+  display: inline-flex; align-items: center; gap: var(--pf-space-2); min-height: var(--pf-control-sm); padding: 0 var(--pf-space-2);
+  border-radius: var(--pf-radius-sm); color: var(--pf-accent-ink); font-size: var(--pf-text-md); font-weight: 550; list-style: none; cursor: pointer;
+}
+.pf-disclosure > summary::-webkit-details-marker, .pf-explain > summary::-webkit-details-marker { display: none; }
+.pf-disclosure > summary:hover, .pf-explain > summary:hover { background: var(--pf-subtle); }
+.pf-disclosure > summary::before, .pf-explain > summary::before {
+  content: ""; width: 7px; height: 7px; margin: 0 3px 0 2px; flex: none; border: solid currentColor; border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg); transition: transform var(--pf-dur) var(--pf-ease);
+}
+.pf-disclosure[open] > summary::before, .pf-explain[open] > summary::before { transform: rotate(135deg); }
+.pf-explain > summary { color: var(--pf-muted); font-size: var(--pf-text-sm); }
+.pf-explain__body { max-width: 60ch; margin-top: var(--pf-space-2); padding: 12px 14px; border-radius: var(--pf-radius); background: var(--pf-subtle); font-size: var(--pf-text-sm); line-height: var(--pf-leading-md); }
+.pf-explain__body > :first-child { margin-top: 0; }
+.pf-explain__body > :last-child { margin-bottom: 0; }
+/* Content height follows the toggle where the browser can animate to auto. Elsewhere it opens at once. */
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  @supports selector(::details-content) and (interpolate-size: allow-keywords) {
+    .pf-disclosure, .pf-explain { interpolate-size: allow-keywords; }
+    :is(.pf-disclosure, .pf-explain)::details-content { block-size: 0; overflow: clip; transition: block-size var(--pf-dur) var(--pf-ease), content-visibility var(--pf-dur) allow-discrete; }
+    /* Opening shows the content at once, so it can take focus. Clipping lifts once it is fully open, so focus rings are never cut. */
+    :is(.pf-disclosure, .pf-explain)[open]::details-content { block-size: auto; overflow: visible; transition: block-size var(--pf-dur) var(--pf-ease), overflow 0s var(--pf-dur) allow-discrete; }
+  }
+}
+
+/* Inline panel */
+.pf-panel { display: grid; gap: var(--pf-space-4); min-width: 0; padding: var(--pf-space-4); border: 1px solid var(--pf-line); border-radius: var(--pf-radius); background: var(--pf-surface); }
+.pf-panel__header { display: flex; align-items: center; justify-content: space-between; gap: var(--pf-space-3); }
+.pf-panel__title { margin: 0; font-size: var(--pf-text-lg); line-height: var(--pf-leading-lg); font-weight: var(--pf-weight-lg); }
+.pf-panel__footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--pf-space-2); }
+/* Narrow: the primary button is last in the DOM and first on screen. */
+@media (max-width: 480px) {
+  .pf-panel__footer { flex-direction: column-reverse; align-items: stretch; }
+}
+/* ui.js sets data-enter when a person opens a panel. Closing is instant, so focus and the row it replaced return at once. */
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .pf-panel[data-enter] { animation: pf-panel-in var(--pf-dur) var(--pf-ease) backwards; }
+  @keyframes pf-panel-in { from { opacity: 0; transform: translateY(-4px); } }
+}
+
+/* Toast. ui.js keeps one region with a hidden announcer and at most one toast. */
+.pf-toast-region { position: fixed; z-index: 50; left: var(--pf-sidebar-width); right: 0; bottom: var(--pf-space-4); display: flex; justify-content: center; padding: 0 var(--pf-space-4); pointer-events: none; }
+.pf-toast {
+  display: flex; align-items: center; gap: var(--pf-space-4); max-width: 32rem; min-width: 0; padding: 10px 14px;
+  border-radius: var(--pf-radius); background: var(--pf-inverse); color: var(--pf-on-inverse); box-shadow: var(--pf-shadow-float);
+  font-size: var(--pf-text-sm); line-height: var(--pf-leading-sm); pointer-events: auto;
+}
+.pf-toast > span { min-width: 0; overflow-wrap: anywhere; }
+.pf-toast button { min-height: var(--pf-control-sm); flex: none; padding: 0 var(--pf-space-2); border: 0; border-radius: var(--pf-radius-sm); background: transparent; color: inherit; font-size: inherit; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+.pf-toast button:hover:not(:disabled) { background: color-mix(in srgb, currentColor 14%, transparent); }
+.pf-toast button:focus-visible { outline-color: var(--pf-on-inverse); }
+.pf-toast .pf-toast__close { display: inline-grid; place-items: center; width: var(--pf-control-sm); margin-left: calc(-1 * var(--pf-space-2)); padding: 0; }
+.pf-toast[data-leaving] { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .pf-toast { transition: opacity var(--pf-dur) var(--pf-ease), transform var(--pf-dur) var(--pf-ease); }
+  .pf-toast[data-leaving] { transition-duration: var(--pf-dur-fast); }
+  @starting-style { .pf-toast { opacity: 0; transform: translateY(8px); } }
+}
+
+/* Segmented control: labelled radios, or buttons with aria-pressed. */
+.pf-segmented { display: inline-flex; width: fit-content; max-width: 100%; gap: 2px; margin: 0; padding: 2px; border: 0; border-radius: var(--pf-radius-pill); background: var(--pf-subtle); }
+.pf-segmented > label { position: relative; display: flex; min-width: 0; cursor: pointer; }
+.pf-segmented input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.pf-segmented span, .pf-segmented > button {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--pf-space-2); min-height: calc(var(--pf-control) - 4px); padding: 0 var(--pf-space-3);
+  border: 0; border-radius: var(--pf-radius-pill); background: transparent; color: var(--pf-muted); font-size: var(--pf-text-sm); font-weight: 550;
+}
+.pf-segmented input:checked + span, .pf-segmented > button[aria-pressed="true"] { background: var(--pf-surface); color: var(--pf-ink); }
+.pf-segmented input:focus-visible + span { outline: 2px solid var(--pf-focus); outline-offset: 2px; }
+@media (forced-colors: active) {
+  .pf-segmented input:checked + span, .pf-segmented > button[aria-pressed="true"] { outline: 1px solid CanvasText; }
+}
+
+/* Command palette (palette.js). The layer behind it is clear and only catches outside clicks. */
+.pf-palette-layer { position: fixed; inset: 0; z-index: 60; }
+.pf-palette {
+  position: fixed; z-index: 61; top: 15vh; left: 50%; translate: -50% 0; display: flex; flex-direction: column; width: min(560px, 92vw); max-height: 70dvh; overflow: hidden;
+  border: 1px solid var(--pf-line); border-radius: var(--pf-radius); background: var(--pf-surface); color: var(--pf-ink); box-shadow: var(--pf-shadow-float);
+  transition: opacity var(--pf-dur-fast) var(--pf-ease);
+}
+@starting-style { .pf-palette { opacity: 0; } }
+.pf-palette__search { position: relative; flex: none; padding: var(--pf-space-2); border-bottom: 1px solid var(--pf-line); }
+.pf-palette__search svg { position: absolute; top: 50%; left: var(--pf-space-5); translate: -25% -50%; color: var(--pf-muted); pointer-events: none; }
+.pf-palette__search input { width: 100%; height: 44px; padding-left: 36px; }
+.pf-palette__list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--pf-space-2) var(--pf-space-2); }
+.pf-palette__group { padding: var(--pf-space-2) 10px var(--pf-space-1); color: var(--pf-muted); font-size: var(--pf-text-sm); line-height: var(--pf-leading-sm); }
+.pf-palette__option { display: flex; align-items: center; gap: 10px; min-height: var(--pf-control); padding: 0 10px; border-radius: var(--pf-radius-sm); font-size: var(--pf-text-md); cursor: pointer; scroll-margin-block: var(--pf-space-2); }
+.pf-palette__option svg { flex: none; color: var(--pf-muted); }
+.pf-palette__option[aria-selected="true"] { background: var(--pf-tint); color: var(--pf-accent-ink); }
+.pf-palette__option[aria-selected="true"] svg { color: inherit; }
+.pf-palette__label { min-width: 0; overflow-wrap: anywhere; }
+.pf-palette__hint { margin-left: auto; color: var(--pf-muted); font-size: var(--pf-text-xs); text-align: right; }
+.pf-palette__empty { margin: 0; color: var(--pf-muted); font-size: var(--pf-text-sm); }
+.pf-palette__empty:not(:empty) { padding: var(--pf-space-4); overflow-wrap: anywhere; }
+@media (forced-colors: active) {
+  .pf-palette__option[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+
+/* Empty state, missing data, inline confirm, stat number, screen-reader-only text */
+.pf-empty { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pf-space-3); color: var(--pf-muted); }
+.pf-empty p { margin: 0; }
+.pf-missing { display: grid; place-items: center; padding: var(--pf-space-2) var(--pf-space-3); border: 1.5px dashed var(--pf-line-strong); border-radius: var(--pf-radius-sm); background: transparent; color: var(--pf-muted); font-size: var(--pf-text-xs); }
+.pf-confirm { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--pf-space-2); }
+.pf-confirm p { margin: 0 auto 0 0; }
+.pf-visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.pf-num { font-size: var(--pf-text-num); line-height: var(--pf-leading-num); font-weight: var(--pf-weight-num); font-variant-numeric: tabular-nums; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pf-btn[aria-busy="true"]::before { animation: none; }
+}

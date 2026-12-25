@@ -16,6 +16,8 @@ _SAFE = 2 ** 53 - 1
 _ASLEEP = {'core', 'deep', 'rem', 'unspecified'}
 _STAGE_FIELDS = {'core': 'sleepCoreMinutes', 'deep': 'sleepDeepMinutes',
                  'rem': 'sleepREMMinutes', 'awake': 'sleepAwakeMinutes'}
+# Bound expansion of long intervals using the shortest valid sleep input line.
+_SLEEP_SEGMENT_LIMIT = _LIMIT // len(b'sleep|rem|20200101T00+00|20200101T01+00\n')
 
 # Convert only unambiguous units. Unrecognized units are unavailable, not zero.
 _UNITS = {
@@ -82,19 +84,111 @@ def _local_boundary(day):
     return clock.mktime(datetime.combine(day, time(18)).timetuple())
 
 
-def parse_health(raw):
+def _measurement(parts, readings, unavailable):
+    if len(parts) != 3 or parts[0] not in METRICS:
+        raise ValueError('Invalid measurement')
+    field, value, unit = parts
+    metric = METRICS[field]
+    if metric['kind'] not in ('total', 'median') or not _NUMBER.fullmatch(value):
+        raise ValueError('Invalid measurement')
+    number = float(value)
+    if not math.isfinite(number) or number > _SAFE:
+        raise ValueError('Invalid measurement')
+    multiplier = _UNITS.get(metric['unit'], {}).get(unit)
+    if field == 'steps' and unit in ('', 'step', 'steps'):
+        multiplier = 1
+    elif field == 'flightsClimbed' and unit in ('flight', 'flights'):
+        multiplier = 1
+    if multiplier is None:
+        unavailable.add(field)
+        return 1
+    number *= multiplier
+    if not math.isfinite(number) or number > _SAFE or (metric['positive'] and number <= 0):
+        raise ValueError('Invalid measurement')
+    if metric['max'] is not None and number > metric['max']:
+        raise ValueError('Invalid measurement')
+    if metric['integer'] and not number.is_integer():
+        raise ValueError('Invalid measurement')
+    readings[field].append(number)
+    return 0
+
+
+def _summarize(day, readings, unavailable, sleep):
+    result = {'date': day.isoformat()}
+    skipped = 0
+    for field, values in readings.items():
+        metric = METRICS[field]
+        if field in unavailable:
+            continue
+        if metric['kind'] == 'total' and len(values) != 1:
+            skipped += 1
+            continue
+        if field == 'weightKg':
+            values = sorted(set(values))
+            if max(values) - min(values) > 2:
+                skipped += 1
+                continue
+        value = values[0] if metric['kind'] == 'total' else statistics.median(values)
+        result[field] = int(value) if metric['integer'] else value
+    asleep = [interval for kind in _ASLEEP for interval in sleep[kind]]
+    if asleep:
+        minutes = int(_union(asleep) // 60)
+        if minutes <= 1440:
+            result['sleepMinutes'] = minutes
+        else:
+            skipped += 1
+    # Overlapping different stages cannot be assigned honestly.
+    conflicts = set()
+    stages = ('core', 'deep', 'rem', 'unspecified', 'awake')
+    ordered = {stage: sorted(sleep[stage]) for stage in stages}
+    for index, stage in enumerate(stages):
+        for other in stages[index + 1:]:
+            if _overlap(ordered[stage], ordered[other]):
+                conflicts.update((stage, other))
+    for stage, field in _STAGE_FIELDS.items():
+        if sleep[stage] and stage not in conflicts:
+            minutes = int(_union(sleep[stage]) // 60)
+            if minutes <= 1440:
+                result[field] = minutes
+            else:
+                skipped += 1
+        elif stage in conflicts:
+            skipped += 1
+    return result, skipped
+
+
+def _date(value):
+    if not _DATE.fullmatch(value):
+        raise ValueError('Invalid health date')
+    day = date.fromisoformat(value)
+    if day.isoformat() != value or day > date.today():
+        raise ValueError('Invalid health date')
+    return day
+
+
+def _lines(raw):
     if not isinstance(raw, bytes) or len(raw) > _LIMIT:
         raise ValueError('Invalid health summary')
+    return raw.decode('utf-8-sig').splitlines()
+
+
+def _sleep_interval(parts):
+    if len(parts) != 4:
+        raise ValueError('Invalid sleep interval')
+    start, end = _instant(parts[2]), _instant(parts[3])
+    if end <= start:
+        raise ValueError('Invalid sleep interval')
+    return start, end
+
+
+def parse_health(raw):
     try:
-        lines = raw.decode('utf-8-sig').splitlines()
-        if len(lines) < 3 or lines[0] != 'Pacefold Health 1' or not _DATE.fullmatch(lines[1]):
+        lines = _lines(raw)
+        if len(lines) < 3 or lines[0] != 'Pacefold Health 1':
             raise ValueError('Invalid health header')
-        day = date.fromisoformat(lines[1])
-        if day.isoformat() != lines[1] or day > date.today():
-            raise ValueError('Invalid health date')
+        day = _date(lines[1])
         start_window, end_window = _local_boundary(day - timedelta(days=1)), _local_boundary(day)
-        readings = defaultdict(list)
-        sleep = defaultdict(list)
+        readings, sleep = defaultdict(list), defaultdict(list)
         unavailable = set()
         skipped = 0
         for line in lines[2:]:
@@ -102,85 +196,81 @@ def parse_health(raw):
                 continue
             parts = line.split('|')
             if parts[0] == 'sleep':
-                if len(parts) != 4:
-                    raise ValueError('Invalid sleep interval')
-                start, end = _instant(parts[2]), _instant(parts[3])
-                if end <= start:
-                    raise ValueError('Invalid sleep interval')
+                start, end = _sleep_interval(parts)
                 if parts[1] not in _ASLEEP | {'awake'}:
                     skipped += 1
                     continue
                 left, right = max(start, start_window), min(end, end_window)
                 if right > left:
                     sleep[parts[1]].append((left, right))
-                continue
-            if len(parts) != 3 or parts[0] not in METRICS:
-                raise ValueError('Invalid measurement')
-            field, value, unit = parts
-            metric = METRICS[field]
-            if metric['kind'] not in ('total', 'median') or not _NUMBER.fullmatch(value):
-                raise ValueError('Invalid measurement')
-            number = float(value)
-            if not math.isfinite(number) or number > _SAFE:
-                raise ValueError('Invalid measurement')
-            multiplier = _UNITS.get(metric['unit'], {}).get(unit)
-            if field == 'steps' and unit in ('', 'step', 'steps'):
-                multiplier = 1
-            elif field == 'flightsClimbed' and unit in ('flight', 'flights'):
-                multiplier = 1
-            if multiplier is None:
-                unavailable.add(field)
-                skipped += 1
-                continue
-            number *= multiplier
-            if not math.isfinite(number) or number > _SAFE or (metric['positive'] and number <= 0):
-                raise ValueError('Invalid measurement')
-            if metric['max'] is not None and number > metric['max']:
-                raise ValueError('Invalid measurement')
-            if metric['integer'] and not number.is_integer():
-                raise ValueError('Invalid measurement')
-            readings[field].append(number)
-        result = {'date': day.isoformat()}
-        for field, values in readings.items():
-            metric = METRICS[field]
-            if field in unavailable:
-                continue
-            if metric['kind'] == 'total' and len(values) != 1:
-                skipped += 1
-                continue
-            if field == 'weightKg':
-                values = sorted(set(values))
-                if max(values) - min(values) > 2:
-                    skipped += 1
-                    continue
-            value = values[0] if metric['kind'] == 'total' else statistics.median(values)
-            result[field] = int(value) if metric['integer'] else value
-        asleep = [interval for kind in _ASLEEP for interval in sleep[kind]]
-        if asleep:
-            minutes = int(_union(asleep) // 60)
-            if minutes <= 1440:
-                result['sleepMinutes'] = minutes
             else:
-                skipped += 1
-        # Overlapping different stages cannot be assigned honestly.
-        conflicts = set()
-        stages = ('core', 'deep', 'rem', 'unspecified', 'awake')
-        ordered = {stage: sorted(sleep[stage]) for stage in stages}
-        for index, stage in enumerate(stages):
-            for other in stages[index + 1:]:
-                if _overlap(ordered[stage], ordered[other]):
-                    conflicts.update((stage, other))
-        for stage, field in _STAGE_FIELDS.items():
-            if sleep[stage] and stage not in conflicts:
-                minutes = int(_union(sleep[stage]) // 60)
-                if minutes <= 1440:
-                    result[field] = minutes
-                else:
-                    skipped += 1
-            elif stage in conflicts:
-                skipped += 1
+                skipped += _measurement(parts, readings, unavailable)
+        result, count = _summarize(day, readings, unavailable, sleep)
         if len(result) == 1:
             raise ValueError('No supported measurements')
-        return {'version': 3, 'days': [result], 'events': []}, skipped
+        return {'version': 3, 'days': [result], 'events': []}, skipped + count
+    except (UnicodeError, OverflowError, OSError) as exc:
+        raise ValueError('Invalid health summary') from exc
+
+
+def parse_health_v2(raw):
+    try:
+        lines = _lines(raw)
+        if len(lines) < 5 or lines[0] != 'Pacefold Health 2' or lines[1] not in ('health', 'activity'):
+            raise ValueError('Invalid health header')
+        preset = lines[1]
+        first, last = _date(lines[2]), _date(lines[3])
+        if last < first:
+            raise ValueError('Invalid health date')
+        readings = defaultdict(lambda: defaultdict(list))
+        unavailable = defaultdict(set)
+        sleep = defaultdict(lambda: defaultdict(list))
+        skipped = segments = 0
+        for line in lines[4:]:
+            if not line:
+                continue
+            parts = line.split('|')
+            if parts[0] != 'sleep':
+                if len(parts) != 4:
+                    raise ValueError('Invalid measurement')
+                day = _date(parts[1])
+                if not first <= day <= last:
+                    raise ValueError('Invalid measurement date')
+                skipped += _measurement((parts[0], parts[2], parts[3]), readings[day], unavailable[day])
+                continue
+            start, end = _sleep_interval(parts)
+            if parts[1] not in _ASLEEP | {'awake'}:
+                skipped += 1
+                continue
+            start = max(start, _local_boundary(first - timedelta(days=1)))
+            end = min(end, _local_boundary(last))
+            if end <= start:
+                continue
+            start_local = datetime.fromtimestamp(start)
+            end_local = datetime.fromtimestamp(end)
+            start_day = start_local.date() + timedelta(days=start_local.time() >= time(18))
+            end_day = end_local.date() + timedelta(days=end_local.time() > time(18))
+            start_day, end_day = max(first, start_day), min(last, end_day)
+            segments += (end_day - start_day).days + 1
+            if segments > _SLEEP_SEGMENT_LIMIT:
+                raise ValueError('Health summary too complex')
+            day = start_day
+            while day <= end_day:
+                left = max(start, _local_boundary(day - timedelta(days=1)))
+                right = min(end, _local_boundary(day))
+                if right > left:
+                    sleep[day][parts[1]].append((left, right))
+                if day == end_day:
+                    break
+                day += timedelta(days=1)
+        results = []
+        for day in sorted(readings.keys() | sleep.keys()):
+            result, count = _summarize(day, readings[day], unavailable[day], sleep[day])
+            skipped += count
+            if len(result) > 1:
+                results.append(result)
+        if not results:
+            raise ValueError('No supported measurements')
+        return {'version': 3, 'days': results, 'events': []}, skipped, preset, first.isoformat(), last.isoformat()
     except (UnicodeError, OverflowError, OSError) as exc:
         raise ValueError('Invalid health summary') from exc

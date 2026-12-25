@@ -1,6 +1,8 @@
+import {formatDay} from '../../live/ui.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {priorities, weekReview} from '../../live/today/priorities.js';
+const day = iso => formatDay(iso, {now: new Date('2026-12-21T12:00:00')});
 
 test('recorded sleep and a recent trend suggest a real-world action first', () => {
   const result = priorities({date:'2026-12-21', summaries:{
@@ -8,7 +10,7 @@ test('recorded sleep and a recent trend suggest a real-world action first', () =
     trends:{restingHREnd:'2026-12-20',restingHRDays:4,restingHRMedian:60}
   }});
   assert.match(result[0].action, /reminder.*wind down.*tonight/i);
-  assert.match(result[0].reason, /24 of 28 days.*2026-11-23.*2026-12-20/);
+  assert.match(result[0].reason, new RegExp(`24 of 28 days.*${day('2026-11-23')}.*${day('2026-12-20')}`));
   assert.equal(result[0].view, 'insights');
   assert.doesNotMatch(result[1].action, /^(review|explore)/i);
 });
@@ -43,11 +45,11 @@ test('low energy uses the personal fallback first, then the chosen focus', () =>
 
 test('each independent summary can inform an action with its evidence', () => {
   const inputs = [
-    ['training',{asOf:'2026-12-20',comparableLifts:3,decliningLifts:1},/1 of 3.*2026|2026.*1 of 3/],
+    ['training',{asOf:'2026-12-20',comparableLifts:3,decliningLifts:1},new RegExp(`${day('2026-12-20')}.*1 of 3`)],
     ['nutrition',{templateCount:2},/2 saved meal templates/],
     ['quit',{interventionAttempts:4,knownOutcomes:3,helpedOutcomes:2},/2 of 3.*4 attempts/],
-    ['insights',{from:'2026-12-01',to:'2026-12-20',supportedPatterns:1,energyDays:5},/1 supported pattern.*5 energy.*2026-12-01.*2026-12-20/],
-    ['trends',{restingHREnd:'2026-12-20',restingHRDays:4,restingHRMedian:60},/2026-12-20.*4 of 7/]
+    ['insights',{from:'2026-12-01',to:'2026-12-20',supportedPatterns:1,energyDays:5},new RegExp(`1 supported pattern.*5 energy.*${day('2026-12-01')}.*${day('2026-12-20')}`)],
+    ['trends',{restingHREnd:'2026-12-20',restingHRDays:4,restingHRMedian:60},new RegExp(`${day('2026-12-20')}.*4 of 7`)]
   ];
   for (const [id,summary,reason] of inputs) {
     const result = priorities({date:'2026-12-21',summaries:{[id]:summary}});
@@ -88,7 +90,7 @@ test('stale, future, malformed and inconsistent evidence is not presented as cur
 test('today summaries retain valid zero without inventing an observation', () => {
   const result = priorities({date:'2026-12-21',summaries:{nutrition:{todayProteinG:0}}});
   assert.equal(result[0].view,'nutrition');
-  assert.match(result[0].reason,/0 g protein for 2026-12-21/);
+  assert.match(result[0].reason,/0 g protein for today/);
 });
 
 test('a focus works before any evidence exists and shows the available time', () => {

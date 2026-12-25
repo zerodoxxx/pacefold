@@ -1,3 +1,5 @@
+import {formatDay} from '../ui.js';
+
 const DAY = 86400000;
 const dayNumber = value => {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000-')) return null;
@@ -30,6 +32,7 @@ export function priorities({date, profile = {}, day = {}, summaries = {}, eviden
   evidence = evidence && typeof evidence === 'object' ? evidence : {};
   const pref = profile.preferences && typeof profile.preferences === 'object' ? profile.preferences : {};
   const now = dayNumber(date);
+  const dayLabel = value => formatDay(value, {now: new Date(`${date}T12:00:00`)});
   const recent = value => { const d = dayNumber(value); return now !== null && d !== null && d <= now && now - d <= 7; };
   const candidates = [];
   const add = (action, reason, view, focus) => candidates.push({action, reason, view, focus});
@@ -38,33 +41,33 @@ export function priorities({date, profile = {}, day = {}, summaries = {}, eviden
   }
   const training = summaries.training;
   if (recent(training?.asOf) && count(training.comparableLifts) && training.comparableLifts > 0 && count(training.decliningLifts) && training.decliningLifts <= training.comparableLifts) {
-    add('Set out what you need for your next short training session', `As of ${training.asOf}, ${training.decliningLifts} of ${training.comparableLifts} comparable lifts were lower. Choose a session that fits today.`, 'training', 'Training');
+    add('Set out what you need for your next short training session', `As of ${dayLabel(training.asOf)}, ${training.decliningLifts} of ${training.comparableLifts} comparable lifts were lower. Choose a session that fits today.`, 'training', 'Training');
   }
   const nutrition = summaries.nutrition;
   if (count(nutrition?.templateCount) && nutrition.templateCount > 0) {
     add('Use a saved meal template to plan your next meal', `You have ${nutrition.templateCount} saved meal ${nutrition.templateCount === 1 ? 'template' : 'templates'} available.`, 'nutrition', 'Nutrition');
   } else if (Number.isFinite(nutrition?.todayProteinG) && nutrition.todayProteinG >= 0 && now !== null) {
-    add('Plan your next meal with ingredients you have', `Nutrition records ${nutrition.todayProteinG} g protein for ${date}. Choose a meal that suits you.`, 'nutrition', 'Nutrition');
+    add('Plan your next meal with ingredients you have', `Nutrition records ${nutrition.todayProteinG} g protein for today. Choose a meal that suits you.`, 'nutrition', 'Nutrition');
   }
   const quit = summaries.quit;
   if (count(quit?.knownOutcomes) && quit.knownOutcomes > 0 && count(quit.helpedOutcomes) && quit.helpedOutcomes <= quit.knownOutcomes && count(quit.interventionAttempts) && quit.knownOutcomes <= quit.interventionAttempts) {
     add(quit.helpedOutcomes > 0 ? 'Choose a previously helpful response to keep handy' : 'Choose a response to have handy for a craving', `${quit.helpedOutcomes} of ${quit.knownOutcomes} recorded outcomes were marked helpful, from ${quit.interventionAttempts} attempts.`, 'quit', 'Quit');
   } else if (count(quit?.todayCravings) && quit.todayCravings > 0 && now !== null) {
-    add('Choose a response to have handy for a craving', `You recorded ${quit.todayCravings} ${quit.todayCravings === 1 ? 'craving' : 'cravings'} on ${date}.`, 'quit', 'Quit');
+    add('Choose a response to have handy for a craving', `You recorded ${quit.todayCravings} ${quit.todayCravings === 1 ? 'craving' : 'cravings'} today.`, 'quit', 'Quit');
   }
   const insights = summaries.insights;
   const span = recent(insights?.to) && dayNumber(insights?.from) !== null
     ? dayNumber(insights.to) - dayNumber(insights.from) + 1 : 0;
   const validRange = span > 0 && (insights.calendarDays === undefined || insights.calendarDays === span);
   if (validRange && count(insights.supportedPatterns) && insights.supportedPatterns > 0 && count(insights.energyDays) && insights.energyDays > 0 && insights.energyDays <= span) {
-    add('Set aside a short pause at a time that fits', `Insights has ${insights.supportedPatterns} supported ${insights.supportedPatterns === 1 ? 'pattern' : 'patterns'} and ${insights.energyDays} energy check-in days from ${insights.from} to ${insights.to}. Use your check-ins to choose when a pause fits.`, 'insights', 'Patterns');
+    add('Set aside a short pause at a time that fits', `Insights has ${insights.supportedPatterns} supported ${insights.supportedPatterns === 1 ? 'pattern' : 'patterns'} and ${insights.energyDays} energy check-in days from ${dayLabel(insights.from)} to ${dayLabel(insights.to)}. Use your check-ins to choose when a pause fits.`, 'insights', 'Patterns');
   } else if (validRange && count(insights.recordedSleepDays) && insights.recordedSleepDays > 0 && insights.recordedSleepDays <= insights.calendarDays) {
-    add('Set a reminder to wind down tonight', `Insights includes sleep on ${insights.recordedSleepDays} of ${insights.calendarDays} days from ${insights.from} to ${insights.to}. Use those nights as a reference if you try a different routine.`, 'insights', 'Patterns');
+    add('Set a reminder to wind down tonight', `Insights includes sleep on ${insights.recordedSleepDays} of ${insights.calendarDays} days from ${dayLabel(insights.from)} to ${dayLabel(insights.to)}. Use those nights as a reference if you try a different routine.`, 'insights', 'Patterns');
   }
   const trends = summaries.trends;
   for (const [key,label] of [['restingHR','resting heart rate'],['hrvSDNN','heart rate variability'],['respiratoryRate','respiratory rate'],['vo2max','VO₂ max']]) {
     if (recent(trends?.[`${key}End`]) && count(trends?.[`${key}Days`]) && trends[`${key}Days`] > 0 && trends[`${key}Days`] <= 7 && Number.isFinite(trends[`${key}Median`]) && trends[`${key}Median`] >= 0) {
-      add('Choose a short walk or pause', `The ${label} trend ends ${trends[`${key}End`]} and covers ${trends[`${key}Days`]} of 7 days. These observations can provide context for your routine.`, 'trends', 'Patterns');
+      add('Choose a short walk or pause', `The ${label} trend ends ${dayLabel(trends[`${key}End`])} and covers ${trends[`${key}Days`]} of 7 days. These observations can provide context for your routine.`, 'trends', 'Patterns');
       break;
     }
   }
@@ -89,7 +92,7 @@ export function priorities({date, profile = {}, day = {}, summaries = {}, eviden
   if (clean(profile.goals) && !candidates.length) add('Set a time for one small step toward your saved goal', 'Pick a backup time in case your routine changes.', null, 'Routine');
   if (!candidates.length) {
     const sleep = evidence.sleep;
-    const reason = recent(sleep?.date) ? `Your latest sleep observation is dated ${sleep.date}. Choose an action that fits today.` : 'There is not enough recent evidence for a tailored idea yet.';
+    const reason = recent(sleep?.date) ? `Your latest sleep observation is dated ${dayLabel(sleep.date)}. Choose an action that fits today.` : 'There is not enough recent evidence for a tailored idea yet.';
     add('Take a short walk', reason, null, 'Routine');
   }
   const timing = ['Morning','Afternoon','Evening'].includes(pref.timing) ? pref.timing.toLowerCase() : '';

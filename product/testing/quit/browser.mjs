@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {cp, mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {cp, mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -9,9 +9,10 @@ import {pathToFileURL} from 'node:url';
 const root = await mkdtemp(join(tmpdir(), 'pacefold-quit-'));
 let chrome, socket;
 try {
-  for (const name of ['index.js', 'model.js', 'style.css']) await cp(resolve('product/live/quit', name), join(root, name));
-  await writeFile(join(root, 'index.html'), `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="style.css"></head><body><main class="pf-quit"></main><script type="module">
-    import {mount, summarize} from './index.js';
+  await mkdir(join(root, 'quit'));
+  for (const name of ['base.css', 'ui.css', 'ui.js', 'icons.js', 'quit/index.js', 'quit/model.js', 'quit/style.css']) await cp(resolve('product/live', name), join(root, name));
+  await writeFile(join(root, 'index.html'), `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="base.css"><link rel="stylesheet" href="ui.css"><link rel="stylesheet" href="quit/style.css"></head><body><main class="pf-quit"></main><script type="module">
+    import {mount, summarize} from './quit/index.js';
     const host = document.querySelector('.pf-quit');
     const duplicate = {id:'shared', at:'2020-01-01T10:00:00Z', kind:'smoked', count:2};
     let state = {quit:{events:[duplicate], retained:'kept'}, transfer:{events:[{...duplicate, count:9}, {id:'phone', at:'2020-01-02T10:00:00Z', kind:'craving', intensity:10, trigger:'<img src=x onerror=alert(1)>'}]}};
@@ -21,11 +22,14 @@ try {
     window.fixture = {setCheckIns:days=>{state.quit.smokeFreeDates=days;}, insert:event=>{state.quit.events.push(event);}, remove:id=>{state.quit.events=state.quit.events.filter(event=>event.id!==id);}, read:()=>structuredClone(state), summary:()=>summarize(ctx), remount:()=>{cleanup?.(); cleanup=mount(host,ctx);}};
     window.ready = true;
   </script></body></html>`);
-  chrome = spawn(process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
+  const chromeArgs = [
     ...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []),
     '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--allow-file-access-from-files',
     '--remote-debugging-port=0', `--user-data-dir=${join(root, 'profile')}`, 'about:blank'
-  ], {stdio:['ignore','ignore','pipe']});
+  ];
+  if (!chromeArgs.includes(`--user-data-dir=${join(root, 'profile')}`) ||
+      (process.platform === 'darwin' && !chromeArgs.includes('--use-mock-keychain'))) throw Error('Unsafe Chrome arguments');
+  chrome = spawn(process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', chromeArgs, {stdio:['ignore','ignore','pipe']});
   const endpoint = await new Promise((ok, fail) => {
     let output = '';
     const timeout = setTimeout(() => fail(Error('Chrome did not announce DevTools')), 15000);
@@ -56,6 +60,88 @@ try {
     assert.equal(result.result.value, true, `${name}: ${JSON.stringify(result.result.value)}`);
     console.log(`PASS ${name}`);
   };
+  for (const width of [390, 1400]) {
+    await send('Emulation.setDeviceMetricsOverride', {width, height:600, deviceScaleFactor:1, mobile:width === 390});
+    await check(`Timer and logging leave the workspace in place at ${width}px`, async () => {
+      window.scrollTo(0, 180);
+      const quick = document.querySelector('.quick-buttons button');
+      const timer = document.querySelector('[data-timer-button]');
+      const snap = () => ({quick:document.querySelector('.quick-buttons').getBoundingClientRect().top,
+        support:document.querySelector('.support').getBoundingClientRect().top,
+        check:document.querySelector('.check-in').getBoundingClientRect().top, scroll:window.scrollY});
+      const same = (a,b) => Math.abs(a.quick-b.quick)<1 && Math.abs(a.support-b.support)<1 &&
+        Math.abs(a.check-b.check)<1 && a.scroll===b.scroll;
+      timer.focus({preventScroll:true});
+      const before = snap(); timer.click(); const started = snap();
+      timer.click(); const stopped = snap();
+      quick.focus({preventScroll:true}); quick.click();
+      await Promise.resolve(); await Promise.resolve();
+      const logged = snap();
+      const focusRetained = document.activeElement?.textContent.trim() === 'Craving';
+      const row = [...document.querySelectorAll('.history-item')].find(item => item.textContent.includes('Craving') && item.textContent.includes('On this Mac'));
+      const edit = row?.querySelector('button[aria-label^="Edit"]');
+      edit?.focus({preventScroll:true}); edit?.click();
+      const editing = snap(), panelInRow = !!document.querySelector('.history-item .pf-panel .edit-form') && !document.querySelector('dialog');
+      [...document.querySelectorAll('.history-item .pf-panel button')].find(item => item.textContent.trim() === 'Cancel')?.click();
+      const closed = snap(), editFocus = document.activeElement?.getAttribute('aria-label')?.startsWith('Edit Craving');
+      const updated = [...document.querySelectorAll('.history-item')].find(item => item.textContent.includes('Craving') && item.textContent.includes('On this Mac'));
+      updated?.querySelector('button[aria-label^="Remove"]')?.click();
+      await Promise.resolve(); await Promise.resolve();
+      const checkButton = [...document.querySelectorAll('button')].find(item => item.textContent.trim() === 'Add check-in');
+      checkButton.focus({preventScroll:true});
+      const beforeCheck = snap(); checkButton.form.requestSubmit();
+      await Promise.resolve(); await Promise.resolve();
+      const afterCheck = snap();
+      const checkFocus = document.activeElement?.textContent.trim() === 'Add check-in';
+      document.querySelector('[aria-label^="Remove check-in for"]')?.click();
+      await Promise.resolve(); await Promise.resolve();
+      return same(before, started) && same(before, stopped) && same(before, logged) &&
+        same(logged, editing) && same(logged, closed) && panelInRow && editFocus &&
+        same(beforeCheck, afterCheck) && focusRetained && checkFocus || JSON.stringify({before,started,stopped,logged,editing,closed,beforeCheck,afterCheck,focusRetained,checkFocus,panelInRow,editFocus});
+    });
+  }
+  await send('Emulation.setDeviceMetricsOverride', {width:390, height:844, deviceScaleFactor:1, mobile:true});
+  await check('Smoke-free check-in is visible and optional before interaction', () => {
+    const button = [...document.querySelectorAll('button')].find(item => item.textContent.trim() === 'Add check-in');
+    const form = button?.closest('form');
+    const field = form?.querySelector('input[type=date]');
+    const visible = node => node && node.getClientRects().length > 0 && getComputedStyle(node).visibility === 'visible';
+    const today = new Date();
+    const date = [today.getFullYear(), String(today.getMonth()+1).padStart(2,'0'), String(today.getDate()).padStart(2,'0')].join('-');
+    if (!visible(button) || !visible(field) || field.value !== date || form.closest('details:not([open])')) return false;
+    field.value = '2020-01-04'; field.dispatchEvent(new Event('input', {bubbles:true}));
+    return !(fixture.read().quit.smokeFreeDates || []).length;
+  });
+  await check('An unfinished check-in date survives logging', async () => {
+    document.querySelector('.quick-buttons button').click();
+    await Promise.resolve(); await Promise.resolve();
+    const form = [...document.querySelectorAll('form')].find(item => item.querySelector('button')?.textContent === 'Add check-in');
+    const kept = form?.querySelector('input[type=date]')?.value === '2020-01-04';
+    const row = [...document.querySelectorAll('.history-item')].find(item => item.textContent.includes('Craving') && item.textContent.includes('On this Mac'));
+    [...row.querySelectorAll('button')].find(item => item.textContent.trim() === 'Remove').click();
+    await Promise.resolve(); await Promise.resolve();
+    return kept && !(fixture.read().quit.smokeFreeDates || []).length;
+  });
+  await check('A dated check-in saves once and can be removed', async () => {
+    const form = [...document.querySelectorAll('form')].find(item => item.querySelector('button')?.textContent === 'Add check-in');
+    form.requestSubmit(); await Promise.resolve(); await Promise.resolve();
+    if (fixture.read().quit.smokeFreeDates?.join() !== '2020-01-04') return false;
+    const next = [...document.querySelectorAll('form')].find(item => item.querySelector('button')?.textContent === 'Add check-in');
+    const date = next.querySelector('input[type=date]'); date.value = '2020-01-04';
+    date.dispatchEvent(new Event('input', {bubbles:true})); next.requestSubmit();
+    await Promise.resolve(); await Promise.resolve();
+    if (fixture.read().quit.smokeFreeDates?.length !== 1) return false;
+    // Check-ins share the immediate removal, so Undo must bring back the same date.
+    const tick = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+    const press = button => { button.focus(); button.click(); };
+    const remove = async () => { press(document.querySelector('[data-check-in="2020-01-04"]')); await tick(); };
+    await remove();
+    if (fixture.read().quit.smokeFreeDates.length) return false;
+    press([...document.querySelectorAll('.pf-toast:not([data-leaving]) button')].find(item => item.textContent === 'Undo')); await tick();
+    if (fixture.read().quit.smokeFreeDates.join() !== '2020-01-04' || document.activeElement?.dataset.checkIn !== '2020-01-04') return false;
+    await remove();
+    return fixture.read().quit.smokeFreeDates.length === 0;
+  });
   await check('Phone entries, deduplication and text safety', () => {
     const rows = [...document.querySelectorAll('.history-item')];
     const phone = rows.find(row => row.textContent.includes('From phone'));
@@ -85,7 +171,7 @@ try {
     document.querySelector('.quick-buttons button').click();
     await Promise.resolve(); await Promise.resolve();
     window.failSave = false;
-    return [...document.querySelectorAll('.quick-buttons button')].every(button => !button.disabled) && document.querySelector('[role=status]').textContent.includes('Could not save') && fixture.read().quit.events.length === before;
+    return [...document.querySelectorAll('.quick-buttons button')].every(button => !button.disabled) && document.querySelector('[data-error=log]').textContent.includes('Could not save') && fixture.read().quit.events.length === before;
   });
   await check('Quick actions show a pending save', async () => {
     const before = fixture.read().quit.events.length;
@@ -96,7 +182,7 @@ try {
     window.holdSave = false; window.releaseSave(); await Promise.resolve(); await Promise.resolve();
     const restored = [...document.querySelectorAll('.quick-buttons button')].every(button => !button.disabled);
     const added = [...document.querySelectorAll('.history-item')].find(row => row.textContent.includes('Craving') && row.textContent.includes('On this Mac'));
-    [...added.querySelectorAll('button')].find(button => button.textContent.trim() === 'Undo').click();
+    [...added.querySelectorAll('button')].find(button => button.textContent.trim() === 'Remove').click();
     await Promise.resolve(); await Promise.resolve();
     return disabled && saving && restored && fixture.read().quit.events.length === before;
   });
@@ -117,20 +203,69 @@ try {
     const entry = fixture.read().quit.events.find(item => item.kind === 'craving');
     return entry?.count === 3 && entry.trigger === 'Unsure' && entry.intensity === 10 && entry.at.startsWith('2020-01-03') && fixture.read().quit.retained === 'kept' && document.body.textContent.includes('Intensity 10/10');
   });
-  await check('Failed save leaves entry and edit draft intact, then undo survives remount', async () => {
-    const row = [...document.querySelectorAll('.history-item')].find(item => item.textContent.includes('Craving') && item.textContent.includes('On this Mac'));
-    row.querySelector('button').click();
-    const form = document.querySelector('.edit-form');
+  await check('Failed save keeps the draft, Undo restores a discarded draft, and removal survives remount', async () => {
+    const find = () => [...document.querySelectorAll('.history-item')].find(item => item.textContent.includes('Craving') && item.textContent.includes('On this Mac'));
+    const click = (root, text) => [...root.querySelectorAll('button')].find(button => button.textContent.trim() === text).click();
+    click(find(), 'Edit');
+    let form = document.querySelector('.edit-form');
     form.querySelector('input[type="number"]').value = '4';
     window.failSave = true; form.requestSubmit(); await Promise.resolve(); await Promise.resolve();
-    const unchanged = fixture.read().quit.events.find(item => item.kind === 'craving')?.count === 3 && document.querySelector('[role="status"]').textContent.includes('Could not save');
+    const error = form.querySelector('[data-error=edit]');
+    const unchanged = fixture.read().quit.events.find(item => item.kind === 'craving')?.count === 3 &&
+      error.textContent.includes('Could not save') && error.checkVisibility() && error.getBoundingClientRect().height > 0;
     const draft = document.querySelector('.edit-form input[type="number"]')?.value === '4';
     window.failSave = false;
-    [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Cancel').click();
-    const updatedRow = [...document.querySelectorAll('.history-item')].find(item => item.textContent.includes('Craving') && item.textContent.includes('On this Mac'));
-    [...updatedRow.querySelectorAll('button')].find(button => button.textContent.trim() === 'Undo').click();
-    await Promise.resolve(); await Promise.resolve(); fixture.remount();
-    return unchanged && draft && !fixture.read().quit.events.some(item => item.kind === 'craving');
+    // Escape is a key press on the field, as a person would send it.
+    form.querySelector('input[type="number"]').dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true, cancelable:true}));
+    const discarded = !document.querySelector('.edit-form') && document.activeElement?.hasAttribute('data-edit') &&
+      document.querySelector('.pf-toast:not([data-leaving])')?.textContent.includes('Changes discarded');
+    click(document.querySelector('.pf-toast:not([data-leaving])'), 'Undo');
+    form = document.querySelector('.edit-form');
+    const restored = form?.querySelector('input[type="number"]').value === '4';
+    click(form, 'Cancel');
+    click(find(), 'Remove'); await Promise.resolve(); await Promise.resolve(); fixture.remount();
+    return unchanged && draft && discarded && restored && !fixture.read().quit.events.some(item => item.kind === 'craving') || JSON.stringify({unchanged, draft, discarded, restored});
+  });
+  // Removal is immediate, so a lossy or reordering Undo would silently damage the journal.
+  await check('Remove then Undo restores the same entry', async () => {
+    const tick = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+    const kept = {id:'keep-me', at:'2019-05-01T09:00:00Z', kind:'craving', count:2, trigger:'Coffee', intensity:7, intervention:'walk', outcome:'helped', extra:{note:'fictional'}};
+    fixture.insert(kept);
+    fixture.insert({id:'keep-after', at:'2019-05-02T09:00:00Z', kind:'resisted'});
+    fixture.remount();
+    const before = JSON.stringify(fixture.read().quit);
+    document.querySelector('[data-event-id="keep-me"] [data-remove]').click(); await tick();
+    const removed = !fixture.read().quit.events.some(item => item.id === 'keep-me') && document.querySelector('.pf-toast:not([data-leaving])').textContent.includes('Moment removed.');
+    [...document.querySelectorAll('.pf-toast:not([data-leaving]) button')].find(item => item.textContent === 'Undo').click(); await tick();
+    const same = JSON.stringify(fixture.read().quit) === before;
+    const focused = document.activeElement?.closest('[data-event-id]')?.dataset.eventId === 'keep-me';
+    fixture.remove('keep-me'); fixture.remove('keep-after'); fixture.remount();
+    return removed && same && focused || JSON.stringify({removed, same, focused});
+  });
+  // The chip replaced a text shortcut; the journal must keep the value older entries use.
+  await check('Unsure saves the same stored value and opens with the chip on', async () => {
+    const tick = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+    const open = id => { document.querySelector(`[data-event-id="${id}"] [data-edit]`).click(); return document.querySelector('.edit-form'); };
+    const stored = id => fixture.read().quit.events.find(item => item.id === id).trigger;
+    fixture.insert({id:'chip', at:'2019-05-01T09:00:00Z', kind:'craving', trigger:'Coffee'});
+    fixture.insert({id:'legacy', at:'2019-04-01T09:00:00Z', kind:'craving', trigger:'unsure'});
+    fixture.remount();
+    let form = open('chip'), chip = form.querySelector('[data-unsure]'), field = form.elements.trigger;
+    const off = chip.getAttribute('aria-pressed') === 'false' && !field.disabled;
+    chip.click();
+    const on = chip.getAttribute('aria-pressed') === 'true' && field.disabled && field.value === '';
+    chip.click();
+    const editable = !field.disabled;
+    chip.click(); form.requestSubmit(); await tick(); fixture.remount();
+    const saved = stored('chip') === 'Unsure';
+    form = open('chip');
+    const reopened = form.querySelector('[data-unsure]').getAttribute('aria-pressed') === 'true' && form.elements.trigger.disabled;
+    form.requestSubmit(); await tick();
+    const again = stored('chip') === 'Unsure';
+    open('legacy').requestSubmit(); await tick();
+    const legacy = stored('legacy') === 'unsure';
+    fixture.remove('chip'); fixture.remove('legacy'); fixture.remount();
+    return off && on && editable && saved && reopened && again && legacy || JSON.stringify({off, on, editable, saved, reopened, again, legacy});
   });
   await check('Timer follows the captured craving and a failed follow-up can be retried and cleared', async () => {
     const click = text => [...document.querySelectorAll('button')].find(button => button.textContent.trim() === text)?.click();

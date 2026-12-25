@@ -1,0 +1,9 @@
+.pf-profile section { margin-top: var(--pf-space-5); }
+.pf-profile h2 { margin: 0 0 var(--pf-space-3); font-size: var(--pf-text-lg); line-height: var(--pf-leading-lg); font-weight: var(--pf-weight-lg); }
+.pf-profile p { max-width: 60ch; }
+.pf-profile .profile-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); align-items: start; gap: var(--pf-space-4); max-width: 40rem; }
+.pf-profile .profile-actions { display: flex; flex-wrap: wrap; gap: var(--pf-space-2); margin-top: var(--pf-space-4); }
+.pf-profile .profile-recovery { margin: 0 0 var(--pf-space-4); color: var(--pf-warning); }
+.pf-profile .profile-status { margin: var(--pf-space-2) 0 0; color: var(--pf-error); }
+.pf-profile .profile-status:empty { margin: 0; }
+.pf-profile .profile-privacy { margin: 0; color: var(--pf-muted); }

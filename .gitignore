@@ -7,6 +7,9 @@
 /app/
 /tests/
 /docs/adr/*
+!/docs/adr/0026-health-sample-check.html
+!/docs/adr/0028-incremental-health.html
+!/docs/adr/0027-bounded-health-queries.html
 **/xcuserdata/
 **/DerivedData/
 **/.build/
@@ -55,6 +58,7 @@
 !/docs/adr/0018-health-and-strong.html
 !/docs/adr/0019-background-launch.html
 !/docs/adr/0020-appearance.html
+!/docs/adr/0021-nutrition-suggestions.html
 !/docs/product/0001-local-snapshot.html
 !/docs/product/0002-mac.html
 !/docs/product/0003-personal-decisions.html
@@ -99,6 +103,7 @@
 !/product/coach_journal.py
 !/product/health_summary.py
 !/product/codex_cli.py
+!/product/nutrition_suggest.py
 !/product/claude_cli.py
 !/product/dashboard.css
 !/product/dashboard.html
@@ -123,6 +128,7 @@
 !/product/live/shortcut-setup.js
 !/product/live/nutrition/index.js
 !/product/live/nutrition/model.js
+!/product/live/nutrition/suggestions.js
 !/product/live/nutrition/style.css
 !/product/live/quit/index.js
 !/product/live/quit/model.js
@@ -172,10 +178,14 @@
 !/product/testing/journey/compare.test.mjs
 !/product/testing/nutrition/browser.mjs
 !/product/testing/nutrition/model.test.mjs
+!/product/testing/nutrition/suggestions-browser.mjs
+!/product/testing/nutrition/suggestions.test.mjs
+!/product/testing/nutrition/test_suggest.py
 !/product/testing/quit/browser.mjs
 !/product/testing/quit/model.test.mjs
 !/product/testing/runtime/check.mjs
 !/product/testing/runtime/test_coach_logging.py
+!/product/testing/runtime/test_nutrition_endpoint.py
 !/product/testing/runtime/test_codex_service.py
 !/product/testing/runtime/test_launcher.py
 !/product/testing/runtime/test_service.py
@@ -191,8 +201,10 @@
 !/product/testing/today/daily.test.mjs
 !/product/testing/today/evidence.test.mjs
 !/product/testing/today/priorities.test.mjs
+!/product/testing/today/profile-races.mjs
 !/product/testing/training/analysis.test.mjs
 !/product/testing/training/journal.test.mjs
+!/product/testing/training/undo-browser.mjs
 !/product/testing/transfer/data.test.mjs
 !/product/testing/transfer/sync.test.mjs
 !/product/testing/transfer/test_shortcut.py
@@ -205,3 +217,16 @@
 !/product/testing/trends/check.mjs
 !/product/testing/trends/test_vitals.py
 !/product/testing/training/windows.test.mjs
+!/docs/adr/index.html
+!/docs/adr/0022-inline-surfaces.html
+!/docs/adr/0023-matcha-dew-dark.html
+!/docs/adr/0024-command-palette.html
+!/product/live/ui.css
+!/product/live/ui.js
+!/product/live/icons.js
+!/product/live/profile/
+!/product/live/profile/**
+!/product/live/today/fold-strip.js
+!/product/live/palette.js
+!/product/testing/runtime/ui-format.test.mjs
+!/docs/adr/0025-coach-destinations.html

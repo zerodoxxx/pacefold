@@ -1,10 +1,27 @@
 import catalog from './metrics.json' with {type:'json'};
+import {formatDay} from '../ui.js';
 
 export const METRICS = catalog;
 export function formatReading(field, value) {
   const metric = METRICS[field];
   if (!metric) return String(value);
   return `${metric.label} ${Number(value).toLocaleString()}${metric.unit && metric.unit !== 'count' ? ` ${metric.unit}` : ''}`;
+}
+
+// A local date and time for copy. Accepts ISO timestamps and Strong's "YYYY-MM-DD HH:MM:SS".
+export function formatMoment(value) {
+  const date = new Date(typeof value === 'string' ? value.replace(' ', 'T') : value);
+  if (Number.isNaN(date.valueOf())) return value;
+  const day = [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(part => String(part).padStart(2, '0')).join('-');
+  return `${formatDay(day)}, ${date.toLocaleTimeString(undefined, {hour:'numeric', minute:'2-digit'})}`;
+}
+
+export function sessionSummary(sets) {
+  return sets.map(set => {
+    const reps = set.reps == null ? 'reps not recorded' : `${Number(set.reps).toLocaleString()} reps`;
+    const load = set.load == null ? 'load not recorded' : `load ${Number(set.load).toLocaleString()} (unit not recorded)`;
+    return `${set.exercise}: ${reps}, ${load}`;
+  }).join('; ');
 }
 
 const LIMIT = 2 * 1024 * 1024;

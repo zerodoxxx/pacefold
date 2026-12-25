@@ -312,6 +312,42 @@ with patch.object(serve.apple, "read_apple", return_value={}) as a, patch.object
         result = subprocess.run(['python3', '-B', '-c', script, str(ROOT / 'product'), '--state', str(self.state), '--apple', str(chosen)], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_export_baseline_reaches_receiver_without_entering_history(self):
+        # The receiver needs the export day, while browser history must not gain metadata.
+        chosen = Path(self.temp.name) / 'fiction.xml'
+        state = Path(self.temp.name) / 'baseline.sqlite3'
+        marker = '<ExportDate value="2024-01-03 12:00:00 +0530"/>'
+        reading = ('<Record type="HKQuantityTypeIdentifierRestingHeartRate" sourceName="Watch" '
+                   'value="50" unit="count/min" startDate="2024-01-02 00:15:00 +0530" '
+                   'endDate="2024-01-02 00:15:00 +0530"/>')
+        script = '''import json, sys
+from unittest.mock import patch
+sys.path.insert(0, sys.argv.pop(1))
+expected = sys.argv.pop(1)
+import serve
+import shortcut_sync
+received = []
+class Receiver:
+    def __init__(self, state, **kwargs): received.append(kwargs)
+    def start(self): pass
+    def close(self): pass
+def check(server):
+    assert received == [{'export_date': expected} if expected else {}], received
+    assert server.sources['apple'] == 'ready'
+    assert '2024-01-03' not in json.dumps(server.history)
+with patch.object(shortcut_sync, 'ShortcutSync', Receiver), patch.object(serve.sys, 'platform', 'darwin'), patch.object(serve.LocalServer, 'serve_forever', autospec=True, side_effect=check):
+    assert serve.main(selected_only=True) == 0
+'''
+        for body, expected in ((marker + reading, '2024-01-03'), (reading, ''), (marker, ''),
+                               (marker + marker + reading, '')):
+            with self.subTest(expected=expected, body=body):
+                chosen.write_text('<HealthData>' + body + '</HealthData>', encoding='utf-8')
+                before = chosen.read_bytes()
+                result = subprocess.run(['python3', '-B', '-c', script, str(ROOT / 'product'), expected,
+                                         '--state', str(state), '--apple', str(chosen)], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(chosen.read_bytes(), before)
+
     def test_invalid_selected_source_does_not_create_journal(self):
         bad = Path(self.temp.name) / 'bad.xml'
         bad.write_text('<unclosed')
