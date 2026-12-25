@@ -30,13 +30,3 @@ div#feature:is(.pf-coach, .pf-nutrition) { padding-block: 0; }
 #feature.pf-transfer .shortcut-measurements textarea { display: block; width: 100%; margin: .5rem 0; }
 #feature.pf-transfer .shortcut-session-preview { max-height: 25rem; overflow-y: auto; width: 100%; }
 #feature.pf-transfer .shortcut-session-preview li { margin-block: .4rem; overflow-wrap: anywhere; }
-
-/* The Matcha pools breathe at different points in a slow, continuous cycle. */
-@keyframes matcha-breathe {
-  0%, 100% { background-size: 100% 100%, 100% 100%, 100% 100%; }
-  33% { background-size: 104% 104%, 101% 101%, 103% 103%; }
-  66% { background-size: 101% 101%, 105% 105%, 100% 100%; }
-}
-@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  body::before { animation: matcha-breathe 42s ease-in-out infinite; }
-}

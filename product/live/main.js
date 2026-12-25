@@ -132,6 +132,13 @@ document.addEventListener('click', event => {
   });
 }, true);
 window.matchMedia('(max-width: 720px)').addEventListener('change', () => closeMenu());
+// The Matcha pools follow the local hour (base.css). Nothing is stored.
+function syncDaypart() {
+  const hour = new Date().getHours();
+  document.documentElement.dataset.daypart = hour < 5 || hour >= 21 ? 'night' : hour < 11 ? 'morning' : hour < 17 ? 'day' : 'evening';
+}
+syncDaypart();
+setInterval(syncDaypart, 15 * 60 * 1000);
 // Appearance is CSS only (base.css), driven by the sidebar radios. Session only: nothing is stored, and focus, drafts and
 // the feature stay in place. The Profile page shows the same choice.
 function syncAppearance(value = document.querySelector('.appearance input:checked')?.value || 'system') {

@@ -25,8 +25,8 @@
 .pf-today .fold-day[aria-pressed=true] { border-color: var(--pf-line-strong); background: var(--pf-subtle); }
 .pf-today .fold-head { position: relative; display: flex; flex: none; flex-direction: column; align-items: center; justify-content: center; height: 40px; padding-top: 6px; border-radius: var(--pf-radius-sm); font-size: var(--pf-text-xs); line-height: var(--pf-leading-xs); font-variant-numeric: tabular-nums; }
 .pf-today .fold-day:last-child .fold-head { font-weight: 600; }
-/* Plan done: the plan card's folded corner at 12px, in the column's corner, above the date. */
-.pf-today .fold-head[data-done]::after, .pf-today .fold-swatch[data-done]::after { content: ""; position: absolute; top: -2px; right: -2px; width: 12px; height: 12px; border-bottom-left-radius: 2px; background: linear-gradient(225deg, var(--pf-paper) 0 50%, var(--pf-fold-corner) 50%); }
+/* Plan done: the plan card's folded corner at 12px, in the column's corner, above the date. Only the flap is painted. */
+.pf-today .fold-head[data-done]::after, .pf-today .fold-swatch[data-done]::after { content: ""; position: absolute; top: -2px; right: -2px; width: 12px; height: 12px; background: linear-gradient(225deg, transparent calc(50% - .5px), color-mix(in srgb, var(--pf-fold-corner) 72%, var(--pf-ink)) calc(50% + .5px), var(--pf-fold-corner) 66%, color-mix(in srgb, var(--pf-fold-corner) 86%, var(--pf-surface))); filter: drop-shadow(-1px 1px 1px var(--pf-fold-shadow-sm)); }
 .pf-today .fold-swatch[data-done] { position: relative; }
 .pf-today .fold-swatch[data-done]::after { top: 0; right: 0; }
 .pf-today .fold-cell { position: relative; display: block; flex: none; height: 22px; overflow: hidden; border-radius: var(--pf-radius-sm); background: color-mix(in srgb, var(--metric) 14%, var(--pf-surface)); text-align: left; }
@@ -60,11 +60,11 @@
   .pf-today .fold-bar { border: 0; background: var(--metric); }
 }
 
-/* Plan card: a flat tint with a folded top-right corner. */
-.pf-today .daily-plan { position: relative; padding: var(--pf-space-5); border: 1px solid var(--pf-line); border-radius: var(--pf-radius) 0 var(--pf-radius) var(--pf-radius); background: var(--pf-tint); overflow-wrap: anywhere; }
-.pf-today .daily-plan::before { content: ""; position: absolute; top: -1px; right: -1px; width: var(--pf-space-6); height: var(--pf-space-6); border-bottom-left-radius: var(--pf-radius-sm); background: linear-gradient(225deg, var(--pf-paper) 0 50%, var(--pf-fold-corner) 50%); }
-.pf-today .daily-plan[data-state=done] { background: var(--pf-completion-tint); }
-.pf-today .daily-plan[data-state=done]::before { background: linear-gradient(225deg, var(--pf-paper) 0 50%, color-mix(in srgb, var(--pf-completion) 45%, var(--pf-completion-tint)) 50%); }
+/* Plan card: a flat tint with a folded top-right corner. The clip removes the corner, so the page and pools show
+   there; the flap is a square that the same clip halves, which keeps the crease and the inner corner sharp. */
+.pf-today .daily-plan { --fold: 28px; --flap: light-dark(color-mix(in srgb, var(--pf-fold-corner) 66%, var(--pf-surface)), color-mix(in srgb, var(--pf-accent) 28%, var(--pf-surface))); position: relative; padding: var(--pf-space-5); border: 1px solid var(--pf-line); border-radius: var(--pf-radius) 0 var(--pf-radius) var(--pf-radius); background: var(--pf-tint); clip-path: polygon(0 0, calc(100% - var(--fold)) 0, 100% var(--fold), 100% 100%, 0 100%); overflow-wrap: anywhere; }
+.pf-today .daily-plan::before { content: ""; position: absolute; top: -1px; right: -1px; width: var(--fold); height: var(--fold); background: linear-gradient(225deg, color-mix(in srgb, var(--flap) 70%, var(--pf-ink)) calc(50% + 1px), var(--flap) 60%, color-mix(in srgb, var(--flap) 82%, var(--pf-surface))); filter: drop-shadow(-2px 2px 3px var(--pf-fold-shadow)); }
+.pf-today .daily-plan[data-state=done] { --flap: light-dark(color-mix(in srgb, var(--pf-completion) 22%, var(--pf-surface)), color-mix(in srgb, var(--pf-completion) 30%, var(--pf-surface))); background: var(--pf-completion-tint); }
 .pf-today .plan-label { color: var(--pf-accent-ink); font-size: var(--pf-text-sm); font-weight: 650; }
 .pf-today .daily-plan[data-state=done] .plan-label { color: var(--pf-completion); }
 .pf-today .daily-plan .plan-title { margin-top: var(--pf-space-2); font-size: var(--pf-text-xl); line-height: var(--pf-leading-xl); text-wrap: balance; }
@@ -103,6 +103,6 @@
 @media (forced-colors: active) {
   .pf-today .fold-cell:not([data-empty]) { border: 1px solid CanvasText; }
   .pf-today .fold-bar { top: auto; height: 4px; border: 0; background: CanvasText; forced-color-adjust: none; }
-  .pf-today .fold-head[data-done]::after, .pf-today .fold-swatch[data-done]::after { background: CanvasText; clip-path: polygon(0 0, 100% 100%, 0 100%); forced-color-adjust: none; }
+  .pf-today .daily-plan::before, .pf-today .fold-head[data-done]::after, .pf-today .fold-swatch[data-done]::after { background: CanvasText; clip-path: polygon(0 0, 100% 100%, 0 100%); filter: none; forced-color-adjust: none; }
   .pf-today .fold-swatch:not([data-row=none]) { forced-color-adjust: none; }
 }

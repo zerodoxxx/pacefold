@@ -11,6 +11,17 @@
   <script type="module" src="/main.js"></script>
 </head>
 <body>
+  <div class="pf-pools" aria-hidden="true"><span></span><span></span><span></span>
+    <!-- Static grain. Inline rather than a data: image, so the page requests nothing extra. -->
+    <svg class="pf-grain" focusable="false">
+      <filter id="pf-grain-noise" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" stitchTiles="stitch"/>
+        <feColorMatrix values="1.6 0 0 0 -.3 1.6 0 0 0 -.3 1.6 0 0 0 -.3 0 0 0 0 1"/>
+      </filter>
+      <pattern id="pf-grain-tile" width="180" height="180" patternUnits="userSpaceOnUse"><rect width="180" height="180" filter="url(#pf-grain-noise)"/></pattern>
+      <rect width="100%" height="100%" fill="url(#pf-grain-tile)"/>
+    </svg>
+  </div>
   <a class="skip" href="#content">Skip to content</a>
   <div class="layout">
     <header class="sidebar">

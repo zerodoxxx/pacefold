@@ -1,12 +1,14 @@
 :root {
+  --pf-fold-shadow: light-dark(rgb(16 32 24 / .24), rgb(0 0 0 / .6));
+  --pf-fold-shadow-sm: light-dark(rgb(16 32 24 / .3), rgb(0 0 0 / .65));
   color-scheme: light dark;
   /* Color: light-dark(light, Matcha Dew). */
   --pf-paper: light-dark(#f6f9f7, #0e1116);
   --pf-surface: light-dark(#ffffff, #151920);
   --pf-subtle: light-dark(#eaf1eb, #1f242c);
   --pf-ink: light-dark(#192b22, #eff2f4);
-  --pf-muted: light-dark(#50665a, #abb4bf);
-  --pf-placeholder: light-dark(#5f7367, #99a3ae);
+  --pf-muted: light-dark(#50665a, #b9c1cb);
+  --pf-placeholder: light-dark(#5f7367, #a7b0ba);
   --pf-line: light-dark(#d6e2d9, #2b313b);
   --pf-line-strong: light-dark(#7b9081, #68727f);
   --pf-accent: light-dark(#176749, #a6e3a6);
@@ -78,22 +80,59 @@
 :root:has(.appearance input[value="light"]:checked) { color-scheme: light; }
 :root:has(.appearance input[value="dark"]:checked) { color-scheme: dark; }
 * { box-sizing: border-box; }
-/* Matcha Dew pools: three diffused washes at the top right, in light and dark. */
+/* Matcha Dew pools: three glowing ellipses behind the page, breathing on co-prime loops so the pattern does not visibly
+   repeat. main.js sets data-daypart from the local hour; without it the pools use the day palette. */
+@property --pf-wash-1-light { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --pf-wash-2-light { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --pf-wash-3-light { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --pf-wash-1-dark { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --pf-wash-2-dark { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --pf-wash-3-dark { syntax: "<color>"; inherits: true; initial-value: transparent; }
 :root {
-  --pf-wash-1: light-dark(#4fc09840, #4fc09866);
-  --pf-wash-2: light-dark(#96e0aa4d, #96e0aa3c);
-  --pf-wash-3: light-dark(#e3f4a088, #e3f4a04a);
+  --pf-wash-1-light: #6fd9ab5e; --pf-wash-2-light: #a4e07c4c; --pf-wash-3-light: #f1f57c84;
+  --pf-wash-1-dark: #2d4f47; --pf-wash-2-dark: #354e40; --pf-wash-3-dark: #444937;
+}
+:root[data-daypart="morning"] {
+  --pf-wash-1-light: #8ce4be66; --pf-wash-2-light: #c8ee7877; --pf-wash-3-light: #fff27ac1;
+  --pf-wash-1-dark: #2d4e3d; --pf-wash-2-dark: #394b30; --pf-wash-3-dark: #49492a;
+}
+:root[data-daypart="evening"] {
+  --pf-wash-1-light: #62d0c44c; --pf-wash-2-light: #c6a8fc2f; --pf-wash-3-light: #e4f08e60;
+  --pf-wash-1-dark: #284d54; --pf-wash-2-dark: #48426acc; --pf-wash-3-dark: #404634;
+}
+:root[data-daypart="night"] {
+  --pf-wash-1-light: #93dcc448; --pf-wash-2-light: #bce4b034; --pf-wash-3-light: #e6f0b056;
+  --pf-wash-1-dark: #254441; --pf-wash-2-dark: #2a3e31; --pf-wash-3-dark: #383c2d;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root { transition: --pf-wash-1-light 2s, --pf-wash-2-light 2s, --pf-wash-3-light 2s, --pf-wash-1-dark 2s, --pf-wash-2-dark 2s, --pf-wash-3-dark 2s; }
 }
 body { margin: 0; line-height: 1.5; background-color: var(--pf-paper); color: var(--pf-ink); isolation: isolate; }
-body::before {
-  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  background:
-    radial-gradient(ellipse 46% 50% at 97% -6%, var(--pf-wash-1), transparent 72%),
-    radial-gradient(ellipse 40% 44% at 74% 4%, var(--pf-wash-2), transparent 70%),
-    radial-gradient(ellipse 38% 54% at 102% 40%, var(--pf-wash-3), transparent 72%);
-  background-repeat: no-repeat;
+.pf-pools { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; contain: strict; background: var(--pf-paper); }
+/* Each span is centred on --x, --y. The stops make a bright core and a long faint halo without a blur filter.
+   Each dark colour keeps 4.5:1 under muted text at full strength, and overlapping pools only mix between them. */
+.pf-pools span {
+  position: absolute; left: calc(var(--x) - var(--w) / 2); top: calc(var(--y) - var(--h) / 2); width: var(--w); height: var(--h);
+  background: radial-gradient(closest-side, var(--wash), color-mix(in srgb, var(--wash) 88%, transparent) 20%, color-mix(in srgb, var(--wash) 58%, transparent) 45%, color-mix(in srgb, var(--wash) 24%, transparent) 68%, color-mix(in srgb, var(--wash) 8%, transparent) 85%, transparent);
 }
-@media (forced-colors: active) { body::before { display: none; } }
+.pf-pools span:nth-child(1) { --wash: light-dark(color-mix(in srgb, var(--pf-wash-1-light) var(--pf-wash-strength, 100%), transparent), var(--pf-wash-1-dark)); --x: 92vw; --y: 2vh; --w: max(84vw, 560px); --h: 90vh; }
+.pf-pools span:nth-child(2) { --wash: light-dark(color-mix(in srgb, var(--pf-wash-2-light) var(--pf-wash-strength, 100%), transparent), var(--pf-wash-2-dark)); --x: 67vw; --y: 6vh; --w: max(58vw, 400px); --h: 66vh; }
+.pf-pools span:nth-child(3) { --wash: light-dark(color-mix(in srgb, var(--pf-wash-3-light) var(--pf-wash-strength, 100%), transparent), var(--pf-wash-3-dark)); --x: 101vw; --y: 51vh; --w: max(50vw, 380px); --h: 90vh; }
+/* Static grain (index.html) breaks up the banding of large, soft gradients. Hard light still dithers near-white
+   paper, where overlay and soft light barely change a pixel. */
+.pf-grain { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .03; mix-blend-mode: hard-light; }
+@media (prefers-reduced-motion: no-preference) {
+  .pf-pools span { animation: 26s ease-in-out -9s infinite alternate pf-pool-1; will-change: transform; }
+  .pf-pools span:nth-child(2) { animation: 33s ease-in-out -45s infinite alternate pf-pool-2; }
+  .pf-pools span:nth-child(3) { animation: 41s ease-in-out -15s infinite alternate pf-pool-3; }
+}
+@keyframes pf-pool-1 { from { transform: translate(-4vw, -4vh) scale(.9); opacity: .75; } to { transform: translate(4vw, 5vh) scale(1.12); opacity: 1; } }
+@keyframes pf-pool-2 { from { transform: translate(5vw, -3vh) scale(1.12); opacity: 1; } to { transform: translate(-4vw, 5vh) scale(.9); opacity: .75; } }
+@keyframes pf-pool-3 { from { transform: translate(4vw, -6vh) scale(.9); opacity: .75; } to { transform: translate(-5vw, 6vh) scale(1.12); opacity: 1; } }
+/* Narrow screens stack the pools on the text, so the light pastels are a little fainter there. */
+@media (max-width: 720px) { .pf-pools { --pf-wash-strength: 82%; } }
+@media (forced-colors: active) { .pf-pools { display: none; } }
+@media print { .pf-pools { display: none; } }
 :where(button, input, select, textarea) { font: inherit; }
 /* Unconverted pages get the .pf-btn--secondary and .pf-field looks. Zero specificity: any class rule wins. */
 :where(button, input[type=button], input[type=submit], input[type=reset]) {
