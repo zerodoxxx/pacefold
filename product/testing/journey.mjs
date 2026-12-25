@@ -178,8 +178,29 @@ try {
   await waitFor(() => !!document.querySelector('.pf-trends button[data-open-history]'), 'Trends history action');
   await evaluate(() => document.querySelector('.pf-trends button[data-open-history]').click());
   await waitFor(() => location.hash === '#transfer' && document.activeElement === document.querySelector('.pf-transfer [data-imported-history] h2'), 'history section from Trends');
+  // A cancelled review that saved anyway would write health data the person turned down.
+  const savedTransfer = () => evaluate(async () => (await (await fetch('/api/bootstrap', {headers:{'X-Pacefold':'1'}})).json()).modules.transfer ?? null);
+  const saves = () => requests.filter(url => url.endsWith('/api/save')).length;
+  const savesBefore = saves();
+  for (const leave of ['Escape', 'Cancel']) {
+    await choosePhoneFile();
+    assert.deepEqual(await evaluate(() => {
+      const panel = document.querySelector('.pf-transfer .preview');
+      return {dialogs:document.querySelectorAll('dialog').length, inPage:panel.checkVisibility(), focusInside:panel.contains(document.activeElement)};
+    }), {dialogs:0, inPage:true, focusInside:true}, 'The review is part of the page and takes focus');
+    if (leave === 'Cancel') await clickText('Cancel', '.pf-transfer .preview button');
+    else {
+      const key = {key:'Escape', code:'Escape', windowsVirtualKeyCode:27};
+      await send('Input.dispatchKeyEvent', {type:'keyDown', ...key});
+      await send('Input.dispatchKeyEvent', {type:'keyUp', ...key});
+    }
+    await waitFor(() => document.querySelector('.pf-transfer .preview').hidden, `review closed with ${leave}`);
+    assert.equal(await evaluate(() => document.activeElement === document.querySelector('.pf-transfer input[type=file]')), true, `${leave} returns focus to the file choice`);
+  }
+  assert.equal(saves(), savesBefore, 'Leaving the review sends no save');
+  assert.equal(await savedTransfer(), null, 'Leaving the review saves nothing');
   await choosePhoneFile();
-  await clickText('Import to this Mac');
+  await clickText('Import');
   await waitFor(() => document.querySelector('.pf-transfer .status[role=status]')?.textContent.includes('Import saved on this Mac.'), 'import saved');
   await clickText('View quit log');
   await waitFor(() => document.querySelectorAll('.pf-quit [data-history] .history-item').length === 1, 'phone event in quit history');
@@ -189,7 +210,7 @@ try {
   await waitFor(() => document.querySelector('.pf-transfer .preview')?.textContent.includes('already imported'), 'duplicate identified');
   // A duplicate-only file must not allow another save.
   assert.equal(await evaluate(() => [...document.querySelectorAll('.pf-transfer button')]
-    .find(el => el.textContent.trim() === 'Import to this Mac')?.disabled), true);
+    .find(el => el.textContent.trim() === 'Import')?.disabled), true);
   await clickText('View quit log');
   assert.equal(await evaluate(() => document.querySelectorAll('.pf-quit [data-history] .history-item').length), 1);
   await clickText('Craving');

@@ -1,79 +1,72 @@
-.pf-quit { --ink:var(--pf-ink, #191d2b); --muted:var(--pf-muted, #5c6274); --violet:var(--pf-accent, #176749); color:var(--ink); background:transparent; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; box-sizing:border-box; }
-.pf-quit *, .pf-quit *::before, .pf-quit *::after {box-sizing:border-box}
-.pf-quit h1,.pf-quit h2,.pf-quit h3,.pf-quit p {margin:0}
-.pf-quit h1 {font-size:clamp(2rem,3vw,2.5rem); font-weight:650; letter-spacing:-.035em; line-height:1.1; max-width:17ch}
-.pf-quit h2 {font-size:1.22rem; letter-spacing:-.02em}
-.pf-quit h3 {font-size:1rem}
-.pf-quit .intro {padding-bottom:18px}
-.pf-quit .eyebrow {font-size:.72rem; letter-spacing:.12em; font-weight:700; color:var(--violet); margin-bottom:12px}
-.pf-quit .lead {font-size:1.04rem; line-height:1.6; color:var(--muted); max-width:58ch; margin-top:14px}
-.pf-quit .section {border-top:1px solid var(--pf-line, #dde1eb); padding:25px 0}
-.pf-quit .muted {color:var(--muted); line-height:1.55; margin-top:7px; overflow-wrap:anywhere}
-.pf-quit .small {font-size:.85rem}
-.pf-quit button,.pf-quit input,.pf-quit select {font:inherit}
-.pf-quit button {cursor:pointer; min-height:44px; border-radius:8px; font-weight:600; padding:10px 16px; border:1px solid transparent; background:transparent; color:var(--ink)}
-.pf-quit button.primary {background:var(--violet); color:var(--pf-on-accent, #fff)}
-.pf-quit button.secondary {background:var(--pf-surface, #fff); border-color:var(--pf-line-strong, #c8cddc)}
-.pf-quit button.primary:hover {background:var(--pf-accent-hover, #10563b)}
-.pf-quit button.secondary:hover,.pf-quit button.choice:hover {border-color:var(--violet)}
-.pf-quit .quick-buttons,.pf-quit .actions,.pf-quit .choices {display:flex; flex-wrap:wrap; gap:9px; margin-top:16px}
-.pf-quit .quick-buttons button {min-width:120px}
-.pf-quit .status {position:fixed; z-index:30; right:16px; bottom:16px; max-width:min(28rem,calc(100vw - 32px)); font-size:.9rem; color:var(--ink); line-height:1.5; margin:0; padding:10px 90px 10px 14px; border-left:3px solid var(--violet); border-radius:6px; background:var(--pf-tint, #e8f3e9); box-shadow:0 4px 18px #0003; pointer-events:none}
-.pf-quit .status:empty {display:none}
-.pf-quit .status.status-quiet {position:absolute; width:1px; height:1px; padding:0; margin:-1px; border:0; overflow:hidden; clip-path:inset(50%); box-shadow:none}
-.pf-quit button.status-dismiss {display:none; position:fixed; z-index:31; right:20px; bottom:17px; min-height:42px; color:var(--pf-accent-ink); padding:8px}
-.pf-quit .status:not(:empty):not(.status-quiet) + button.status-dismiss {display:block}
-.pf-quit .daily-workspace {display:grid; grid-template-columns:minmax(0,1fr) minmax(0,.85fr); grid-template-areas:"quick support" "history support"; column-gap:24px; align-items:start}
-.pf-quit .daily-workspace .quick {grid-area:quick}
-.pf-quit .daily-workspace .support {grid-area:support; background:var(--pf-surface, #fff); border:1px solid var(--pf-line, #dde1eb); border-radius:12px; padding:22px}
-.pf-quit .daily-workspace [data-history] {grid-area:history}
-.pf-quit > .disclosure {border-top:1px solid var(--pf-line, #dde1eb)}
-.pf-quit > .disclosure > summary {cursor:pointer; padding:18px 0; font-size:1.05rem; font-weight:650; line-height:1.5}
-.pf-quit > .disclosure > .section {border-top:0; padding:0 0 24px}
-.pf-quit .timer-row {display:flex; align-items:center; gap:18px; margin-top:16px}
-.pf-quit .timer {font-variant-numeric:tabular-nums; font-size:2rem; letter-spacing:-.04em; min-width:4.4ch}
-.pf-quit [data-timer-button] {min-width:8.5rem}
-.pf-quit button.choice {border-color:var(--pf-line-strong, #c8cddc); background:var(--pf-surface, #fff); border-radius:100px; font-size:.9rem}
-.pf-quit button.choice[aria-pressed="true"] {background:var(--pf-tint, #e8f3e9); color:var(--pf-accent-ink, #165d42); border-color:var(--violet)}
-.pf-quit .inline-form {display:flex; flex-wrap:wrap; align-items:end; gap:12px; margin-top:16px}
-.pf-quit .check-in {margin-top:26px; padding:20px; border-radius:12px; background:var(--pf-subtle, #f4f5fa)}
-.pf-quit .check-in .inline-form {margin-top:14px}
-.pf-quit .check-in input,.pf-quit .section > .inline-form input {width:min(100%, 13rem)}
-.pf-quit .field {display:flex; flex-direction:column; gap:7px; font-size:.9rem; font-weight:600; min-width:0}
-.pf-quit input,.pf-quit select {border:1px solid var(--pf-line-strong, #c8cddc); border-radius:7px; background:var(--pf-surface, #fff); color:var(--ink); padding:10px; min-height:42px; max-width:100%; width:100%}
-.pf-quit .check-list,.pf-quit .history-list,.pf-quit .pattern-list {list-style:none; padding:0; margin:16px 0 0}
-.pf-quit .check-list li {display:flex; justify-content:space-between; gap:12px; align-items:center; padding:8px 0; border-top:1px solid var(--pf-line, #dde1eb); overflow-wrap:anywhere}
-.pf-quit button.text-button,.pf-quit button.quiet {color:var(--pf-accent-ink, #165d42); padding:7px 8px; min-height:44px}
-.pf-quit .pattern-grid {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:36px; margin-top:22px}
-.pf-quit .pattern-list li {margin-top:12px}
-.pf-quit .pattern-line {display:flex; justify-content:space-between; gap:16px; font-size:.9rem; overflow-wrap:anywhere}
-.pf-quit .bar {height:5px; border-radius:4px; background:var(--pf-subtle, #f4f5fa); margin-top:6px; overflow:hidden}
-.pf-quit .bar span {display:block; height:100%; background:var(--pf-accent, #176749); border-radius:4px}
-.pf-quit .history-item {padding:16px 12px; border-top:1px solid var(--pf-line, #dde1eb); border-radius:8px}
-.pf-quit .history-item:focus,.pf-quit [data-history]:focus {outline:2px solid var(--pf-focus); outline-offset:3px}
-.pf-quit [data-history] {padding-inline:0}
-.pf-quit .history-top {display:flex; justify-content:space-between; gap:10px; align-items:baseline}
-.pf-quit .source {font-size:.8rem; color:var(--muted)}
-.pf-quit .history-item .actions {margin-top:7px}
-.pf-quit .edit-form {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; background:var(--pf-subtle, #f4f5fa); padding:16px; border-radius:9px; margin-top:14px}
-.pf-quit .quit-editor {width:min(38rem,calc(100vw - 32px)); max-height:calc(100dvh - 32px); overflow:auto; border:1px solid var(--pf-line-strong); border-radius:12px; background:var(--pf-surface); color:var(--ink); padding:14px}
-.pf-quit .quit-editor::backdrop {background:#0009}
-.pf-quit .quit-editor .edit-form {margin:0}
-.pf-quit .edit-form .actions {grid-column:1/-1; margin-top:0}
-.pf-quit .empty {color:var(--muted); margin-top:16px; line-height:1.5}
-.pf-quit .warning {color:var(--pf-warning, #75461b); margin-top:12px; line-height:1.5}
-@media(max-width:760px) {.pf-quit .daily-workspace {display:flex; flex-direction:column}.pf-quit .daily-workspace > * {width:100%}.pf-quit .daily-workspace .support {padding:18px; margin-bottom:8px}}
-@media(max-width:520px) {.pf-quit .pattern-grid,.pf-quit .edit-form {grid-template-columns:1fr}.pf-quit .quick-buttons {display:grid; grid-template-columns:repeat(3,minmax(0,1fr))}.pf-quit .quick-buttons button {min-width:0; padding:10px 4px;font-size:.9rem}.pf-quit .check-list li {align-items:flex-start;flex-direction:column;gap:2px}}
-@media(prefers-reduced-motion:reduce) {.pf-quit * {scroll-behavior:auto;transition:none;animation:none}}
-.pf-quit progress.bar {display:block; width:100%; border:0; appearance:none; -webkit-appearance:none}
-.pf-quit progress.bar::-webkit-progress-bar {background:var(--pf-subtle, #f4f5fa); border-radius:4px}
-.pf-quit progress.bar::-webkit-progress-value {background:var(--pf-accent, #176749); border-radius:4px}
-.pf-quit progress.bar::-moz-progress-bar {background:var(--pf-accent, #176749); border-radius:4px}
-.pf-quit .field .text-button {align-self:flex-start; margin-left:-8px}
-.pf-quit .daily {font-variant-numeric:tabular-nums; margin-top:16px}
-.pf-quit .plan,.pf-quit .comparison {margin-top:22px}
-.pf-quit .plan {background:var(--pf-subtle, #f4f5fa); border-radius:9px; padding:16px; overflow-wrap:anywhere}
-.pf-quit .pattern-details {margin-top:20px}
-.pf-quit .pattern-details summary {cursor:pointer; color:var(--pf-accent-ink, #165d42); font-weight:600; min-height:42px; padding:10px 0}
-.pf-quit .follow-up:not(:empty) {margin-top:16px; padding:14px; border:1px solid var(--pf-line, #dde1eb); border-radius:9px}
-.pf-quit .pattern-highlights {margin-top:22px}
+/* Layout and quit-only visuals. Buttons, fields, panels, disclosures, messages and focus come from ui.css. */
+.pf-quit h2, .pf-quit h3, .pf-quit p, .pf-quit dl, .pf-quit dd, .pf-quit ul { margin: 0; }
+.pf-quit h2 { font-size: var(--pf-text-lg); line-height: var(--pf-leading-lg); font-weight: var(--pf-weight-lg); }
+.pf-quit h3 { font-size: var(--pf-text-md); line-height: var(--pf-leading-md); font-weight: 600; }
+.pf-quit ul, .pf-quit ol { list-style: none; padding: 0; }
+.pf-quit ol { margin: 0; }
+.pf-quit .section { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--pf-space-3); min-width: 0; }
+.pf-quit .muted { color: var(--pf-muted); overflow-wrap: anywhere; }
+.pf-quit .small, .pf-quit .source { font-size: var(--pf-text-sm); line-height: var(--pf-leading-sm); }
+.pf-quit .warning { color: var(--pf-warning); }
+.pf-quit-error { color: var(--pf-error); font-size: var(--pf-text-sm); }
+/* Out of the flow while empty, so it stays announced without leaving a gap. */
+.pf-quit-error:empty { position: absolute; }
+.pf-quit .quick-buttons, .pf-quit .actions, .pf-quit .choices { display: flex; flex-wrap: wrap; gap: var(--pf-space-2); }
+.pf-quit .quick-buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 28rem; }
+
+/* Daily work: actions and history beside the pause, one column on narrower windows. */
+.pf-quit .daily-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .85fr); grid-template-areas: "quick support" "check support" "history support"; grid-template-rows: auto auto 1fr; gap: var(--pf-space-5); align-items: start; }
+.pf-quit .quick { grid-area: quick; }
+.pf-quit .check-in { grid-area: check; }
+.pf-quit .support { grid-area: support; }
+.pf-quit [data-history] { grid-area: history; }
+.pf-quit .check-in, .pf-quit .support { padding: var(--pf-space-4); border: 1px solid var(--pf-line); border-radius: var(--pf-radius); background: var(--pf-surface); }
+@media (max-width: 900px) { .pf-quit .daily-workspace { display: flex; flex-direction: column; align-items: stretch; } }
+
+.pf-quit .daily { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--pf-space-2); max-width: 28rem; }
+.pf-quit .daily dt { color: var(--pf-muted); font-size: var(--pf-text-xs); line-height: var(--pf-leading-xs); }
+/* One height for a number and for No data, so logging does not move the page. */
+.pf-quit .daily dd { display: flex; align-items: center; min-height: var(--pf-control); }
+.pf-quit .daily .pf-missing { padding-block: var(--pf-space-1); }
+
+.pf-quit .timer-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pf-space-3) var(--pf-space-4); }
+.pf-quit .timer { min-width: 4.4ch; font-size: var(--pf-text-num); line-height: var(--pf-leading-num); font-weight: var(--pf-weight-num); font-variant-numeric: tabular-nums; }
+.pf-quit [data-timer-button] { min-width: 8.5rem; }
+.pf-quit button.choice, .pf-quit button.pf-quit-chip { border-radius: var(--pf-radius-pill); }
+.pf-quit button.pf-btn[aria-pressed="true"] { border-color: var(--pf-accent); background: var(--pf-tint); color: var(--pf-accent-ink); }
+
+.pf-quit .inline-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--pf-space-3); }
+.pf-quit .inline-form .pf-field { width: min(100%, 13rem); }
+
+.pf-quit .history-item { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--pf-space-1); padding: var(--pf-space-3) 0; border-top: 1px solid var(--pf-line); }
+.pf-quit .history-top { display: flex; justify-content: space-between; align-items: baseline; gap: var(--pf-space-2); }
+.pf-quit .source { color: var(--pf-muted); }
+.pf-quit .history-time { font-size: var(--pf-text-sm); }
+.pf-quit .history-meta { display: flex; flex-wrap: wrap; gap: var(--pf-space-1) var(--pf-space-3); color: var(--pf-muted); font-size: var(--pf-text-sm); line-height: var(--pf-leading-sm); overflow-wrap: anywhere; }
+.pf-quit .history-item > .actions { margin-left: -10px; }
+
+.pf-quit .quit-edit { margin-top: var(--pf-space-2); }
+.pf-quit .edit-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--pf-space-3); align-items: start; }
+.pf-quit .edit-form > :is(.pf-quit-trigger, .pf-quit-error, .pf-panel__footer) { grid-column: 1 / -1; }
+.pf-quit-trigger { display: flex; align-items: flex-end; gap: var(--pf-space-2); }
+.pf-quit-trigger .pf-field { flex: 1; }
+.pf-quit-trigger input:disabled { background: var(--pf-subtle); }
+.pf-quit-chip svg { visibility: hidden; }
+.pf-quit-chip[aria-pressed="true"] svg { visibility: visible; }
+
+.pf-quit > :is(.recorded, .section) { margin-top: var(--pf-space-5); padding-top: var(--pf-space-4); border-top: 1px solid var(--pf-line); }
+.pf-quit .pf-disclosure[open] > summary { margin-bottom: var(--pf-space-3); }
+.pf-quit .recorded > .section { gap: var(--pf-space-4); }
+.pf-quit .plan, .pf-quit .comparison, .pf-quit .pattern-highlights { display: grid; gap: var(--pf-space-2); overflow-wrap: anywhere; }
+.pf-quit .plan { padding: var(--pf-space-4); border-radius: var(--pf-radius); background: var(--pf-subtle); }
+.pf-quit .pattern-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--pf-space-6); }
+.pf-quit .pattern-list li { margin-top: var(--pf-space-3); }
+.pf-quit .pattern-line { display: flex; justify-content: space-between; gap: var(--pf-space-4); font-size: var(--pf-text-sm); overflow-wrap: anywhere; }
+.pf-quit progress.bar { display: block; width: 100%; height: 5px; margin-top: var(--pf-space-1); border: 0; border-radius: var(--pf-radius-pill); overflow: hidden; background: var(--pf-subtle); appearance: none; -webkit-appearance: none; }
+.pf-quit progress.bar::-webkit-progress-bar { background: var(--pf-subtle); }
+.pf-quit progress.bar::-webkit-progress-value { background: var(--pf-accent); }
+.pf-quit progress.bar::-moz-progress-bar { background: var(--pf-accent); }
+
+.pf-quit .check-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--pf-space-2); padding: var(--pf-space-2) 0; border-top: 1px solid var(--pf-line); overflow-wrap: anywhere; }
+.pf-quit .follow-up:not(:empty) { display: grid; gap: var(--pf-space-3); margin-top: var(--pf-space-4); padding: var(--pf-space-4); border: 1px solid var(--pf-line); border-radius: var(--pf-radius); }
+@media (max-width: 520px) { .pf-quit .pattern-grid, .pf-quit .edit-form { grid-template-columns: minmax(0, 1fr); } }

@@ -148,7 +148,7 @@ export function analyze(events, today) {
     const hour = date.getHours();
     const hourText = hourLabel(date);
     const weekday = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][date.getDay()];
-    const band = hour < 6 ? 'Night · midnight–6 am' : hour < 12 ? 'Morning · 6 am–noon' : hour < 18 ? 'Afternoon · noon–6 pm' : 'Evening · 6 pm–midnight';
+    const band = hour < 6 ? 'Night, midnight–6 am' : hour < 12 ? 'Morning, 6 am–noon' : hour < 18 ? 'Afternoon, noon–6 pm' : 'Evening, 6 pm–midnight';
     const key = triggerKey(row);
     const label = key === '' ? 'Not specified' : key === 'unsure' ? 'Unsure' : row.trigger.trim();
     add(maps.hours, hourText, hourText); add(maps.weekdays, weekday, weekday);
