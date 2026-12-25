@@ -117,7 +117,7 @@ function importedHistory(ctx) {
     element('p', 'Trusted source files are read on this Mac and stay unchanged. Online Coach and goal suggestions share selected details when you ask.'),
     element('h3', 'Add your history'),
     element('p', 'Apple Health (export.xml) and Strong (CSV) are chosen when launching Pacefold: open Choose Pacefold Exports.command in Finder, or restart with --apple and --strong. Files can stay where they are.'),
-    element('p', 'On iPhone, open Health, tap your picture and choose Export All Health Data. Unzip the export to get export.xml. In Strong, open Settings and choose Export Strong Data for a CSV.'),
+    element('p', 'On iPhone, open Health, tap your profile picture or initials and choose Export All Health Data. Keep the ZIP intact and unzip a separate copy to get export.xml. In Strong, open Settings and choose Export Strong Data for a CSV.'),
     sources, trends);
   return section;
 }

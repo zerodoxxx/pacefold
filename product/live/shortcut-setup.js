@@ -84,11 +84,39 @@ function sessionPreview(sessions) {
   return wrap;
 }
 
+const callout = () => {
+  const node = element('div');
+  node.style.cssText = 'padding:12px 14px;border-radius:var(--pf-radius);background:var(--pf-tint);font-size:var(--pf-text-sm)';
+  return node;
+};
+
+// The full export comes first. Once a preset has a day to catch up from, the steps fold away.
+function fillExportGuide(host, started) {
+  const steps = element('ol');
+  steps.append(...[
+    'On your iPhone, open Health, tap your profile picture or initials, then choose Export All Health Data.',
+    'AirDrop the ZIP privately to this Mac.',
+    'Keep the ZIP intact. Unzip a separate copy and keep export.xml.',
+    'Stop Pacefold, then open Choose Pacefold Exports.command and select export.xml for this session.',
+    'Check that Imported history on this page shows your Apple Health dates.'
+  ].map(text => element('li', text)));
+  const box = started ? element('details', undefined, 'pf-disclosure') : callout();
+  if (started) box.append(element('summary', 'How to start with a full Apple Health export'));
+  box.append(element('strong', 'Before you set up Health sync'),
+    element('p', 'Start with a full Apple Health export. Searching years of history in a Shortcut can take a very long time or make it appear stuck.'),
+    steps,
+    element('p', 'Pacefold reads supported daily summaries from export.xml and never changes the file. Don’t use Choose a JSON file for this export.', 'shortcut-note'));
+  host.replaceChildren(box);
+}
+
 export function renderShortcutGuide() {
   const more = element('section', undefined, 'shortcut-guide');
   more.dataset.panelGroup = '';
+  const exportGuide = element('div');
+  exportGuide.dataset.exportGuide = '';
+  fillExportGuide(exportGuide, false);
   more.append(element('h2', 'Sync with Apple Shortcuts'),
-    element('p', 'Connect your iPhone to this Mac to share Health readings and Strong workouts.'));
+    element('p', 'Connect your iPhone to this Mac to share Health readings and Strong workouts.'), exportGuide);
   const download = (text, path, file, label, updated) => {
     const link = element('a', text, 'pf-btn pf-btn--secondary shortcut-download');
     link.href = path; link.download = file;
@@ -108,11 +136,10 @@ export function renderShortcutGuide() {
     download('Steps', '/sync-pacefold.shortcut', 'Sync Pacefold.shortcut', 'Download Sync Pacefold for steps'));
   const downloads = element('h3', 'Download shortcuts');
   downloads.dataset.downloads = '';
-  const replacement = element('div');
-  replacement.style.cssText = 'padding:12px 14px;border-radius:var(--pf-radius);background:var(--pf-tint);font-size:var(--pf-text-sm)';
+  const replacement = callout();
   replacement.append(element('strong', 'Already using Pacefold shortcuts?'),
     element('p', 'Install the replacement Health or Activity shortcut on your iPhone once. Use your existing Mac name, account, port and SSH key. Reapply any custom list in the first Text action.'),
-    element('p', 'If you installed the version that checked 365 days, download Health or Activity again. In the replacement, Find Health Samples says ‘in the last 2 days’.'));
+    element('p', 'Health and Activity shortcuts installed before this version, including the two-day version, can’t catch up. Download Health or Activity again.'));
   const steps = element('ol', undefined, 'shortcut-guide-steps');
   steps.append(
     element('li', 'Open Pacefold.app on your Mac, then choose Set up iPhone sync in Phone import to find your Mac Host and User. Keep Pacefold open, your Mac awake and both devices on a local connection.'),
@@ -121,7 +148,7 @@ export function renderShortcutGuide() {
   );
   const readings = element('details', undefined, 'pf-disclosure');
   readings.append(element('summary', 'How Health and Activity read your iPhone data'),
-    element('p', 'Each Shortcut runs one Find for each selected measurement, limited to the last 2 days, and sends today’s values only. Sleep uses the overnight window. A valid recorded zero stays zero. There is no longer a 365-day check.'));
+    element('p', 'Health and Activity each resume from their own last saved day, or from a newer export.xml date, and run through today. The first day is checked again so late readings can be reviewed. A day counts as saved only after you accept its readings. A valid recorded zero stays zero. Adding a measurement later doesn’t fill in earlier days.'));
   const noSamples = element('details', undefined, 'pf-disclosure');
   noSamples.append(element('summary', 'If “No Samples Found” appears'),
     element('p', 'If iOS shows No Samples Found for a measurement your iPhone doesn’t record, remove that measurement, such as Exercise Minutes, from the first Text action and run again. The checklist here is for Sync Pacefold Health only.'));
@@ -186,7 +213,9 @@ export function renderShortcutGuide() {
     help.open = false; helpSummary.focus({preventScroll:true});
   });
   const actions = element('div', undefined, 'shortcut-guide-actions'); actions.append(openPicker);
-  more.append(downloads, replacement, links, steps, readings, noSamples, element('p', 'Health supports additional measurements and is experimental. Leave unavailable measurements out. Activity and the original steps shortcut remain available.', 'shortcut-note'), actions, picker, help);
+  const catchUp = element('div');
+  catchUp.dataset.catchUp = '';
+  more.append(downloads, replacement, catchUp, links, steps, readings, noSamples, element('p', 'Health supports additional measurements and is experimental. Leave unavailable measurements out. Activity and the original steps shortcut remain available.', 'shortcut-note'), actions, picker, help);
   return more;
 }
 
@@ -246,6 +275,8 @@ export function mountShortcutSetup(host, app) {
   const coverageContent = element('div');
   coverage.append(coverageTitle, coverageContent);
   section.append(title, intro, start, wizard, connected, status, omissions, coverage, review);
+  const exportGuide = host.querySelector('[data-export-guide]');
+  const catchUp = host.querySelector('[data-catch-up]');
   const original = host.querySelector('[data-shortcuts]');
   if (original) original.replaceWith(section); else host.prepend(section);
 
@@ -338,7 +369,7 @@ export function mountShortcutSetup(host, app) {
     panel.append(content, visual);
   });
 
-  let step = 0, current = {}, reviewSignature = '', coverageSignature = '';
+  let step = 0, current = {}, reviewSignature = '', coverageSignature = '', startSignature = '[]';
   function showStep() {
     progress.textContent = `Step ${step + 1} of 4`;
     segments.forEach((segment, i) => segment.classList.toggle('is-active', i <= step));
@@ -375,6 +406,14 @@ export function mountShortcutSetup(host, app) {
     const newlySaved = !current.lastSync && state.lastSync;
     const newlyRevoked = current.paired && !state.paired && state.error !== 'revoke';
     current = {...state};
+    const starts = [['Health', state.healthStart?.health], ['Activity', state.healthStart?.activity]]
+      .filter(([, day]) => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day));
+    if (exportGuide && JSON.stringify(starts) !== startSignature) {
+      // Refill the guide only when it changes form, so an opened disclosure stays open.
+      if (!!starts.length !== (startSignature !== '[]')) fillExportGuide(exportGuide, !!starts.length);
+      startSignature = JSON.stringify(starts);
+      catchUp.replaceChildren(...starts.map(([name, day]) => element('p', `${name} catches up from ${formatDay(day)} through today.`)));
+    }
     const generic = ['No phone paired.', 'Phone connected for local sync.'];
     const errors = {
       revoke: 'Receiver stopped, but removal couldn’t be saved. Try Remove again before restarting.',
@@ -442,7 +481,7 @@ export function mountShortcutSetup(host, app) {
     connection.textContent = state.error === 'revoke' ? '' : state.running ? (lastSaved ? `Ready. Last saved transfer: ${lastSaved}` : 'Ready for the first transfer.') : 'Connection is not ready. Check Wi-Fi and try again.';
     retry.hidden = !!state.running || state.error === 'revoke';
     showDetails.hidden = state.error === 'revoke';
-    const sig = JSON.stringify([state.firstReading, state.knownFields, state.strongReview, state.skipped, state.changes, state.hasPending]);
+    const sig = JSON.stringify([state.firstReading, state.firstReadings, state.healthStart, state.knownFields, state.strongReview, state.skipped, state.changes, state.hasPending]);
     if (sig === reviewSignature) return;
     reviewSignature = sig; review.replaceChildren();
     // One review at a time, as a panel in the page. Nothing is saved until its primary button.
@@ -454,19 +493,31 @@ export function mountShortcutSetup(host, app) {
       askFirst(discard, question, 'Discard', () => app.action('discard'), footer);
       return discard;
     };
+    const days = Array.isArray(state.firstReadings) && state.firstReadings.length ? state.firstReadings : state.firstReading ? [state.firstReading] : [];
     if (state.strongReview?.length) {
       const accept = button('Add Strong workouts', 'primary'); accept.onclick = () => app.confirmFirst();
       footer.append(discardButton('Discard reading', 'Discard this pending transfer?'), accept);
       panel.append(heading('Review Strong workouts'), element('p', 'Check these sessions before adding them. Load units are unknown. Discard the reading to keep your saved journal unchanged.'),
         sessionPreview(state.strongReview), footer);
-    } else if (state.firstReading) {
-      const readings = Object.keys(METRICS).filter(field => Object.hasOwn(state.firstReading, field));
-      const list = element('ul');
-      for (const field of readings) list.append(element('li', formatReading(field, state.firstReading[field])));
+    } else if (days.length) {
+      // Only the fields a day carries are listed, so a missing value never reads as zero.
+      const readings = day => {
+        const list = element('ul');
+        for (const field of Object.keys(METRICS).filter(field => Object.hasOwn(day, field))) list.append(element('li', formatReading(field, day[field])));
+        return list;
+      };
+      const several = days.length > 1;
       const accept = button('Matches Health', 'primary'); accept.onclick = () => app.confirmFirst();
-      footer.append(discardButton('Discard reading', 'Discard this pending reading?'), accept);
-      panel.append(heading('Check your first reading'), element('p', `Compare these readings for ${formatDay(state.firstReading.date)} with Health on your iPhone. Watch and iPhone records can overlap. If a reading differs, discard this transfer so nothing is saved.`),
-        list, footer);
+      footer.append(several ? discardButton('Discard readings', 'Discard these pending readings?') : discardButton('Discard reading', 'Discard this pending reading?'), accept);
+      panel.append(heading(several ? 'Check your first readings' : 'Check your first reading'), element('p', several
+        ? 'Compare these readings with Health on your iPhone. Each date shows only the values Pacefold received.'
+        : `Compare these readings for ${formatDay(days[0].date)} with Health on your iPhone. Watch and iPhone records can overlap. If a reading differs, discard this transfer so nothing is saved.`),
+        ...(several ? days.map(day => {
+          const group = element('div');
+          group.dataset.day = day.date;
+          group.append(element('strong', formatDay(day.date)), readings(day));
+          return group;
+        }) : [readings(days[0])]), footer);
     } else if (state.changes?.length) {
       const list = element('ul');
       for (const change of state.changes) {

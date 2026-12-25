@@ -275,6 +275,30 @@ try {
       link.checkVisibility() && link.getBoundingClientRect().width > 0);
   }));
   assert.equal(visibleDownloads, true, "All four Shortcut downloads are visible before setup");
+  const exportGuideText = [
+    "Before you set up Health sync",
+    "Start with a full Apple Health export. Searching years of history in a Shortcut can take a very long time or make it appear stuck.",
+    "On your iPhone, open Health, tap your profile picture or initials, then choose Export All Health Data.",
+    "AirDrop the ZIP privately to this Mac.",
+    "Keep the ZIP intact. Unzip a separate copy and keep export.xml.",
+    "Stop Pacefold, then open Choose Pacefold Exports.command and select export.xml for this session.",
+    "Check that Imported history on this page shows your Apple Health dates.",
+    "Pacefold reads supported daily summaries from export.xml and never changes the file. Don’t use Choose a JSON file for this export.",
+  ];
+  const exportGuide = () => evaluate(() => {
+    const host = document.querySelector(".shortcut-guide [data-export-guide]");
+    const details = host.querySelector("details");
+    return {
+      form: details ? "disclosure" : "callout",
+      open: details ? details.open : true,
+      summary: details?.querySelector("summary").textContent ?? null,
+      text: [...host.querySelectorAll("strong,p,li")].map((node) => node.textContent),
+      aboveSetup: host.nextElementSibling.matches("[data-shortcuts]"),
+    };
+  });
+  assert.deepEqual(await exportGuide(), { form: "callout", open: true, summary: null, text: exportGuideText, aboveSetup: true }, "export guide is open before any catch-up date");
+  assert.equal(await evaluate(() => document.querySelector("[data-catch-up]").childElementCount), 0, "no catch-up line without a date");
+  assert.equal(await evaluate(() => document.body.innerText.includes("Choose a JSON file")), true, "JSON import stays available");
   const replacementGuide = await evaluate(() => {
     const guide = document.querySelector(".shortcut-guide");
     return {
@@ -298,8 +322,8 @@ try {
   ], "Health and Activity are marked Updated and keep their hrefs");
   assert.ok(replacementGuide.summaries.includes("How Health and Activity read your iPhone data"), "Health and Activity disclosure is present");
   assert.ok(replacementGuide.summaries.includes("If “No Samples Found” appears"), "No Samples Found disclosure is present");
-  assert.ok(replacementGuide.paragraphs.includes("If you installed the version that checked 365 days, download Health or Activity again. In the replacement, Find Health Samples says ‘in the last 2 days’."), "replacement callout explains the 365-day reinstall");
-  assert.equal(replacementGuide.bodies["How Health and Activity read your iPhone data"], "Each Shortcut runs one Find for each selected measurement, limited to the last 2 days, and sends today’s values only. Sleep uses the overnight window. A valid recorded zero stays zero. There is no longer a 365-day check.", "Health and Activity disclosure body describes the two-day Find");
+  assert.ok(replacementGuide.paragraphs.includes("Health and Activity shortcuts installed before this version, including the two-day version, can’t catch up. Download Health or Activity again."), "replacement callout explains the catch-up reinstall");
+  assert.equal(replacementGuide.bodies["How Health and Activity read your iPhone data"], "Health and Activity each resume from their own last saved day, or from a newer export.xml date, and run through today. The first day is checked again so late readings can be reviewed. A day counts as saved only after you accept its readings. A valid recorded zero stays zero. Adding a measurement later doesn’t fill in earlier days.", "Health and Activity disclosure body describes catching up");
   assert.equal(replacementGuide.bodies["If “No Samples Found” appears"], "If iOS shows No Samples Found for a measurement your iPhone doesn’t record, remove that measurement, such as Exercise Minutes, from the first Text action and run again. The checklist here is for Sync Pacefold Health only.", "No Samples Found disclosure body names the unrecorded measurement");
   const disclosureOpen = (text) => evaluate((text) => [...document.querySelectorAll(".shortcut-guide > details")].find((details) => details.querySelector(":scope > summary").textContent.trim() === text).open, text);
   for (const text of ["How Health and Activity read your iPhone data", "If “No Samples Found” appears"]) {
@@ -532,6 +556,17 @@ try {
     () => document.body.innerText.includes("Mac fingerprint:"),
     "host identity",
   );
+  await until(() => document.querySelector("[data-export-guide] details"), "export guide folds away");
+  assert.deepEqual(await exportGuide(), { form: "disclosure", open: false, summary: "How to start with a full Apple Health export", text: exportGuideText, aboveSetup: true }, "export guide is a closed disclosure once a date exists");
+  const catchUp = () => evaluate(() => {
+    const host = document.querySelector("[data-catch-up]");
+    return { lines: [...host.children].map((line) => line.textContent), aboveDownloads: host.nextElementSibling.matches(".shortcut-option-links") };
+  });
+  const [exportDay, firstDay, latestDay] = await evaluate(async () => {
+    const { formatDay } = await import("/ui.js");
+    return ["2020-01-01", "2020-01-02", "2020-01-03"].map((day) => formatDay(day));
+  });
+  assert.deepEqual(await catchUp(), { lines: [`Health catches up from ${exportDay} through today.`, `Activity catches up from ${exportDay} through today.`], aboveDownloads: true });
   const yesterday = new Date();
   yesterday.setDate(yesterday.getDate() - 1);
   const date = yesterday.toLocaleDateString("en-CA");
@@ -590,6 +625,37 @@ try {
     "first save",
   );
   assert.match((await phone("send", data)).output, /applied/i, "duplicate");
+  // A catch-up sends several days at once. Each date must show only what arrived for it, including a real zero.
+  const phoneDate = new Date().toLocaleDateString("en-CA");
+  assert.equal((await phone("send-raw", `Pacefold Health Range 1\nhealth\n${phoneDate}\n`)).output, "2020-01-01|2019-12-31");
+  const catchUpDays = `Pacefold Health 2\nhealth\n2020-01-01\n${phoneDate}\nsteps|2020-01-02|4000|count\nsteps|2020-01-03|4100|count\nactiveEnergyKcal|2020-01-03|0|kcal\n`;
+  assert.match((await phone("send-raw", catchUpDays)).output, /received/i, "catch-up submitted");
+  await until(() => document.body.innerText.includes("Check your first readings"), "multi-day comparison");
+  const comparison = await evaluate(() => {
+    const review = document.querySelector(".shortcut-review");
+    return {
+      text: review.innerText,
+      days: [...review.querySelectorAll("[data-day]")].map((group) => ({ label: group.querySelector("strong").textContent, rows: [...group.querySelectorAll("li")].map((row) => row.textContent) })),
+      steps: [4000, 4100].map((count) => `Steps ${count.toLocaleString()}`),
+      narrow: document.documentElement.scrollWidth <= innerWidth,
+    };
+  });
+  assert.match(comparison.text, /Compare these readings with Health on your iPhone\. Each date shows only the values Pacefold received\./);
+  assert.deepEqual(comparison.days, [
+    { label: firstDay, rows: [comparison.steps[0]] },
+    { label: latestDay, rows: [comparison.steps[1], "Active energy 0 kcal"] },
+  ], "each date lists only its own readings");
+  assert.equal(comparison.narrow, true, "multi-day comparison fits a narrow screen");
+  await click("Discard readings");
+  assert.match(await evaluate(() => document.querySelector(".pf-confirm").innerText), /Discard these pending readings\?/);
+  await answer("Cancel");
+  await click("Matches Health");
+  await until(
+    (line) => !document.querySelector(".shortcut-review").innerText.includes("Check your first readings") && document.querySelector("[data-catch-up]").innerText.includes(line),
+    "multi-day save advances Health",
+    `Health catches up from ${latestDay} through today.`,
+  );
+  assert.deepEqual((await catchUp()).lines, [`Health catches up from ${latestDay} through today.`, `Activity catches up from ${exportDay} through today.`]);
   // The first readings of newly enabled metrics need their own comparison.
   const health = `Pacefold Health 1\n${date}\nsteps|5000|count\nactiveEnergyKcal|218|kcal\nrestingHeartRateBpm|55|bpm\nwalkingRunningKm|1|unsupported\n`;
   assert.match((await phone("send-raw", health)).output, /received/i, "health submitted");
@@ -654,7 +720,7 @@ try {
         const r = await fetch("/api/bootstrap", {
           headers: { "X-Pacefold": "1" },
         });
-        if ((await r.json()).modules.transfer?.data.days.length === 2) {
+        if ((await r.json()).modules.transfer?.data.days.length === 4) {
           clearTimeout(timer);
           observer.disconnect();
           resolve();
