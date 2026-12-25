@@ -217,8 +217,6 @@ class ShortcutSync:
             self.state = state
             self._key_fingerprint = key_fingerprint(state['key']) if state.get('key') else None
             self.lock_fd = fd
-            if state.get('key') and self.export_date and self.export_date > state.get('healthBaseline', ''):
-                self._save(dict(self.state, healthBaseline=self.export_date))
         except BaseException:
             self.lock_fd = None
             os.close(fd)
@@ -354,9 +352,10 @@ class ShortcutSync:
     def _health_start(self, preset):
         if preset not in _HEALTH_PRESETS:
             raise ValueError('Invalid health preset')
-        dates = [value for value in (self.state.get('healthBaseline'),
-                 self.state.get('healthThrough', {}).get(preset)) if value]
-        return max(dates) if dates else None
+        if not self.export_date:
+            return None
+        checkpoint = self.state.get('healthThrough', {}).get(preset)
+        return max(self.export_date, checkpoint) if checkpoint else self.export_date
 
     def control(self, request):
         if not isinstance(request, dict) or request.get('action') not in ('status', 'authorize', 'retry', 'revoke', 'ack', 'discard'):
@@ -385,8 +384,6 @@ class ShortcutSync:
                         value.pop('knownFields', None)
                         value.pop('healthBaseline', None)
                         value.pop('healthThrough', None)
-                        if self.export_date:
-                            value['healthBaseline'] = self.export_date
                         self._save(value)
                         self._key_fingerprint = fingerprint
                 if self.listener is None:

@@ -66,6 +66,42 @@ class ShortcutSyncTests(unittest.TestCase):
         self.assertNotIn(old, message)
         self.assertNotIn('pending', sync.control({'action': 'status'}))
 
+    def test_restart_without_export_keeps_pairing_but_disables_range_and_batches(self):
+        today = date.today()
+        baseline = (today - timedelta(days=2)).isoformat()
+        sync = self.create(baseline)
+        sync.control({'action': 'authorize', 'key': 'key-one'})
+        sync.close()
+        # A previous release persisted this date in receiver state.
+        saved = json.loads(sync.path.read_text())
+        saved['healthBaseline'] = baseline
+        sync.path.write_text(json.dumps(saved))
+        sync = self.create()
+        self.assertTrue(sync.control({'action': 'status'})['paired'])
+        self.assertNotIn('healthStart', sync.control({'action': 'status'}))
+        self.assertIn('export', sync.listener.receive(self.range_request()).lower())
+        self.assertIn('invalid', sync.listener.receive(self.health_batch(baseline, today.isoformat())).lower())
+        self.assertNotIn('pending', sync.control({'action': 'status'}))
+
+    def test_restart_with_older_export_uses_its_date_not_remembered_date(self):
+        today = date.today()
+        older = (today - timedelta(days=5)).isoformat()
+        newer = (today - timedelta(days=2)).isoformat()
+        sync = self.create(newer)
+        sync.control({'action': 'authorize', 'key': 'key-one'})
+        sync.close()
+        # A previous release persisted this newer date in receiver state.
+        saved = json.loads(sync.path.read_text())
+        saved['healthBaseline'] = newer
+        sync.path.write_text(json.dumps(saved))
+        sync = self.create(older)
+        self.assertEqual(sync.control({'action': 'status'})['healthStart']['health'], older)
+        self.assertEqual(sync.listener.receive(self.range_request()),
+                         f'{older}|{(today - timedelta(days=6)).isoformat()}')
+        self.assertIn('invalid', sync.listener.receive(self.health_batch(newer, today.isoformat())).lower())
+        self.assertNotIn('pending', sync.control({'action': 'status'}))
+        self.assertIn('received', sync.listener.receive(self.health_batch(older, today.isoformat())).lower())
+
     def test_range_checkpoint_advances_only_on_ack_and_stays_per_preset(self):
         today = date.today()
         baseline = (today - timedelta(days=4)).isoformat()
@@ -81,12 +117,17 @@ class ShortcutSyncTests(unittest.TestCase):
         self.assertEqual(sync.control({'action': 'status'})['healthStart']['health'], baseline)
         sync.close()
         sync = self.create()
-        self.assertEqual(sync.control({'action': 'status'})['healthStart']['health'], baseline)
+        self.assertEqual(sync.control({'action': 'status'})['pending']['id'], pending['id'])
+        self.assertNotIn('healthStart', sync.control({'action': 'status'}))
         sync.control({'action': 'ack', 'id': pending['id']})
-        self.assertEqual(sync.listener.receive(request), f'{yesterday}|{(today - timedelta(days=2)).isoformat()}')
-        self.assertEqual(sync.control({'action': 'status'})['healthStart']['activity'], baseline)
+        self.assertIn('export', sync.listener.receive(request).lower())
         sync.close()
-        sync = self.create()
+        older = (today - timedelta(days=6)).isoformat()
+        sync = self.create(older)
+        self.assertEqual(sync.listener.receive(request), f'{yesterday}|{(today - timedelta(days=2)).isoformat()}')
+        self.assertEqual(sync.control({'action': 'status'})['healthStart']['activity'], older)
+        sync.close()
+        sync = self.create(baseline)
         self.assertEqual(sync.control({'action': 'status'})['healthStart']['health'], yesterday)
 
     def test_range_discard_retry_and_newer_export_do_not_lose_pending(self):
@@ -107,7 +148,7 @@ class ShortcutSyncTests(unittest.TestCase):
         self.assertNotIn('pending', sync.control({'action': 'status'}))
         sync.close()
         sync = self.create(baseline)
-        self.assertEqual(sync.control({'action': 'status'})['healthStart']['health'], newer)
+        self.assertEqual(sync.control({'action': 'status'})['healthStart']['health'], baseline)
 
     def test_failed_or_legacy_transfer_cannot_advance_range(self):
         today = date.today().isoformat()
