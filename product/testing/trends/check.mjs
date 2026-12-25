@@ -10,6 +10,7 @@ const root = await mkdtemp(join(tmpdir(), 'pacefold-trends-check-'));
 let chrome, socket;
 try {
   await cp(resolve('product/live/trends'), join(root, 'trends'), {recursive: true});
+  for (const file of ['base.css', 'ui.css', 'ui.js', 'icons.js']) await cp(resolve('product/live', file), join(root, file));
   const vitals = [], sleep = [], sessions = [];
   for (let n = 1; n <= 28; n++) {
     const date = `2024-02-${String(n).padStart(2, '0')}`;
@@ -23,7 +24,7 @@ try {
   vitals.push({date:'2024-02-27', metric:'hrvSDNN', source:'Watch', value:35, unit:'ms'});
   const fixture = {apple:{vitals, sleep}, strong:{sessions}};
   const page = join(root, 'index.html');
-  await writeFile(page, `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="./trends/style.css"></head><body style="margin:0"><main class="pf-trends"></main><script type="module">import {mount,summarize} from './trends/index.js'; window.fixture=${JSON.stringify(fixture).replaceAll('<', '\\u003c')}; window.summary=summarize({history:window.fixture}); mount(document.querySelector('main'),{history:window.fixture,today:()=> '2024-03-01'}); window.ready=true;</script></body></html>`);
+  await writeFile(page, `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="./base.css"><link rel="stylesheet" href="./ui.css"><link rel="stylesheet" href="./trends/style.css"></head><body style="margin:0"><main class="pf-trends"></main><script type="module">import {mount,summarize} from './trends/index.js'; window.fixture=${JSON.stringify(fixture).replaceAll('<', '\\u003c')}; window.summary=summarize({history:window.fixture}); mount(document.querySelector('main'),{history:window.fixture,today:()=> '2024-03-01'}); window.ready=true;</script></body></html>`);
   const chromeArgs = [
     ...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []),
     '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
@@ -99,7 +100,7 @@ try {
   await check('Automatic source uses both periods', () => document.querySelector('[data-trends=source]').value === 'Watch' && document.querySelector('.trends-active').textContent.includes('Watch'));
   await check('Chart and table preserve gaps', () => {
     const rows = [...document.querySelectorAll('[data-trends="table"] tbody tr')];
-    const missing = rows.find(row => row.cells[0].textContent === '2024-02-20');
+    const missing = rows.find(row => row.cells[0].querySelector('time').dateTime === '2024-02-20');
     return rows.length === 14 && missing?.cells[2].textContent === 'No data' && document.querySelectorAll('[data-trends="chart"] circle').length === 13;
   });
   await check('Period and date navigation update view', () => {

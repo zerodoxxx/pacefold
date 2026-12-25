@@ -1,9 +1,10 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Insights journey</title>
-<link rel="stylesheet" href="../../live/insights/style.css"></head>
+<link rel="stylesheet" href="../../live/base.css"><link rel="stylesheet" href="../../live/ui.css"><link rel="stylesheet" href="../../live/insights/style.css"></head>
 <body><p id="result">RUNNING</p><div class="pf-insights"></div>
 <script type="module">
 import {mount} from '../../live/insights/index.js';
+import {formatRange} from '../../live/ui.js';
 const host = document.querySelector('.pf-insights');
 const result = document.querySelector('#result');
 const check = (condition, message) => { if (!condition) throw new Error(message); };
@@ -11,6 +12,7 @@ const field = name => [...host.querySelectorAll('label')].find(x => x.querySelec
 const set = (name, value) => { const input = field(name); input.value = value; input.dispatchEvent(new Event('change', {bubbles:true})); };
 const click = name => [...host.querySelectorAll('button')].find(x => x.textContent === name).click();
 const day = n => `2026-01-${String(n).padStart(2,'0')}`;
+const plan = () => formatRange(day(8), day(12), {now:new Date('2026-02-01T12:00:00')});
 const evil = '<img src=x onerror=alert(1)>';
 let stored = {}, fail = false;
 const ctx = {
@@ -36,15 +38,18 @@ try {
   check(host.textContent.includes('Choose valid dates'), 'invalid range missing message');
   check(!host.textContent.includes('calendar days have steps'), 'invalid range shows stale results');
   click('Reset view');
+  click('Explore an experiment');
   set('Experiment start', day(8)); set('Experiment end', day(12));
-  click('Save experiment'); await Promise.resolve(); await Promise.resolve();
+  click('Save'); await Promise.resolve(); await Promise.resolve();
   check(stored.experiment.from === day(8), 'experiment did not save');
+  check(host.querySelector('.ins-experiment-panel').hidden && document.querySelector('.pf-toast').textContent.includes('Experiment saved.'), 'save did not close the panel and confirm');
   fail = true;
+  click('Edit experiment');
   set('Experiment start', day(9));
-  click('Save experiment'); await Promise.resolve(); await Promise.resolve();
+  click('Save'); await Promise.resolve(); await Promise.resolve();
   check(field('Experiment start').value === day(9), 'failed save lost draft');
   check(host.textContent.includes('Could not save'), 'failed save missing message');
-  check(host.textContent.includes(day(8)+' to '+day(12)), 'failed save replaced prior plan');
+  check(host.querySelector('.ins-saved').textContent.includes(plan()), 'failed save replaced prior plan');
   cleanup(); mount(host, ctx);
   check(field('Experiment start').value === day(8), 'saved plan did not survive remount');
   check(field('Step source').value === 'Watch' && field('Repetitions').value === '5', 'remount did not restore defaults');
@@ -99,24 +104,37 @@ try {
     energy: i % 2 ? 'High' : 'Low',
     ...(i < 12 ? {habits:{eveningWalk:i % 2 === 0}} : {})
   }]));
-  let navigated = '';
+  let navigated = '', saves = 0;
   const discoveryCtx = {today:() => '2026-02-01', history:{},
-    get:id => id === 'today' ? {days} : {}, save:async () => {}, go:id => { navigated = id; }};
+    get:id => id === 'today' ? {days} : {}, save:async () => { saves++; }, go:id => { navigated = id; }};
   cleanup = mount(host, discoveryCtx);
   set('Comparison', 'eveningWalk|energy');
   check(host.textContent.includes('Low 0, Steady 0, High 6') && host.textContent.includes('Low 6, Steady 0, High 0'), 'following-day energy comparison missing');
   check(host.textContent.includes('6 paired days'), 'explicit habit answers were not paired');
   const explore = [...host.querySelectorAll('button')].find(node => node.textContent === 'Explore an experiment');
   explore.focus({preventScroll:true});
-  const scrollBefore = window.scrollY;
   explore.click();
-  const dialog = host.querySelector('dialog[open]');
-  check(dialog && dialog.querySelector('.ins-experiment'), 'experiment editor did not open in a dialog');
-  check(window.scrollY === scrollBefore, 'opening the experiment moved the page');
-  const closed = new Promise(resolve => dialog.addEventListener('close', resolve, {once:true}));
-  dialog.close();
-  await closed;
-  check(window.scrollY === scrollBefore && document.activeElement === explore, 'closing the experiment moved the page or lost focus');
+  const idea = host.querySelector('.ins-idea');
+  const panel = idea.querySelector('.ins-experiment-panel');
+  const why = idea.querySelector('.ins-why');
+  check(why && why.querySelector('summary').textContent === 'Why this idea?', 'explanation missing from the idea card');
+  why.open = true;
+  check(why.textContent.includes('6 paired days') && why.textContent.includes('does not show a cause'), 'explanation lacks the recorded groups or claims a cause');
+  const escape = () => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true, cancelable:true}));
+  check(!panel.hidden && panel.contains(document.activeElement) && document.activeElement === field('Habit to try') && !host.querySelector('dialog'), 'experiment did not open in the idea card with focus on its first field');
+  escape();
+  check(panel.hidden && document.activeElement === explore && !saves, 'Escape did not keep the saved plan and return focus');
+  check(!document.querySelector('.pf-toast')?.textContent.includes('Changes discarded'), 'an unchanged draft offered Undo');
+  explore.click();
+  set('Experiment start', day(3));
+  click('Cancel');
+  check(panel.hidden && field('Experiment start').value === '' && !saves, 'Cancel kept the draft or saved it');
+  [...document.querySelectorAll('.pf-toast button')].find(node => node.textContent === 'Undo').click();
+  check(!panel.hidden && field('Experiment start').value === day(3) && !saves, 'Undo did not restore the draft');
+  click('Cancel');
+  why.querySelector('summary').focus();
+  escape();
+  check(!why.open && document.activeElement === why.querySelector('summary'), 'Escape did not close the explanation');
   click('Open Today');
   check(navigated === 'today', 'Today navigation missing');
   set('From', day(13)); set('To', day(1));
