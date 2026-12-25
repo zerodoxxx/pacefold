@@ -453,7 +453,12 @@ export function mount(host, ctx) {
     try {
       await ctx.save('insights', {...ctx.get('insights'), version: 1, experiment: draft});
       if (!alive) return;
-      saved = draft; committed = true; renderExperiment(); closePanel(panel);
+      saved = draft; renderExperiment();
+      if (JSON.stringify(values()) === JSON.stringify({habit: draft.habit, from: draft.from, to: draft.to})) {
+        committed = true; closePanel(panel);
+      } else {
+        opened = stored(); committed = false;
+      }
       toast('Experiment saved.');
     } catch {
       if (alive) expStatus.textContent = 'Could not save. Your entered values are still here and the previous saved experiment is unchanged.';

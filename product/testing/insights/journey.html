@@ -54,6 +54,21 @@ try {
   check(field('Experiment start').value === day(8), 'saved plan did not survive remount');
   check(field('Step source').value === 'Watch' && field('Repetitions').value === '5', 'remount did not restore defaults');
   cleanup();
+  let finishSave;
+  const pendingCtx = {...ctx, save: (_id, value) => new Promise(resolve => {
+    finishSave = () => { stored = structuredClone(value); resolve(); };
+  })};
+  cleanup = mount(host, pendingCtx);
+  click('Edit experiment');
+  set('Experiment start', day(7)); set('Experiment end', day(11));
+  click('Save');
+  set('Experiment start', day(6)); set('Experiment end', day(10));
+  finishSave(); await Promise.resolve(); await Promise.resolve();
+  check(stored.experiment.from === day(7) && stored.experiment.to === day(11), 'pending save did not store submitted dates');
+  check(!host.querySelector('.ins-experiment-panel').hidden && field('Experiment start').value === day(6) && field('Experiment end').value === day(10), 'pending save lost later edits');
+  click('Save'); finishSave(); await Promise.resolve(); await Promise.resolve();
+  check(stored.experiment.from === day(6) && stored.experiment.to === day(10) && host.querySelector('.ins-experiment-panel').hidden, 'later edits could not be saved');
+  cleanup();
   const phoneCtx = {
     today: () => '2026-02-01',
     history: {apple:{steps:[{source:'XML watch',date:day(1),count:7000}],sleep:[{date:day(1),minutes:420}]},strong:{sessions:[]}},
