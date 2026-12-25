@@ -3,6 +3,7 @@
 import sys
 import tempfile
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 from xml.sax.saxutils import quoteattr
 
@@ -19,6 +20,39 @@ def record(kind, source='Watch', value='50', unit='count/min',
 
 
 class VitalsTests(unittest.TestCase):
+    def test_baseline_date_requires_complete_export_and_usable_history(self):
+        # A bad export marker must never advance a later incremental sync.
+        good = '<ExportDate value="2024-01-03 12:00:00 +0530"/>'
+        future = (date.today() + timedelta(days=1)).isoformat()
+        cases = [
+            (good + record('RestingHeartRate'), ['2024-01-03']),
+            (record('RestingHeartRate'), []),
+            ('<ExportDate value="invalid"/>' + record('RestingHeartRate'), []),
+            ('<ExportDate value="0001-01-01 00:00:00 +0000"/>' + record('RestingHeartRate'), []),
+            (good + good + record('RestingHeartRate'), []),
+            (f'<ExportDate value="{future} 12:00:00 +0530"/>' + record('RestingHeartRate'), []),
+            (good + record('Unsupported'), []),
+            (good + record('RestingHeartRate', value='0'), []),
+            ('<Container>' + good + '</Container>' + record('RestingHeartRate'), []),
+        ]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'fiction.xml'
+            for body, expected in cases:
+                with self.subTest(body=body):
+                    original = ('<HealthData>' + body + '</HealthData>').encode()
+                    path.write_bytes(original)
+                    baseline = []
+                    result = read_apple(path, export_date_out=baseline)
+                    self.assertEqual(baseline, expected)
+                    self.assertNotIn('exportDate', result)
+                    self.assertEqual(path.read_bytes(), original)
+
+            path.write_text('<HealthData>' + good + record('RestingHeartRate'), encoding='utf-8')
+            baseline = []
+            with self.assertRaises(ValueError):
+                read_apple(path, export_date_out=baseline)
+            self.assertEqual(baseline, [])
+
     def parse(self, records):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'fiction.xml'

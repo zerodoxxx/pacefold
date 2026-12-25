@@ -12,7 +12,84 @@ ACTIVITY = ROOT / 'apple/Shortcuts/Sync Pacefold Activity.shortcut'
 
 
 class HealthShortcutTests(unittest.TestCase):
-    def test_one_short_health_query_per_picker(self):
+    def test_range_request_precedes_health_queries_in_both_shortcuts(self):
+        spec = importlib.util.spec_from_file_location('build_health', ROOT / 'apple/Shortcuts/build_health.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        for shortcut, preset in ((SHORTCUT, 'health'), (ACTIVITY, 'activity')):
+            with self.subTest(shortcut=shortcut.name):
+                workflow = plistlib.loads(shortcut.read_bytes())
+                actions = workflow['WFWorkflowActions']
+                identifiers = [action['WFWorkflowActionIdentifier'] for action in actions]
+                ssh = identifiers.index('is.workflow.actions.runsshscript')
+                first_query = identifiers.index('is.workflow.actions.filter.health.quantity')
+                self.assertLess(ssh, first_query)
+                self.assertEqual(identifiers.count('is.workflow.actions.runsshscript'), 1)
+                self.assertIn('is.workflow.actions.repeat.count', identifiers[:ssh])
+                text = json.dumps(workflow)
+                self.assertIn('Pacefold Health Range 1', text)
+                self.assertIn('Pacefold Health 2', text)
+                self.assertIn(preset, text)
+                by_uuid = {a['WFWorkflowActionParameters']['UUID']: (i, a['WFWorkflowActionParameters'])
+                           for i, a in enumerate(actions)}
+                repeat_i, repeat = by_uuid[module.ident('transfer-repeat')]
+                repeat_end_i, repeat_end = by_uuid[module.ident('transfer-end')]
+                valid_i, valid = by_uuid[module.ident('range-valid:if')]
+                invalid_i, invalid = by_uuid[module.ident('range-invalid')]
+                stop_i, _ = by_uuid[module.ident('range-stop')]
+                first_i, first = by_uuid[module.ident('first-transfer:if')]
+                second_i, second = by_uuid[module.ident('first-transfer:else')]
+                self.assertEqual(repeat['WFRepeatCount'], 2)
+                self.assertEqual(repeat['GroupingIdentifier'], repeat_end['GroupingIdentifier'])
+                self.assertEqual(first['GroupingIdentifier'], second['GroupingIdentifier'])
+                self.assertLess(repeat_i, ssh)
+                self.assertLess(ssh, first_i)
+                self.assertLess(first_i, valid_i)
+                self.assertLess(valid_i, first_query)
+                self.assertLess(first_query, invalid_i)
+                self.assertLess(invalid_i, stop_i)
+                self.assertLess(stop_i, second_i)
+                self.assertLess(second_i, repeat_end_i)
+                self.assertEqual(invalid['GroupingIdentifier'], valid['GroupingIdentifier'])
+                self.assertEqual(identifiers[stop_i], 'is.workflow.actions.exit')
+                self.assertEqual(actions[ssh]['WFWorkflowActionParameters']['WFInput']['Value']['VariableName'], 'Pacefold Request')
+                validate = by_uuid[module.ident('range-valid')][1]
+                self.assertEqual(validate['text']['Value']['attachmentsByRange']['{0, 1}']['OutputUUID'],
+                                 actions[ssh]['WFWorkflowActionParameters']['UUID'])
+                pattern = re.compile(validate['WFMatchTextPattern'].replace(r'\z', r'\Z'))
+                self.assertIsNotNone(pattern.fullmatch('2026-12-25|2026-12-24\n'))
+                for bad in ('', '2026-12-25', 'error 2026-12-25|2026-12-24',
+                            '2026-12-25|2026-12-24\nextra'):
+                    self.assertIsNone(pattern.fullmatch(bad))
+                date_action = by_uuid[module.ident('range-date')][1]
+                date_input = date_action['WFDateActionDate']['Value']
+                self.assertEqual(date_input['string'], '\ufffc 00:00:00')
+                self.assertEqual(date_input['attachmentsByRange']['{0, 1}']['OutputUUID'], module.ident('range-previous'))
+                date_check_i, date_check = by_uuid[module.ident('range-date-check')]
+                guard_i, guard = by_uuid[module.ident('range-date-valid:if')]
+                bad_i, bad = by_uuid[module.ident('range-date-invalid')]
+                bad_stop_i, _ = by_uuid[module.ident('range-date-stop')]
+                self.assertEqual(date_check['WFDateFormat'], 'yyyy-MM-dd HH:mm')
+                self.assertEqual(date_check['WFDate']['Value']['attachmentsByRange']['{0, 1}']['OutputUUID'], date_action['UUID'])
+                self.assertEqual(guard['WFInput']['Variable']['Value']['OutputUUID'], date_check['UUID'])
+                self.assertEqual(guard['WFConditionalActionString']['Value']['string'], '\ufffc 00:00')
+                self.assertEqual(guard['WFConditionalActionString']['Value']['attachmentsByRange']['{0, 1}']['OutputUUID'], module.ident('range-previous'))
+                self.assertEqual(guard['GroupingIdentifier'], bad['GroupingIdentifier'])
+                self.assertLess(date_check_i, guard_i)
+                self.assertLess(guard_i, first_query)
+                self.assertLess(first_query, bad_i)
+                self.assertLess(bad_i, bad_stop_i)
+                self.assertEqual(identifiers[bad_stop_i], 'is.workflow.actions.exit')
+                request_payload = by_uuid[module.ident('request-payload')][1]
+                self.assertEqual(request_payload['WFVariableName'], 'Pacefold Request')
+                self.assertEqual(request_payload['WFInput']['Value']['OutputUUID'], module.ident('combine'))
+                self.assertLess(by_uuid[module.ident('lines-if')][0], by_uuid[module.ident('request-payload')][0])
+                self.assertEqual(identifiers[by_uuid[module.ident('lines-stop')][0]], 'is.workflow.actions.exit')
+
+    def test_each_picker_uses_the_approved_dynamic_range(self):
+        spec = importlib.util.spec_from_file_location('build_health', ROOT / 'apple/Shortcuts/build_health.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
         for shortcut in (SHORTCUT, ACTIVITY):
             with self.subTest(shortcut=shortcut.name):
                 actions = plistlib.loads(shortcut.read_bytes())['WFWorkflowActions']
@@ -23,14 +100,16 @@ class HealthShortcutTests(unittest.TestCase):
                     predicates = query['WFContentItemFilter']['Value']['WFActionParameterFilterTemplates']
                     pickers.append(next(p['Values']['Enumeration']['Value'] for p in predicates if p['Property'] == 'Type'))
                     when = next(p for p in predicates if p['Property'] == 'Start Date')
-                    self.assertEqual((when['Operator'], when['Values']['Number'], when['Values']['Unit']), (1001, '2', 16))
+                    self.assertEqual(when['Operator'], 1003)
+                    self.assertEqual(when['Values']['Date']['Value']['OutputUUID'], module.ident('range-date'))
+                    self.assertEqual(when['Values']['AnotherDate']['Value']['Type'], 'CurrentDate')
                     self.assertNotIn('WFContentItemSortProperty', query)
                 self.assertEqual(len(pickers), len(set(pickers)))
                 self.assertEqual(len(pickers), 31 if shortcut == SHORTCUT else 5)
                 selected = actions[0]['WFWorkflowActionParameters']['WFTextActionText']['Value']['string'].split(', ')
                 self.assertEqual(sum(picker in selected for picker in pickers), 5)
 
-    def test_daily_values_are_taken_only_from_samples_dated_today(self):
+    def test_dated_values_exclude_the_previous_day(self):
         spec = importlib.util.spec_from_file_location('build_health', ROOT / 'apple/Shortcuts/build_health.py')
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
@@ -46,62 +125,46 @@ class HealthShortcutTests(unittest.TestCase):
                     if shortcut == ACTIVITY and not metric.get('observed'):
                         continue
                     query_i, query = by_uuid[module.ident(field + ':find')]
+                    repeat_i, repeat = by_uuid[module.ident(field + ':repeat')]
                     start_i, start = by_uuid[module.ident(field + ':detail-Start Date')]
-                    present_i, present = by_uuid[module.ident(field + ':dated:if')]
+                    dated_i, dated = by_uuid[module.ident(field + ':dated:if')]
                     day_i, day = by_uuid[module.ident(field + ':day')]
-                    today_i, today = by_uuid[module.ident(field + ':today:if')]
-                    today_end_i, today_end = by_uuid[module.ident(field + ':today:end')]
-                    present_end_i, present_end = by_uuid[module.ident(field + ':dated:end')]
-                    self.assertLess(query_i, start_i)
-                    self.assertLess(start_i, present_i)
-                    self.assertLess(present_i, day_i)
-                    self.assertLess(day_i, today_i)
-                    self.assertLess(today_i, today_end_i)
-                    self.assertLess(today_end_i, present_end_i)
-                    self.assertEqual(present['GroupingIdentifier'], present_end['GroupingIdentifier'])
-                    self.assertEqual(today['GroupingIdentifier'], today_end['GroupingIdentifier'])
+                    valid_i, valid = by_uuid[module.ident(field + ':day-valid:if')]
+                    valid_match_i, valid_match = by_uuid[module.ident(field + ':day-valid')]
+                    valid_end_i, valid_end = by_uuid[module.ident(field + ':day-valid:end')]
+                    prev_i, prev = by_uuid[module.ident(field + ':today:if')]
+                    other_i, other = by_uuid[module.ident(field + ':today:else')]
+                    line_i, line = by_uuid[module.ident(field + ':line')]
+                    end_i, end = by_uuid[module.ident(field + ':today:end')]
+                    self.assertLess(query_i, repeat_i)
+                    self.assertLess(repeat_i, start_i)
+                    self.assertLess(start_i, dated_i)
+                    self.assertLess(dated_i, day_i)
+                    self.assertLess(day_i, valid_match_i)
+                    self.assertLess(valid_match_i, valid_i)
+                    self.assertLess(valid_i, prev_i)
+                    self.assertLess(prev_i, other_i)
+                    self.assertLess(other_i, line_i)
+                    self.assertLess(line_i, end_i)
+                    self.assertLess(end_i, valid_end_i)
+                    self.assertEqual(valid['GroupingIdentifier'], valid_end['GroupingIdentifier'])
+                    self.assertEqual(valid['WFInput']['Variable']['Value']['OutputUUID'], valid_match['UUID'])
+                    self.assertEqual(valid_match['text']['Value']['attachmentsByRange']['{0, 1}']['OutputUUID'], day['UUID'])
+                    self.assertEqual(prev['GroupingIdentifier'], other['GroupingIdentifier'])
+                    self.assertEqual(prev['GroupingIdentifier'], end['GroupingIdentifier'])
                     self.assertEqual(start['WFInput']['Value']['VariableName'], 'Repeat Item')
-                    self.assertEqual(present['WFCondition'], 100)
-                    self.assertEqual(present['WFInput']['Variable']['Value']['OutputUUID'], start['UUID'])
-                    self.assertEqual(today['WFCondition'], 4)
+                    self.assertEqual(dated['WFInput']['Variable']['Value']['OutputUUID'], start['UUID'])
                     self.assertEqual(day['WFDate']['Value']['attachmentsByRange']['{0, 1}']['OutputUUID'], start['UUID'])
-                    self.assertEqual(today['WFInput']['Variable']['Value']['OutputUUID'], day['UUID'])
-                    self.assertEqual(today['WFConditionalActionString']['Value']['attachmentsByRange']['{0, 1}']['OutputUUID'],
-                                     by_uuid[module.ident('header')][1]['WFTextActionText']['Value']['attachmentsByRange']['{18, 1}']['OutputUUID'])
+                    self.assertEqual(prev['WFCondition'], 4)
+                    self.assertEqual(prev['WFInput']['Variable']['Value']['OutputUUID'], day['UUID'])
+                    self.assertEqual(prev['WFConditionalActionString']['Value']['attachmentsByRange']['{0, 1}']['OutputUUID'],
+                                     module.ident('range-previous'))
+                    values = line['WFTextActionText']['Value']
+                    self.assertEqual(values['string'].count('|'), 3)
+                    self.assertIn(day['UUID'], {v['OutputUUID'] for v in values['attachmentsByRange'].values()})
                     if metric['kind'] == 'total':
                         self.assertEqual(query['WFHKSampleFilteringGroupBy'], 'Day')
                         self.assertFalse(query['WFHKSampleFilteringFillMissing'])
-                        item_i, item = by_uuid[module.ident(field + ':today-item')]
-                        repeat_i, repeat = by_uuid[module.ident(field + ':filter:repeat')]
-                        source_present_i, source_present = by_uuid[module.ident(field + ':source-present:if')]
-                        self.assertLess(query_i, source_present_i)
-                        self.assertLess(source_present_i, repeat_i)
-                        self.assertEqual(source_present['WFInput']['Variable']['Value']['OutputUUID'], query['UUID'])
-                        self.assertLess(repeat_i, start_i)
-                        self.assertEqual(repeat['WFInput']['Value']['OutputUUID'], query['UUID'])
-                        self.assertLess(today_i, item_i)
-                        self.assertLess(item_i, today_end_i)
-                        self.assertEqual(item['WFVariable']['Value']['VariableName'], 'Repeat Item')
-                        self.assertEqual(actions[by_uuid[module.ident(field + ':today:nothing')][0]]['WFWorkflowActionIdentifier'],
-                                         'is.workflow.actions.nothing')
-                        self.assertEqual(actions[by_uuid[module.ident(field + ':dated:nothing')][0]]['WFWorkflowActionIdentifier'],
-                                         'is.workflow.actions.nothing')
-                        filtered_i, filtered = by_uuid[module.ident(field + ':filter:repeat-end')]
-                        count_i, count = by_uuid[module.ident(field + ':count')]
-                        filtered_present_i, filtered_present = by_uuid[module.ident(field + ':filtered-present:if')]
-                        self.assertLess(present_end_i, filtered_i)
-                        self.assertLess(filtered_i, filtered_present_i)
-                        self.assertLess(filtered_present_i, count_i)
-                        self.assertEqual(filtered_present['WFInput']['Variable']['Value']['OutputUUID'], filtered['UUID'])
-                        self.assertEqual(count['WFInput']['Value']['OutputUUID'], filtered['UUID'])
-                        self.assertEqual(by_uuid[module.ident(field + ':guard:if')][1]['WFConditionalActionString'], '1')
-                        output_i, output = by_uuid[module.ident(field + ':repeat')]
-                        self.assertGreater(output_i, count_i)
-                        self.assertEqual(output['WFInput']['Value']['OutputUUID'], filtered['UUID'])
-                    else:
-                        value_i, _ = by_uuid[module.ident(field + ':detail-Value')]
-                        self.assertLess(today_i, value_i)
-                        self.assertLess(value_i, today_end_i)
                 self.assertEqual(by_uuid[module.ident('lines-if')][1]['WFNumberValue'], '1')
 
     def test_activity_selection_can_skip_an_unavailable_measurement(self):
@@ -133,7 +196,7 @@ class HealthShortcutTests(unittest.TestCase):
         serial = json.dumps(workflow, ensure_ascii=True)
         self.assertTrue(set(re.findall(r'"OutputUUID": "([^"]+)"', serial)) <= set(uuids))
         self.assertNotRegex(serial, r'PRIVATE KEY|ssh-ed25519 |\b(?:\d{1,3}\.){3}\d{1,3}\b')
-        self.assertIn('Pacefold Health 1', serial)
+        self.assertIn('Pacefold Health 2', serial)
         for question in workflow['WFWorkflowImportQuestions']:
             self.assertEqual(actions[question['ActionIndex']]['WFWorkflowActionIdentifier'],
                              'is.workflow.actions.runsshscript')
@@ -238,7 +301,7 @@ class HealthShortcutTests(unittest.TestCase):
             query = by_uuid[module.ident(field + ':find')]
             self.assertNotIn('WFContentItemInputParameter', query)
             source = by_uuid[module.ident(field + ':repeat')]['WFInput']['Value']
-            self.assertEqual(source['OutputUUID'], module.ident(field + (':filter:repeat-end' if metric['kind'] == 'total' else ':find')))
+            self.assertEqual(source['OutputUUID'], module.ident(field + ':find'))
             self.assertEqual(by_uuid[module.ident(field + ':detail-Value')]['WFInput']['Value']['VariableName'], 'Repeat Item')
             self.assertEqual(by_uuid[module.ident(field + ':detail-Unit')]['WFInput']['Value']['VariableName'], 'Repeat Item')
             self.assertEqual(by_uuid[module.ident(field + ':value:if')]['WFCondition'], 100)
@@ -254,11 +317,11 @@ class HealthShortcutTests(unittest.TestCase):
                 self.assertIsNone(pattern.fullmatch('1.5'))
             if metric['max'] == 100:
                 self.assertIsNone(pattern.fullmatch('100.1'))
-            if metric['kind'] == 'total':
-                self.assertEqual(by_uuid[module.ident(field + ':guard:if')]['WFConditionalActionString'], '1')
+            self.assertEqual(by_uuid[module.ident(field + ':guard:if')]['WFCondition'], 100)
         sleep = by_uuid[module.ident('sleep:find')]
         when = sleep['WFContentItemFilter']['Value']['WFActionParameterFilterTemplates'][1]
-        self.assertEqual((when['Operator'], when['Values']['Number'], when['Values']['Unit']), (1001, '2', 16))
+        self.assertEqual(when['Operator'], 1003)
+        self.assertEqual(when['Values']['Date']['Value']['OutputUUID'], module.ident('range-date'))
         for label in ('core', 'deep', 'rem', 'awake', 'unspecified'):
             line = by_uuid[module.ident('sleep:' + label + ':line')]['WFTextActionText']['Value']
             self.assertTrue(line['string'].startswith('sleep|' + label + '|'))

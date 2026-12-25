@@ -69,8 +69,10 @@ def build(preset='health'):
     def health_find(name, picker, grouped=False):
         predicates = [{'Bounded': True, 'Operator': 4, 'Property': 'Type', 'Removable': False,
                        'Values': {'Enumeration': {'Value': picker, 'WFSerializationType': 'WFStringSubstitutableState'}}},
-                      {'Bounded': True, 'Operator': 1001, 'Property': 'Start Date',
-                       'Removable': False, 'Values': {'Number': '2', 'Unit': 16}}]
+                      {'Bounded': True, 'Operator': 1003, 'Property': 'Start Date',
+                       'Removable': False, 'Values': {'Date': ref('Date', range_date),
+                                                    'AnotherDate': {'Value': {'Type': 'CurrentDate'},
+                                                                    'WFSerializationType': 'WFTextTokenAttachment'}}}]
         params = {'WFContentItemFilter': {'Value': {'WFActionParameterFilterPrefix': 1,
                   'WFContentPredicateBoundedDate': False, 'WFActionParameterFilterTemplates': predicates},
                   'WFSerializationType': 'WFContentPredicateTableTemplate'}}
@@ -78,14 +80,8 @@ def build(preset='health'):
             params.update(WFHKSampleFilteringGroupBy='Day', WFHKSampleFilteringFillMissing=False)
         return add('filter.health.quantity', name + ':find', **params)
 
-    def count_guard(name, source, exact, output_name='Health Samples'):
-        if exact:
-            attachment = ref(output_name, source)
-            count = add('count', name + ':count', WFCountType='Items', WFInput=attachment, Input=attachment)
-            count_text = add('gettext', name + ':count-text', WFTextActionText=token(('Count', count)))
-            group_begin(name + ':guard', ref('Text', count_text), 1)
-        else:
-            group_begin(name + ':guard', ref('Health Samples', source))
+    def sample_guard(name, source):
+        group_begin(name + ':guard', ref('Health Samples', source))
 
     def repeat_start(name, source, output_name='Health Samples'):
         add('repeat.each', name + ':repeat', GroupingIdentifier=ident(name + ':loop'),
@@ -118,7 +114,33 @@ def build(preset='health'):
     for index in (7, 8, 9, 10):
         actions.append(copy.deepcopy(old_actions[index]))
     date = old_actions[9]['WFWorkflowActionParameters']['UUID']
-    header = add('gettext', 'header', WFTextActionText=token('Pacefold Health 1\n', ('Matches', date)))
+    request = add('gettext', 'range-request', WFTextActionText=token('Pacefold Health Range 1\n' + preset + '\n', ('Matches', date)))
+    add('setvariable', 'request-initialize', WFVariableName='Pacefold Request', WFInput=ref('Text', request))
+    add('repeat.count', 'transfer-repeat', GroupingIdentifier=ident('transfer:loop'), WFControlFlowMode=0, WFRepeatCount=2)
+    ssh = copy.deepcopy(old_actions[12])
+    ssh['WFWorkflowActionParameters']['WFInput'] = variable('Pacefold Request')
+    ssh_index = len(actions)
+    actions.append(ssh)
+    add('conditional', 'first-transfer:if', GroupingIdentifier=ident('first-transfer:group'), WFControlFlowMode=0,
+        WFCondition=4, WFNumberValue='1', WFInput={'Type': 'Variable', 'Variable': variable('Repeat Index')})
+    response = ssh['WFWorkflowActionParameters']['UUID']
+    valid_range = add('text.match', 'range-valid', text=token(('Shell Script Result', response)),
+                      WFMatchTextPattern=r'\A[0-9]{4}-[0-9]{2}-[0-9]{2}\|[0-9]{4}-[0-9]{2}-[0-9]{2}(?:\r?\n)?\z',
+                      WFMatchTextCaseSensitive=True)
+    group_begin('range-valid', ref('Matches', valid_range))
+    first = add('text.match', 'range-start', text=token(('Matches', valid_range)),
+                WFMatchTextPattern=r'\A[0-9]{4}-[0-9]{2}-[0-9]{2}(?=\|)', WFMatchTextCaseSensitive=True)
+    previous = add('text.match', 'range-previous', text=token(('Matches', valid_range)),
+                   WFMatchTextPattern=r'(?<=\|)[0-9]{4}-[0-9]{2}-[0-9]{2}', WFMatchTextCaseSensitive=True)
+    range_date = add('date', 'range-date', WFDateActionMode='Specified Date',
+                     WFDateActionDate=token(('Matches', previous), ' 00:00:00'))
+    range_checked = add('format.date', 'range-date-check', WFDate=token(('Date', range_date)),
+                        WFDateFormatStyle='Custom', WFDateFormat='yyyy-MM-dd HH:mm', WFTimeFormatStyle='None')
+    add('conditional', 'range-date-valid:if', GroupingIdentifier=ident('range-date-valid:group'),
+        WFControlFlowMode=0, WFCondition=4,
+        WFInput={'Type': 'Variable', 'Variable': ref('Formatted Date', range_checked)},
+        WFConditionalActionString=token(('Matches', previous), ' 00:00'))
+    header = add('gettext', 'header', WFTextActionText=token('Pacefold Health 2\n' + preset + '\n', ('Matches', first), '\n', ('Matches', date)))
     add('setvariable', 'initialize', WFVariableName='Pacefold Lines', WFInput=ref('Text', header))
 
     def today_begin(name):
@@ -127,18 +149,20 @@ def build(preset='health'):
         formatted = add('format.date', name + ':day',
                         WFDate=token(('Details of Health Samples', start)), WFDateFormatStyle='ISO 8601',
                         WFISO8601IncludeTime=False, WFTimeFormatStyle='None')
+        valid_day = add('text.match', name + ':day-valid', text=token(('Formatted Date', formatted)),
+                        WFMatchTextPattern=r'\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z', WFMatchTextCaseSensitive=True)
+        group_begin(name + ':day-valid', ref('Matches', valid_day))
         add('conditional', name + ':today:if',
             GroupingIdentifier=ident(name + ':today:group'), WFControlFlowMode=0, WFCondition=4,
             WFInput={'Type': 'Variable', 'Variable': ref('Formatted Date', formatted)},
-            WFConditionalActionString=token(('Matches', date)))
+            WFConditionalActionString=token(('Matches', previous)))
+        add('conditional', name + ':today:else', GroupingIdentifier=ident(name + ':today:group'), WFControlFlowMode=1)
+        return formatted
 
-    def today_end(name, nothing=False):
-        for part in ('today', 'dated'):
-            if nothing:
-                add('conditional', name + ':' + part + ':else',
-                    GroupingIdentifier=ident(name + ':' + part + ':group'), WFControlFlowMode=1)
-                add('nothing', name + ':' + part + ':nothing')
-            group_end(name + ':' + part)
+    def today_end(name):
+        group_end(name + ':today')
+        group_end(name + ':day-valid')
+        group_end(name + ':dated')
 
     for field, metric in metrics.items():
         if not metric.get('picker') or metric['kind'] not in ('total', 'median'):
@@ -147,19 +171,9 @@ def build(preset='health'):
             continue
         selection_begin(field, metric['picker'])
         source = health_find(field, metric['picker'], grouped=metric['kind'] == 'total')
-        total = metric['kind'] == 'total'
-        if total:
-            group_begin(field + ':source-present', ref('Health Samples', source))
-            repeat_start(field + ':filter', source)
-            today_begin(field)
-            add('getvariable', field + ':today-item', WFVariable=variable('Repeat Item'))
-            today_end(field, nothing=True)
-            source = repeat_end(field + ':filter')
-            group_begin(field + ':filtered-present', ref('Repeat Results', source))
-        count_guard(field, source, total, 'Repeat Results' if total else 'Health Samples')
-        repeat_start(field, source, 'Repeat Results' if total else 'Health Samples')
-        if not total:
-            today_begin(field)
+        sample_guard(field, source)
+        repeat_start(field, source)
+        sample_day = today_begin(field)
         value = detail(field, 'Value')
         unit = detail(field, 'Unit')
         if metric['max'] == 100:
@@ -173,20 +187,16 @@ def build(preset='health'):
         valid = add('text.match', field + ':numeric', text=token(('Details of Health Samples', value)),
                     WFMatchTextPattern=numeric, WFMatchTextCaseSensitive=True)
         group_begin(field + ':value', ref('Matches', valid))
-        append_line(field, [field + '|', ('Matches', valid), '|', ('Details of Health Samples', unit)])
+        append_line(field, [field + '|', ('Formatted Date', sample_day), '|', ('Matches', valid), '|', ('Details of Health Samples', unit)])
         group_end(field + ':value')
-        if not total:
-            today_end(field)
+        today_end(field)
         repeat_end(field)
         group_end(field + ':guard')
-        if total:
-            group_end(field + ':filtered-present')
-            group_end(field + ':source-present')
         group_end(field + ':selected')
 
     selection_begin('sleep', 'Sleep')
     source = health_find('sleep', 'Sleep')
-    count_guard('sleep', source, False)
+    sample_guard('sleep', source)
     repeat_start('sleep', source)
     stage = detail('sleep', 'Value')
     start = detail('sleep', 'Start Date')
@@ -213,14 +223,23 @@ def build(preset='health'):
     add('conditional', 'lines-if', GroupingIdentifier=ident('lines:group'), WFControlFlowMode=0,
         WFCondition=2, WFNumberValue='1', WFInput={'Type': 'Variable', 'Variable': ref('Count', line_count)})
     merged = add('text.combine', 'combine', text=ref('Pacefold Lines', lines), WFTextSeparator='New Lines')
-    ssh = copy.deepcopy(old_actions[12])
-    ssh['WFWorkflowActionParameters']['WFInput'] = ref('Combined Text', merged)
-    ssh_index = len(actions)
-    actions.append(ssh)
-    actions.append(copy.deepcopy(old_actions[13]))
+    add('setvariable', 'request-payload', WFVariableName='Pacefold Request', WFInput=ref('Combined Text', merged))
     add('conditional', 'lines-else', GroupingIdentifier=ident('lines:group'), WFControlFlowMode=1)
     add('showresult', 'lines-empty', Text='No usable health measurements were found. Check Health access and try again. No data was sent.')
+    add('exit', 'lines-stop')
     add('conditional', 'lines-end', GroupingIdentifier=ident('lines:group'), WFControlFlowMode=2)
+    add('conditional', 'range-date-invalid', GroupingIdentifier=ident('range-date-valid:group'), WFControlFlowMode=1)
+    add('showresult', 'range-date-error', Text='Could not read the sync date. Check the date and time on your iPhone and Mac, then try again. No data was sent.')
+    add('exit', 'range-date-stop')
+    group_end('range-date-valid')
+    add('conditional', 'range-invalid', GroupingIdentifier=ident('range-valid:group'), WFControlFlowMode=1)
+    add('showresult', 'range-error', Text='Could not get a sync range. Check that your Health export is loaded on the Mac, review any pending transfer, and check both devices’ dates and times.')
+    add('exit', 'range-stop')
+    group_end('range-valid')
+    add('conditional', 'first-transfer:else', GroupingIdentifier=ident('first-transfer:group'), WFControlFlowMode=1)
+    actions.append(copy.deepcopy(old_actions[13]))
+    group_end('first-transfer')
+    add('repeat.count', 'transfer-end', GroupingIdentifier=ident('transfer:loop'), WFControlFlowMode=2)
     actions.append(copy.deepcopy(old_actions[14]))
     actions.append(copy.deepcopy(old_actions[15]))
     actions.append(copy.deepcopy(old_actions[16]))

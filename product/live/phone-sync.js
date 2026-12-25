@@ -4,10 +4,11 @@ import {askFirst, button, createPanel, openSteady} from './shortcut-setup.js';
 import {closePanel, formatDay} from './ui.js';
 
 export function createSync({control, load, save, update}, shortcut = false) {
-  const state = {paired:false, changes:[], message:'Checking phone sync…', qr:null, lastSync:null, hasPending:false, busy:false, firstReading:null, strongReview:null, skipped:0, knownFields:[], healthFields:null};
+  const state = {paired:false, changes:[], message:'Checking phone sync…', qr:null, lastSync:null, hasPending:false, busy:false, firstReading:null, firstReadings:[], strongReview:null, skipped:0, knownFields:[], healthFields:null, healthStart:{}};
   let busy = false, pending = null, qrTimer, firstApproved = null, strongApproved = null;
   const assignStatus = result => {
     if (!shortcut) { state.paired = !!result.paired; state.lastSync = result.lastSync || null; return; }
+    state.healthStart = result.healthStart && typeof result.healthStart === 'object' && !Array.isArray(result.healthStart) ? {...result.healthStart} : {};
     for (const field of ['paired','running','host','address','port','user','hostFingerprint','keyFingerprint','lastSync','error']) {
       state[field] = result[field] ?? (['paired','running'].includes(field) ? false : null);
     }
@@ -32,21 +33,26 @@ export function createSync({control, load, save, update}, shortcut = false) {
     if (draft.addedDays || draft.updatedDays || draft.addedEvents || draft.addedSessions || (draft.changes.length && choice === 'phone')) {
       await save(resolvePreview(draft, choice || 'keep'));
     }
-    await control({action:'ack', id:item.id});
+    const acknowledged = await control({action:'ack', id:item.id});
+    if (shortcut && acknowledged && Object.hasOwn(acknowledged, 'healthStart')) {
+      state.healthStart = acknowledged.healthStart && typeof acknowledged.healthStart === 'object' && !Array.isArray(acknowledged.healthStart) ? {...acknowledged.healthStart} : {};
+    }
     pending = null;
     firstApproved = null;
     strongApproved = null;
     state.hasPending = false;
     state.firstReading = null;
+    state.firstReadings = [];
     state.strongReview = null;
     state.changes = [];
     state.message = 'Phone data is up to date on this Mac.';
   }
   async function review(item) {
-    const day = item.data?.days?.[0];
-    const fields = day ? Object.keys(day).filter(field => field !== 'date') : [];
-    if (fields.some(field => !state.knownFields.includes(field)) && firstApproved !== item.id) {
-      state.firstReading = day;
+    const days = Array.isArray(item.data?.days) ? item.data.days.filter(day => Object.keys(day).some(field => field !== 'date')) : [];
+    const firstNew = days.find(day => Object.keys(day).some(field => field !== 'date' && !state.knownFields.includes(field)));
+    if (firstNew && firstApproved !== item.id) {
+      state.firstReading = firstNew;
+      state.firstReadings = days;
       state.strongReview = null;
       state.message = 'Compare these readings with Health before adding them.';
       return true;
@@ -56,12 +62,14 @@ export function createSync({control, load, save, update}, shortcut = false) {
       const draft = await preview(item.data);
       if (draft.addedSessions || draft.changes.some(change => change.field === 'strongSessions')) {
         state.firstReading = null;
+        state.firstReadings = [];
         state.strongReview = sessions;
         state.message = 'Review the Strong sessions before adding them.';
         return true;
       }
     }
     state.firstReading = null;
+    state.firstReadings = [];
     state.strongReview = null;
     return false;
   }
@@ -84,9 +92,10 @@ export function createSync({control, load, save, update}, shortcut = false) {
       state.hasPending = !!pending;
       state.skipped = Number.isSafeInteger(pending?.skipped) && pending.skipped >= 0 ? pending.skipped : 0;
       if (pending && shortcut && await review(pending)) { /* Wait for explicit review. */ }
-      else if (pending) { state.firstReading = null; state.strongReview = null; await process(pending); }
+      else if (pending) { state.firstReading = null; state.firstReadings = []; state.strongReview = null; await process(pending); }
       else {
         state.firstReading = null;
+        state.firstReadings = [];
         state.strongReview = null;
         state.changes = [];
         state.message = shortcut ? '' : status.paired ? 'iPhone paired for local sync.' :
@@ -110,7 +119,7 @@ export function createSync({control, load, save, update}, shortcut = false) {
     try {
       if (state.firstReading) firstApproved = pending.id;
       if (state.strongReview) strongApproved = pending.id;
-      state.firstReading = null; state.strongReview = null;
+      state.firstReading = null; state.firstReadings = []; state.strongReview = null;
       if (!await review(pending)) await process(pending);
     }
     catch { firstApproved = null; strongApproved = null; state.message = 'Phone sync could not finish. Data remains pending. Retry when ready.'; }
@@ -123,6 +132,7 @@ export function createSync({control, load, save, update}, shortcut = false) {
       firstApproved = null;
       strongApproved = null;
       state.firstReading = null;
+      state.firstReadings = [];
       state.strongReview = null;
       state.changes = [];
     }
@@ -143,7 +153,7 @@ export function createSync({control, load, save, update}, shortcut = false) {
         }, Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0);
       }
       if (action === 'revoke') { clearTimeout(qrTimer); state.paired = false; state.qr = null; state.message = 'Phone pairing removed.'; }
-      if (action === 'discard') { pending = null; firstApproved = null; strongApproved = null; state.hasPending = false; state.firstReading = null; state.strongReview = null; state.changes = []; state.message = 'Pending phone transfer discarded.'; }
+      if (action === 'discard') { pending = null; firstApproved = null; strongApproved = null; state.hasPending = false; state.firstReading = null; state.firstReadings = []; state.strongReview = null; state.changes = []; state.message = 'Pending phone transfer discarded.'; }
     } catch (error) { if (shortcut && action === 'authorize' && error.status === 400) state.error = 'key'; state.message = 'The request could not be completed. Try again.'; }
     finally { busy = state.busy = false; notify(); }
   }

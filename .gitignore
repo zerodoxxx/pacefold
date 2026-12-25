@@ -8,6 +8,7 @@
 /tests/
 /docs/adr/*
 !/docs/adr/0026-health-sample-check.html
+!/docs/adr/0028-incremental-health.html
 !/docs/adr/0027-bounded-health-queries.html
 **/xcuserdata/
 **/DerivedData/

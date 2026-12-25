@@ -66,6 +66,16 @@ class ShortcutSSHTest(unittest.TestCase):
         self.assertNotEqual(self.client(data=b'Pacefold Health 1\n' + b'x' * (256 * 1024)).returncode, 0)
         self.assertEqual(self.received, [raw])
 
+    def test_incremental_envelopes_preserve_authenticated_bounded_input(self):
+        request = b'Pacefold Health Range 1\nhealth\n2020-01-02\n'
+        batch = b'Pacefold Health 2\nhealth\n2020-01-01\n2020-01-02\n' + b'x' * 5000
+        self.assertEqual(self.client(data=request).returncode, 0)
+        self.assertEqual(self.client(data=batch).returncode, 0)
+        self.assertNotEqual(self.client(key='bad', data=request).returncode, 0)
+        self.assertNotEqual(self.client(data=request + b'x' * 4096).returncode, 0)
+        self.assertNotEqual(self.client(data=batch + b'x' * (256 * 1024)).returncode, 0)
+        self.assertEqual(self.received, [request, batch])
+
     def test_legacy_receiver_error_is_classified_without_exposing_input(self):
         self.listener.close()
         self.listener = SSHListener(self.state, '127.0.0.1', 0, self.public,

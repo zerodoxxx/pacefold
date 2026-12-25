@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import threading
 
 root = Path(__file__).resolve().parents[2]
@@ -15,8 +16,8 @@ original = shortcut_sync.ShortcutSync
 
 
 class TestSync(original):
-    def __init__(self, path):
-        super().__init__(path, _test_address='127.0.0.1', _test_port=0)
+    def __init__(self, path, *, export_date=None):
+        super().__init__(path, export_date=export_date, _test_address='127.0.0.1', _test_port=0)
         threading.Thread(target=self.sender, daemon=True).start()
 
     def _status(self):
@@ -62,5 +63,11 @@ class TestSync(original):
 
 shortcut_sync.ShortcutSync = TestSync
 import serve
-sys.argv = ['serve.py', '--empty', '--state', state, '--port', '0']
-raise SystemExit(serve.main())
+with tempfile.NamedTemporaryFile(mode='w', suffix='.xml', dir=Path(state).parent, encoding='utf-8') as export:
+    export.write('''<HealthData><ExportDate value="2020-01-01 12:00:00 +0000"/>
+<Record type="HKQuantityTypeIdentifierStepCount" sourceName="Fictional phone" unit="count"
+startDate="2020-01-01 09:00:00 +0000" endDate="2020-01-01 09:01:00 +0000" value="10"/>
+</HealthData>''')
+    export.flush()
+    sys.argv = ['serve.py', '--apple', export.name, '--state', state, '--port', '0']
+    raise SystemExit(serve.main(selected_only=True))

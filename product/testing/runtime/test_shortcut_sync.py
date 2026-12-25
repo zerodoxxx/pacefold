@@ -1,4 +1,5 @@
 import json
+from datetime import date, timedelta
 from pathlib import Path
 import tempfile
 import unittest
@@ -36,8 +37,8 @@ class ShortcutSyncTests(unittest.TestCase):
             self.addCleanup(item.stop)
         self.addCleanup(self.tmp.cleanup)
 
-    def create(self):
-        sync = ShortcutSync(self.state, _test_address='127.0.0.1', _test_port=0)
+    def create(self, export_date=None):
+        sync = ShortcutSync(self.state, export_date=export_date, _test_address='127.0.0.1', _test_port=0)
         self.addCleanup(sync.close)
         sync.start()
         return sync
@@ -45,6 +46,143 @@ class ShortcutSyncTests(unittest.TestCase):
     @staticmethod
     def payload(steps=5000):
         return json.dumps({'version': 1, 'days': [{'date': '2020-01-02', 'steps': steps}], 'events': []}).encode()
+
+    @staticmethod
+    def range_request(preset='health', today=None):
+        return f'Pacefold Health Range 1\n{preset}\n{today or date.today().isoformat()}\n'.encode()
+
+    @staticmethod
+    def health_batch(start, end, preset='health', days=None):
+        lines = [f'steps|{day}|{value}|count' for day, value in (days or [(end, 5)])]
+        return ('\n'.join(['Pacefold Health 2', preset, start, end, *lines]) + '\n').encode()
+
+    def test_range_requires_export_and_rejects_wrong_phone_date_without_leaking_values(self):
+        sync = self.create()
+        sync.control({'action': 'authorize', 'key': 'key-one'})
+        self.assertIn('export', sync.listener.receive(self.range_request()).lower())
+        self.assertNotIn('healthStart', sync.control({'action': 'status'}))
+        old = (date.today() - timedelta(days=1)).isoformat()
+        message = sync.listener.receive(self.range_request(today=old))
+        self.assertNotIn(old, message)
+        self.assertNotIn('pending', sync.control({'action': 'status'}))
+
+    def test_range_checkpoint_advances_only_on_ack_and_stays_per_preset(self):
+        today = date.today()
+        baseline = (today - timedelta(days=4)).isoformat()
+        yesterday = (today - timedelta(days=1)).isoformat()
+        sync = self.create(baseline)
+        sync.control({'action': 'authorize', 'key': 'key-one'})
+        request = self.range_request()
+        self.assertEqual(sync.listener.receive(request), f'{baseline}|{(today - timedelta(days=5)).isoformat()}')
+        raw = self.health_batch(baseline, today.isoformat(), days=[(baseline, 0), (yesterday, 6)])
+        self.assertIn('received', sync.listener.receive(raw).lower())
+        pending = sync.control({'action': 'status'})['pending']
+        self.assertIn('pending', sync.listener.receive(request).lower())
+        self.assertEqual(sync.control({'action': 'status'})['healthStart']['health'], baseline)
+        sync.close()
+        sync = self.create()
+        self.assertEqual(sync.control({'action': 'status'})['healthStart']['health'], baseline)
+        sync.control({'action': 'ack', 'id': pending['id']})
+        self.assertEqual(sync.listener.receive(request), f'{yesterday}|{(today - timedelta(days=2)).isoformat()}')
+        self.assertEqual(sync.control({'action': 'status'})['healthStart']['activity'], baseline)
+        sync.close()
+        sync = self.create()
+        self.assertEqual(sync.control({'action': 'status'})['healthStart']['health'], yesterday)
+
+    def test_range_discard_retry_and_newer_export_do_not_lose_pending(self):
+        today = date.today()
+        baseline = (today - timedelta(days=5)).isoformat()
+        newer = (today - timedelta(days=2)).isoformat()
+        sync = self.create(baseline)
+        sync.control({'action': 'authorize', 'key': 'key-one'})
+        raw = self.health_batch(baseline, today.isoformat())
+        self.assertIn('received', sync.listener.receive(raw).lower())
+        item = sync.control({'action': 'status'})['pending']
+        sync.control({'action': 'discard', 'id': item['id']})
+        self.assertEqual(sync.control({'action': 'status'})['healthStart']['health'], baseline)
+        sync.close()
+        sync = self.create(newer)
+        self.assertEqual(sync.control({'action': 'status'})['healthStart']['health'], newer)
+        self.assertIn('invalid', sync.listener.receive(raw).lower())
+        self.assertNotIn('pending', sync.control({'action': 'status'}))
+        sync.close()
+        sync = self.create(baseline)
+        self.assertEqual(sync.control({'action': 'status'})['healthStart']['health'], newer)
+
+    def test_failed_or_legacy_transfer_cannot_advance_range(self):
+        today = date.today().isoformat()
+        baseline = (date.today() - timedelta(days=4)).isoformat()
+        sync = self.create(baseline)
+        sync.control({'action': 'authorize', 'key': 'key-one'})
+        with patch.object(sync, '_save', side_effect=OSError('fictional')):
+            self.assertIn('save', sync.listener.receive(self.health_batch(baseline, today)).lower())
+        self.assertEqual(sync.control({'action': 'status'})['healthStart']['health'], baseline)
+        self.assertIn('received', sync.listener.receive(self.payload()).lower())
+        pending = sync.control({'action': 'status'})['pending']
+        sync.control({'action': 'ack', 'id': pending['id']})
+        self.assertEqual(sync.control({'action': 'status'})['healthStart']['health'], baseline)
+        sync.control({'action': 'revoke'})
+        self.assertNotIn('healthStart', sync.control({'action': 'status'}))
+
+    def test_revoke_retains_pending_without_restoring_revoked_checkpoint(self):
+        today = date.today().isoformat()
+        baseline = (date.today() - timedelta(days=4)).isoformat()
+        sync = self.create(baseline)
+        sync.control({'action': 'authorize', 'key': 'key-one'})
+        self.assertIn('received', sync.listener.receive(self.health_batch(baseline, today)).lower())
+        pending = sync.control({'action': 'status'})['pending']
+        sync.control({'action': 'revoke'})
+        self.assertEqual(sync.control({'action': 'status'})['pending']['id'], pending['id'])
+        sync.control({'action': 'ack', 'id': pending['id']})
+        self.assertNotIn('healthThrough', sync.state)
+        self.assertNotIn('healthStart', sync.control({'action': 'status'}))
+        self.assertEqual(sync.control({'action': 'authorize', 'key': 'key-two'})['healthStart']['health'], baseline)
+
+    def test_range_validation_and_preset_specific_receipts(self):
+        today = date.today()
+        baseline = (today - timedelta(days=4)).isoformat()
+        sync = self.create(baseline)
+        sync.control({'action': 'authorize', 'key': 'key-one'})
+        request = self.range_request()
+        self.assertEqual(sync.listener.receive(request.replace(b'\n', b'\r\n')),
+                         f'{baseline}|{(today - timedelta(days=5)).isoformat()}')
+        for invalid in (request + b'\n', request.replace(b'\n', b'\r'),
+                        request.replace(b'health', b'unknown'),
+                        request.replace(today.isoformat().encode(), b'2099-01-01')):
+            message = sync.listener.receive(invalid)
+            self.assertNotIn(baseline, message)
+            self.assertNotIn('pending', sync.control({'action': 'status'}))
+        wrong_start = (today - timedelta(days=3)).isoformat()
+        self.assertIn('invalid', sync.listener.receive(self.health_batch(wrong_start, today.isoformat())).lower())
+        self.assertNotIn('pending', sync.control({'action': 'status'}))
+        health = self.health_batch(baseline, today.isoformat())
+        self.assertIn('received', sync.listener.receive(health).lower())
+        pending = sync.control({'action': 'status'})['pending']
+        sync.control({'action': 'ack', 'id': pending['id']})
+        self.assertIn('applied', sync.listener.receive(health).lower())
+        activity = self.health_batch(baseline, today.isoformat(), preset='activity')
+        self.assertIn('received', sync.listener.receive(activity).lower())
+        pending = sync.control({'action': 'status'})['pending']
+        sync.control({'action': 'ack', 'id': pending['id']})
+        self.assertEqual(sync.control({'action': 'status'})['healthStart'], {'health': today.isoformat(), 'activity': today.isoformat()})
+
+    def test_failed_ack_and_invalid_batch_leave_pending_and_start_unchanged(self):
+        today = date.today().isoformat()
+        baseline = (date.today() - timedelta(days=3)).isoformat()
+        sync = self.create(baseline)
+        sync.control({'action': 'authorize', 'key': 'key-one'})
+        empty = f'Pacefold Health 2\nhealth\n{baseline}\n{today}\n'.encode()
+        for raw in (empty, self.health_batch(baseline, today) + b'x' * (256 * 1024)):
+            self.assertIn('invalid', sync.listener.receive(raw).lower())
+            self.assertNotIn('pending', sync.control({'action': 'status'}))
+            self.assertEqual(sync.control({'action': 'status'})['healthStart']['health'], baseline)
+        self.assertIn('received', sync.listener.receive(self.health_batch(baseline, today)).lower())
+        pending = sync.control({'action': 'status'})['pending']
+        with patch.object(sync, '_save', side_effect=OSError('fictional')):
+            with self.assertRaises(OSError):
+                sync.control({'action': 'ack', 'id': pending['id']})
+        self.assertEqual(sync.control({'action': 'status'})['pending']['id'], pending['id'])
+        self.assertEqual(sync.control({'action': 'status'})['healthStart']['health'], baseline)
 
     def test_opt_in_and_revocation_survive_restart(self):
         sync = self.create()

@@ -64,6 +64,14 @@ def wire_kind(data):
     if not isinstance(data, bytes) or len(data) > LIMIT:
         raise ValueError('Invalid transfer')
     sample = data[3:] if data.startswith(b'\xef\xbb\xbf') else data
+    if sample.startswith((b'Pacefold Health Range 1\n', b'Pacefold Health Range 1\r\n')):
+        if len(data) > 4096:
+            raise ValueError('Invalid transfer')
+        return 'healthRange'
+    if sample.startswith((b'Pacefold Health 2\n', b'Pacefold Health 2\r\n')):
+        if len(data) > HEALTH_LIMIT:
+            raise ValueError('Invalid transfer')
+        return 'health2'
     if sample.startswith(b'Pacefold Health 1\n') or sample.startswith(b'Pacefold Health 1\r\n'):
         if len(data) > HEALTH_LIMIT:
             raise ValueError('Invalid transfer')

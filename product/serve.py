@@ -367,6 +367,7 @@ def main(*, selected_only=False):
     try:
         history = {'apple': {}, 'strong': {}}
         sources = {}
+        export_date = []
         for name, path, reader, extension in (('apple', args.apple, apple.read_apple, '.xml'), ('strong', args.strong, strong.read_strong, '.csv')):
             if args.empty or path is None:
                 sources[name] = 'skipped'
@@ -377,7 +378,7 @@ def main(*, selected_only=False):
                     if not path.exists():
                         sources[name] = 'missing'
                         continue
-                    value = reader(path)
+                    value = reader(path, export_date_out=export_date) if name == 'apple' else reader(path)
                     json.dumps(value, allow_nan=False)
                     history[name] = value
                     sources[name] = 'ready'
@@ -426,7 +427,11 @@ def main(*, selected_only=False):
         if sys.platform == 'darwin':
             sync = None
             try:
-                sync = importlib.import_module('shortcut_sync').ShortcutSync(args.state)
+                receiver = importlib.import_module('shortcut_sync').ShortcutSync
+                if export_date and sources.get('apple') == 'ready':
+                    sync = receiver(args.state, export_date=export_date[0])
+                else:
+                    sync = receiver(args.state)
                 if args.shortcut_port is not None:
                     sync.port = args.shortcut_port
                 sync.start()
