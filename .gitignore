@@ -9,6 +9,7 @@
 /docs/adr/*
 !/docs/adr/0026-health-sample-check.html
 !/docs/adr/0028-incremental-health.html
+!/docs/adr/0029-personal-patterns.html
 !/docs/adr/0027-bounded-health-queries.html
 **/xcuserdata/
 **/DerivedData/
@@ -79,7 +80,9 @@
 !/docs/product/history.html
 !/docs/product/index.html
 !/docs/product/insights/0001-discovery.html
+!/docs/product/insights/first-view.html
 !/docs/product/insights/index.html
+!/docs/product/insights/patterns.html
 !/docs/product/journey/index.html
 !/docs/product/nutrition/0001-templates.html
 !/docs/product/nutrition/index.html
@@ -118,6 +121,10 @@
 !/product/live/insights/analysis.js
 !/product/live/insights/discovery.js
 !/product/live/insights/index.js
+!/product/live/insights/matched-view.js
+!/product/live/insights/matches.js
+!/product/live/insights/pattern-display.js
+!/product/live/insights/signals.js
 !/product/live/insights/model.js
 !/product/live/insights/style.css
 !/product/live/journey/compare.js
@@ -137,6 +144,7 @@
 !/product/live/today/evidence.js
 !/product/live/today/index.js
 !/product/live/today/priorities.js
+!/product/live/today/rhythm.js
 !/product/live/today/style.css
 !/product/live/training/analysis.js
 !/product/live/training/index.js
@@ -174,6 +182,7 @@
 !/product/testing/insights/discovery.test.mjs
 !/product/testing/insights/journey.html
 !/product/testing/insights/model.test.mjs
+!/product/testing/insights/patterns.test.mjs
 !/product/testing/journey.mjs
 !/product/testing/journey/compare.test.mjs
 !/product/testing/nutrition/browser.mjs

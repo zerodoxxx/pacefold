@@ -120,3 +120,159 @@
   .pf-today .daily-plan::before, .pf-today .fold-head[data-done]::after, .pf-today .fold-swatch[data-done]::after { background: CanvasText; clip-path: polygon(0 0, 100% 100%, 0 100%); filter: none; forced-color-adjust: none; }
   .pf-today .fold-swatch:not([data-row=none]) { forced-color-adjust: none; }
 }
+
+/* A daily action beside the most informative comparison from this record. */
+.pf-today { container: today / inline-size; }
+.pf-today .today-lead { display:grid; gap:var(--pf-space-5); align-items:start; }
+.pf-today .today-lead > * { min-width:0; }
+.pf-today .day-story { display:flex; flex-direction:column; justify-content:center; gap:12px; align-self:stretch; overflow-wrap:anywhere; }
+.pf-today .story-source { display:flex; align-items:center; gap:8px; color:var(--pf-lagoon); font-size:var(--pf-text-sm); line-height:1.35; font-weight:600; }
+.pf-today .story-source svg { flex:none; width:18px; height:18px; }
+.pf-today .story-title { max-width:36ch; font:500 clamp(1.55rem,3.3cqi,2.15rem)/1.1 var(--pf-font-title); letter-spacing:-.018em; text-wrap:pretty; }
+.pf-today .story-detail { max-width:62ch; font-size:var(--pf-text-md); }
+.pf-today .story-chart { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:20px; align-items:center; margin:0; }
+.pf-today .story-chart > div { position:relative; }
+.pf-today .story-chart > div::after { content:""; position:absolute; inset:50% 0 auto; border-top:1px solid var(--pf-line-strong); }
+.pf-today .story-chart svg { display:block; width:100%; height:54px; }
+.pf-today .story-chart figcaption { display:grid; font-size:var(--pf-text-xs); font-weight:550; color:var(--pf-muted); line-height:1.4; }
+.pf-today .story-chart figcaption span:first-child { color:var(--pf-lagoon); }
+.pf-today .story-chart figcaption span:nth-child(2) { color:var(--pf-wisteria); }
+.pf-today .pair-higher { fill:var(--pf-lagoon); }
+.pf-today .pair-lower { fill:var(--pf-wisteria); }
+.pf-today .pair-same { fill:var(--pf-ink); }
+.pf-today .story-footer { display:flex; align-items:center; flex-wrap:wrap; gap:4px 12px; color:var(--pf-muted); font-size:var(--pf-text-sm); }
+.pf-today .story-footer .pf-btn { gap:4px; padding-inline:0; }
+.pf-today .today-lead:has(.day-story) .plan-title { font-size:clamp(1.25rem,2.35cqi,1.55rem); line-height:1.22; }
+.pf-today > .today-lead + .next-steps { margin-top:var(--pf-space-3); }
+@container today (min-width: 44rem) {
+  .pf-today .today-lead:has(.day-story) { grid-template-columns: minmax(19rem, .85fr) minmax(0, 1.4fr); gap:clamp(24px,4cqi,44px); }
+  .pf-today .today-lead:has(.day-story) .daily-plan { align-self:stretch; }
+  .pf-today .today-lead:has(.plan-editor:not([hidden])) { grid-template-columns:1fr; }
+  .pf-today .today-lead:has(.plan-editor:not([hidden])) .day-story { padding-block:var(--pf-space-2); }
+}
+
+/* Time is the common axis. Amplitude and the trailing middle half are local to each row. */
+.pf-today .rhythm {
+  --name: 10.5rem; --value: 7.2rem; --end: 8.5rem; --gutter: 16px;
+  --plot-left:calc(var(--name) + var(--value) + 2 * var(--gutter));
+  --plot-right:calc(var(--end) + var(--gutter));
+  background:var(--pf-surface); margin-top:var(--pf-space-5); padding:20px 24px 12px;
+  border:1px solid var(--pf-line); border-radius:var(--pf-radius); font-size:var(--pf-text-sm);
+}
+.pf-today :is(.rhythm-head,.rhythm-foot,.rhythm-controls) { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:4px 12px; }
+.pf-today .rhythm-head { padding-bottom:var(--pf-space-3); }
+.pf-today .rhythm-head > div { min-width:0; }
+.pf-today .rhythm-period { font-size:var(--pf-text-sm); color:var(--pf-muted); margin-top:3px; }
+.pf-today .rhythm-jump { max-width:100%; padding-inline:0 4px; font-weight:500; font-size:var(--pf-text-sm); color:var(--pf-accent-ink); border-color:transparent; background:transparent; cursor:pointer; }
+.pf-today .rhythm-jump:hover { background:var(--pf-subtle); }
+.pf-today .rhythm-sources > summary { font-size:var(--pf-text-sm); padding-inline:0; }
+.pf-today .rhythm-sources[open] { flex:1 1 17rem; min-width:0; }
+.pf-today .rhythm-fields { display:grid; gap:12px; padding-bottom:8px; }
+.pf-today .rhythm-controls { flex-wrap:nowrap; gap:2px; }
+.pf-today .rhythm-controls button:first-child svg { transform:rotate(180deg); }
+.pf-today .rhythm-controls [aria-disabled=true] { color:var(--pf-muted); opacity:.55; cursor:default; }
+.pf-today .rhythm-foot { border-top:1px solid var(--pf-line); padding-top:8px; align-items:flex-start; }
+.pf-today .rhythm-foot .rhythm-method { flex:1 1 auto; }
+.pf-today .rhythm-foot .rhythm-method[open] { flex-basis:min(70%,36rem); }
+.pf-today .rhythm-method > summary { font-size:var(--pf-text-sm); padding-inline:0; }
+.pf-today .rhythm-method p + p { margin-top:8px; }
+.pf-today .rhythm-reference { margin:8px 0 12px; }
+.pf-today .rhythm-baseline { display:grid; gap:3px; padding-block:8px; border-top:1px solid var(--pf-line); overflow-wrap:anywhere; }
+.pf-today .rhythm-baseline strong { font-weight:600; }
+.pf-today .rhythm-graph { position:relative; }
+.pf-today :is(.rhythm-axis,.rhythm-row) { display:grid; grid-template-columns:var(--name) var(--value) minmax(0,1fr) var(--end); gap:var(--gutter); align-items:center; overflow-wrap:anywhere; }
+.pf-today .rhythm-axis { padding-block:6px; font-size:var(--pf-text-xs); color:var(--pf-muted); }
+.pf-today .rhythm-date { grid-column:1/3; color:var(--pf-ink); font-size:var(--pf-text-md); font-weight:600; }
+.pf-today .rhythm-ticks { position:relative; min-height:1.25em; }
+.pf-today .rhythm-ticks span { position:absolute; transform:translateX(-50%); white-space:nowrap; }
+.pf-today .rhythm-ticks span:first-child { transform:none; }
+.pf-today .rhythm-ticks span:last-child { transform:translateX(-100%); }
+.pf-today .rhythm-row { --color:var(--pf-accent); min-height:69px; padding-block:6px; border-top:1px solid var(--pf-line); }
+.pf-today .rhythm-row:is([data-signal=sleep],[data-signal=core],[data-signal=rem],[data-signal=deep],[data-signal=awake]) { --color:var(--pf-wisteria); }
+.pf-today .rhythm-row:is([data-signal=restingHR],[data-signal=respiratoryRate],[data-signal=walkingHR]) { --color:var(--pf-lagoon); }
+.pf-today .rhythm-row:is([data-signal=steps],[data-signal=distance],[data-signal=exercise]) { --color:var(--pf-food); }
+.pf-today :is(.rhythm-name,.rhythm-change) { display:grid; gap:2px; }
+.pf-today .rhythm-name strong { font-size:var(--pf-text-md); font-weight:550; }
+.pf-today :is(.rhythm-key,.rhythm-count,.rhythm-change) { text-align:right; }
+.pf-today :is(.rhythm-name span,.rhythm-change span,.rhythm-count) { font-size:var(--pf-text-xs); color:var(--pf-muted); }
+.pf-today .rhythm-value { font-size:1.08rem; line-height:1.22; font-weight:600; letter-spacing:-.02em; }
+.pf-today .rhythm-change strong { font-weight:550; }
+.pf-today .rhythm-plot { position:relative; height:56px; color:var(--color); }
+.pf-today .rhythm-plot svg { width:100%; height:100%; display:block; overflow:visible; }
+.pf-today .rhythm-plot path { fill:none; stroke:currentColor; stroke-width:1.75; stroke-linejoin:round; stroke-linecap:round; vector-effect:non-scaling-stroke; }
+.pf-today .rhythm-plot circle { fill:currentColor; }
+.pf-today .rhythm-plot .rhythm-band { fill:currentColor; fill-opacity:.1; stroke:none; }
+.pf-today .rhythm-plot .rhythm-median { stroke-width:1; stroke-dasharray:3 4; opacity:.55; }
+.pf-today .rhythm-plot .rhythm-gaps { stroke:var(--pf-line-strong); stroke-width:1.5; }
+.pf-today .rhythm-marker { position:absolute; left:var(--at); width:10px; height:10px; transform:translate(-50%,-50%); background:currentColor; border:2px solid var(--pf-surface); border-radius:50%; z-index:2; pointer-events:none; }
+.pf-today .rhythm-cursor { position:absolute; z-index:1; inset:0 var(--plot-right) 0 var(--plot-left); cursor:crosshair; touch-action:pan-y; }
+.pf-today .rhythm-cursor::after { content:""; position:absolute; inset:32px auto 0 var(--at); border-left:1px solid var(--pf-ink); opacity:.65; }
+.pf-today .rhythm-training { min-height:38px; }
+.pf-today .rhythm-training .rhythm-name { display:flex; align-items:center; gap:6px; }
+.pf-today .rhythm-training .rhythm-plot { height:18px; }
+.pf-today .rhythm-log { position:absolute; width:8px; height:8px; top:50%; transform:translate(-50%,-50%) rotate(45deg); border-radius:1.5px; background:var(--pf-ink); }
+@container today (max-width: 52rem) {
+  .pf-today .rhythm { --name:9rem; --value:5.3rem; --end:7.1rem; --gutter:10px; padding-inline:16px; }
+  .pf-today .rhythm-ticks span:nth-child(even) { display:none; }
+}
+@container today (max-width: 39rem) {
+  .pf-today .rhythm { padding:16px 12px 8px; --plot-left:0px; --plot-right:0px; }
+  .pf-today .rhythm-row { grid-template-columns:minmax(0,1.25fr) minmax(0,.9fr) minmax(0,1fr); gap:4px 6px; padding-block:10px 4px; }
+  .pf-today .rhythm-axis { grid-template-columns:1fr auto; gap:6px; }
+  .pf-today .rhythm-date { grid-column:1; }
+  .pf-today .rhythm-key { grid-area:1/2; }
+  .pf-today .rhythm-ticks { grid-column:1/-1; }
+  .pf-today .rhythm-name strong { font-size:var(--pf-text-sm); }
+  .pf-today .rhythm-value { font-size:var(--pf-text-md); text-align:center; }
+  .pf-today .rhythm-plot { grid-area:2/1/3/-1; height:46px; }
+  .pf-today .rhythm-log { width:6px; height:6px; }
+  .pf-today .rhythm-count { font-size:var(--pf-text-xs); }
+  .pf-today .rhythm-workout { text-align:center; }
+  .pf-today .rhythm-cursor::after { display:none; }
+  .pf-today .rhythm-plot::after { content:""; position:absolute; left:var(--at); inset-block:0; border-left:1px solid var(--pf-ink); opacity:.7; }
+  .pf-today .rhythm-head { padding-bottom:4px; }
+  .pf-today .rhythm-foot { gap:0; }
+}
+@container today (max-width: 30rem) {
+  .pf-today .today-lead:has(.day-story) .daily-plan { padding:16px 18px 10px; }
+  .pf-today .today-lead:has(.day-story) .plan-explanation { margin-top:4px; }
+  .pf-today .day-story { gap:10px; }
+  .pf-today .story-title { font-size:1.55rem; }
+  .pf-today .rhythm-head h2 { font-size:1.02rem; }
+}
+@media (forced-colors: active) {
+  .pf-today .story-chart path { fill:CanvasText; }
+  .pf-today .rhythm-plot path { stroke:CanvasText; }
+  .pf-today .rhythm-plot circle { fill:CanvasText; }
+  .pf-today .rhythm-log, .pf-today .rhythm-marker { background:CanvasText; forced-color-adjust:none; }
+}
+
+/* Hold the reference still while looking across the four days around a logged session. */
+.pf-today .rhythm-controls { flex-wrap:wrap; gap:6px 16px; justify-content:flex-start; }
+.pf-today .rhythm-paging { display:flex; align-items:center; gap:2px; }
+.pf-today .workout-description { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 16px; padding-block:8px 14px; }
+.pf-today .workout-description span, .pf-today .workout-caption { color:var(--pf-muted); }
+.pf-today .workout-table { width:100%; table-layout:fixed; border-collapse:collapse; font-size:var(--pf-text-sm); overflow-wrap:anywhere; }
+.pf-today .workout-table :is(th,td) { padding:12px 8px; text-align:center; font-weight:500; border-top:1px solid var(--pf-line); }
+.pf-today .workout-table th:first-child { width:21%; text-align:left; padding-inline-start:0; }
+.pf-today .workout-table :is(th,td):nth-child(3) { background:var(--pf-lagoon-tint); }
+.pf-today .workout-table :is(strong,span,small) { display:block; }
+.pf-today .workout-table :is(span,small) { margin-top:3px; color:var(--pf-muted); font-size:var(--pf-text-xs); }
+.pf-today .workout-table small { color:var(--pf-lagoon); font-weight:600; }
+.pf-today .workout-table :is(td,th) strong { font-weight:550; }
+.pf-today .workout-table tbody strong { font-size:var(--pf-text-md); }
+.pf-today .workout-table :is(th,td):last-child { border-left:1px solid var(--pf-line); }
+.pf-today .workout-caption { padding:12px 0; border-top:1px solid var(--pf-line); font-size:var(--pf-text-sm); }
+@container today (max-width:45rem) {
+  .pf-today .rhythm-controls { gap:4px; width:100%; justify-content:space-between; }
+  .pf-today .rhythm-modes button { padding-inline:9px; }
+  .pf-today .rhythm-paging button:last-child { padding-inline:4px; }
+  .pf-today .workout-table :is(tbody,thead) { display:block; }
+  .pf-today .workout-table tr { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .pf-today .workout-table :is(th,td) { font-size:var(--pf-text-xs); padding:8px 2px; min-width:0; }
+  .pf-today .workout-table tbody strong { font-size:var(--pf-text-sm); }
+  .pf-today .workout-table th:first-child { width:auto; grid-column:1/3; }
+  .pf-today .workout-table :is(td,th):last-child { grid-column:3/5; grid-row:1; border-left:none; text-align:right; }
+  .pf-today .workout-table tbody td:last-child strong { color:var(--pf-muted); }
+  .pf-today .workout-table tbody td:not(:last-child) { border-top:0; }
+}

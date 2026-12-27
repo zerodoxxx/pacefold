@@ -7,6 +7,9 @@ import assert from 'node:assert/strict';
 
 const dir = await mkdtemp(join(tmpdir(), 'pacefold-today-'));
 try {
+  for (const feature of ['insights', 'training', 'trends']) {
+    await cp(resolve('product/live', feature), join(dir, feature), {recursive:true});
+  }
   await cp(resolve('product/live/today'), join(dir, 'today'), {recursive: true});
   await mkdir(join(dir, 'transfer'));
   await cp(resolve('product/live/transfer/metrics.json'), join(dir, 'transfer', 'metrics.json'));
@@ -20,6 +23,9 @@ try {
   const parsed = spawnSync('python3', ['-B', '-c', 'import json, sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); from apple import read_apple; print(json.dumps(read_apple(Path(sys.argv[2]))["sleep"]))', resolve('product'), join(dir, 'sleep.xml')], {encoding:'utf8'});
   assert.equal(parsed.status, 0, parsed.stderr);
   await writeFile(join(dir, 'check.html'), `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="./base.css"><link rel="stylesheet" href="./ui.css"><link rel="stylesheet" href="./today/style.css"><div id="feature" class="pf-today"></div><pre id="result">pending</pre><script type="module">
+  // Make the full comparison graph a load dependency of this offline fixture.
+  // Otherwise Chrome can dump the document while the optional import is pending.
+  import './today/rhythm.js';
   import {mount} from './today/index.js';
   import {mount as mountProfile} from './profile/index.js';
   import {formatDay} from './ui.js';
@@ -35,6 +41,42 @@ try {
   const flush = () => new Promise(resolve => setTimeout(resolve, 0));
   const assert = (condition, message) => { if(!condition) throw Error(message) };
   try {
+    // A short phone sync must not take away the rest of a long Watch export.
+    {
+      const when = n => new Date(Date.UTC(2026,11,20-n)).toISOString().slice(0,10);
+      const vitals = Array.from({length:65},(_,i)=>({date:when(i+1),source:'Watch',metric:'restingHR',value:55,unit:'count/min'}));
+      const local = {...ctx,history:{apple:{vitals}},get:id=>id==='transfer'?{days:[{date:when(0),restingHeartRateBpm:70}]}:{}};
+      const leave = mount(host,local);
+      const view = () => host.querySelector('[data-signal=restingHR]');
+      assert(view().textContent.includes('70 bpm') && view().textContent.includes('0 of 28 days'),'phone used earlier Watch readings');
+      const control=host.querySelector('[data-focus=source-restingHR]');
+      control.value='Watch';
+      control.dispatchEvent(new Event('change',{bubbles:true}));
+      assert(view().textContent.includes('No data'),'source override filled a missing day');
+      key(host.querySelector('.rhythm-cursor'),'ArrowLeft');
+      assert(view().textContent.includes('55 bpm') && view().textContent.includes('28 of 28 days'),'calendar date and reference did not move together');
+      host.querySelector('[data-focus=earlier-window]').click();
+      assert(view().textContent.includes('55 bpm'),'earlier Watch window missing');
+      leave();
+    }
+    // A confirmed Strong transfer can change which action the visible evidence supports.
+    {
+      const when = n => new Date(Date.UTC(2026,11,20+n)).toISOString().slice(0,10);
+      const weeks=Array.from({length:17},(_,i)=>7*(i-16));
+      const transferCtx={...ctx,get:id=>id==='today'?{days:{[date]:{energy:'High'}}}:{},history:{apple:{
+        steps:weeks.map(n=>({date:when(n),source:'Watch',count:4000})),
+        vitals:weeks.slice(0,-1).map((n,i)=>({date:when(n+1),source:'Watch',metric:'restingHR',value:i%2?60:64,unit:'count/min'}))
+      },strong:{sessions:[]}}};
+      const leave=mount(host,transferCtx);
+      assert(!host.querySelector('.day-story .story-chart'),'workouts inferred from the Watch');
+      const energy=host.querySelector('[name=energy][value=Steady]');energy.click();
+      transferCtx.history.strong.sessions=weeks.filter((n,i)=>i%2===0).map(n=>({start:when(n)+' 09:00:00',sets:[{exercise:'Press'}]}));
+      window.dispatchEvent(new Event('pacefold-transfer-updated'));
+      assert(host.querySelector('.day-story .story-chart') && host.querySelector('.plan-title').textContent.includes('energy'),'the action still describes the old history after transfer');
+      assert(host.querySelector('[name=energy][value=Steady]').checked,'live history update lost a check-in draft');
+      host.querySelector('[name=energy][value=High]').click();
+      leave();
+    }
     for (const [days, expected] of [
       [{'2026-12-01':{plan:'Walk'}}, true],
       [{'2026-12-01':{habits:{eveningWalk:false}}}, true],
@@ -220,6 +262,6 @@ try {
   </script>`.replace('__SLEEP__', parsed.stdout.trim()));
   const browser = spawnSync(process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new','--disable-gpu','--no-first-run','--allow-file-access-from-files',...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []),`--user-data-dir=${join(dir, 'profile')}`,'--virtual-time-budget=3000','--dump-dom',pathToFileURL(join(dir,'check.html')).href], {encoding:'utf8', timeout: 20000});
   assert.equal(browser.status, 0, browser.stderr.slice(-500));
-  assert.match(browser.stdout, /<pre id="result">PASS synthetic daily journey<\/pre>/, browser.stdout.slice(-1200));
+  assert.equal(browser.stdout.match(/<pre id="result">([^<]*)<\/pre>/)?.[1], 'PASS synthetic daily journey');
   console.log('PASS synthetic daily journey');
 } finally { await rm(dir, {recursive:true, force:true}); }

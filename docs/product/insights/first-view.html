@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="../../docs.css"><title>The first look at a health record | Pacefold</title></head>
+<body><header class="top"><a href="../index.html">Mac app</a><nav aria-label="Documentation"><a href="../use.html">Guide</a><a href="patterns.html">Personal patterns</a></nav></header><main>
+<p class="kicker">Mac app assessment, 28 December 2026</p><h1>What was missing on first open?</h1>
+<p class="lead">The app could tell someone to take a walk while leaving their most useful evidence several clicks away. The questions below guided the changes to Today and Insights.</p>
+<section><h2>How does this day compare with my own history?</h2>
+<p>The weekly strip compared each reading with the largest value that week. That shows variation, but a single large day can make every other one look small. The latest sleep and step medians were tucked inside a disclosure. Heart readings were in a separate chart.</p>
+<p><a href="../today/index.html">Today</a> now lines up measurements and logged workouts by date. The reference is local to each day. You can see the usual spread, how far each reading was from its earlier median and which dates are missing. No population target is implied.</p></section>
+<section><h2>What happened around a workout?</h2>
+<p>Training could describe sets and comparable loads. Trends could split one measurement between dates with and without a log. Neither showed the actual sequence around one session.</p>
+<p>Workouts now puts the previous day, the workout date and the next two days side by side. The same reference applies to all four. Start time, approximate movement groups and nearby workouts stay visible. A long series of sessions can include very different routines.</p></section>
+<section><h2>Does the difference survive a fairer comparison?</h2>
+<p>Comparing every workout day with every other day can pick up a weekly routine. The older patterns also favored the groups with more records, even when an apparent difference was small or changed direction.</p>
+<p><a href="patterns.html">Matched weekdays</a> keep dates close and use a single source per measurement. You can see the difference before a workout, count contrary examples, compare earlier and later pairs and narrow the match by prior sleep. The two-reading breakdown uses exactly the same dates. A high count for each reading on its own would not establish that they occurred together.</p></section>
+<section><h2>What can I learn from an incomplete record?</h2>
+<p>With only Watch readings, the old discovery could open on an unanswered habit. The new weekday view works from a single series. You can see the latest dated observation straight away. A weekday needs three readings before it gets a median. If the record is old, the date stays attached to the observation.</p></section>
+<section><h2>What is still out of reach?</h2>
+<ul>
+<li><strong>Sleep timing.</strong> The Mac export reader merges asleep intervals into daily totals. Those totals include naps. They cannot identify a bedtime shift, the main sleep period or sleep onset after a particular session.</li>
+<li><strong>Exercise intensity and recovery.</strong> A Strong set count cannot establish effort. The export can lack load units. The app has no aligned, minute-by-minute heart-rate trace around each set. It cannot reconstruct heart-rate recovery from daily medians.</li>
+<li><strong>Comparable measurement conditions.</strong> A daily value alone cannot say when a watch was worn, how often it sampled or why a reading is missing. Some additional fields are available only after a <a href="../apple/health-sync.html">confirmed phone transfer</a>. A metric listed in an export inventory need not have a usable daily series.</li>
+<li><strong>What caused a difference.</strong> Repeated dates share routines. Matching a weekday and checking prior sleep leave other explanations open. A recorded association cannot tell someone how hard to train or whether they are ill.</li>
+</ul>
+<p>More precise timing and session-level data would require a separate decision about what the importer retains and passes to the app. The current views use the existing local data. See <a href="../../adr/0029-personal-patterns.html">decision 0029</a>.</p></section>
+<section><h2>Why those limits matter</h2>
+<p>Apple describes how it estimates <a href="https://developer.apple.com/documentation/healthkit/hkquantitytypeidentifier/restingheartrate">resting heart rate</a> from observations across the day. It also explains how <a href="https://support.apple.com/en-nz/120277">background heart-rate intervals vary</a>. An <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC8114402/">introduction to single-person observational analysis</a> discusses time trends and dependence between successive observations. The matching windows and minimum counts control what the app displays. They have no clinical meaning.</p></section>
+<p><a href="../use.html">Use Pacefold on your Mac</a></p></main></body></html>

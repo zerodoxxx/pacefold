@@ -297,5 +297,6 @@ main#content:focus-visible { box-shadow: inset 0 3px var(--pf-focus); }
   @keyframes pf-page-in { from { opacity: 0; transform: translateY(6px); } }
 }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  /* A tiny transition on every element still staggers inherited text and surface colors. */
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition: none !important; }
 }

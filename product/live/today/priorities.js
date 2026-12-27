@@ -40,6 +40,13 @@ export function priorities({date, profile = {}, day = {}, summaries = {}, eviden
     add(clean(profile.fallback) ? profile.fallback : 'Set aside five minutes for a walk or a pause', day.energy === 'Low' ? 'You reported low energy today. A smaller action may fit.' : 'You chose five minutes as your available time.', null, 'constraint');
   }
   const training = summaries.training;
+  const matched = evidence.matchedTraining;
+  if (recent(matched?.date) && now-dayNumber(matched.date)<7 && matched.date < date && count(matched.pairs) && matched.pairs >= 8) {
+    const action = dayNumber(date)-dayNumber(matched.date) === 1
+      ? 'Notice your energy the day after training'
+      : 'Set a reminder to check your energy after your next workout';
+    add(action, `You have ${matched.pairs} matched weekday pairs and a workout logged on ${dayLabel(matched.date)}. Notice how you feel at the same time on each day. A check-in is optional.`, 'insights', 'Training');
+  }
   if (recent(training?.asOf) && count(training.comparableLifts) && training.comparableLifts > 0 && count(training.decliningLifts) && training.decliningLifts <= training.comparableLifts) {
     add('Set out what you need for your next short training session', `As of ${dayLabel(training.asOf)}, ${training.decliningLifts} of ${training.comparableLifts} comparable lifts were lower. Choose a session that fits today.`, 'training', 'Training');
   }

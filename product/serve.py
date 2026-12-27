@@ -27,6 +27,8 @@ ASSETS.update({f'/{path}': path for path in (
     'insights/model.js', 'insights/analysis.js', 'trends/analysis.js', 'today/evidence.js',
     'quit/model.js', 'transfer/data.js', 'today/daily.js', 'today/fold-strip.js', 'nutrition/model.js',
     'journey/compare.js', 'training/analysis.js', 'insights/discovery.js',
+    'insights/signals.js', 'insights/matches.js', 'insights/pattern-display.js',
+    'insights/matched-view.js', 'today/rhythm.js',
     'nutrition/templates.js', 'nutrition/suggestions.js', 'today/priorities.js', 'coach/context.js', 'quit/patterns.js', 'phone-sync.js', 'shortcut-setup.js', 'ui.js', 'icons.js', 'palette.js', 'transfer/metrics.json',
 )})
 SHORTCUTS = {

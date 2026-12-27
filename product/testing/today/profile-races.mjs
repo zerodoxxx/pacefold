@@ -7,6 +7,9 @@ import assert from 'node:assert/strict';
 
 const dir = await mkdtemp(join(tmpdir(), 'pacefold-profile-'));
 try {
+  for (const feature of ['insights', 'training', 'trends']) {
+    await cp(resolve('product/live', feature), join(dir, feature), {recursive:true});
+  }
   await cp(resolve('product/live/today'), join(dir, 'today'), {recursive:true});
   await cp(resolve('product/live/profile'), join(dir, 'profile'), {recursive:true});
   await mkdir(join(dir, 'transfer'));
@@ -15,6 +18,8 @@ try {
   await cp(resolve('product/live/nutrition/model.js'), join(dir, 'nutrition', 'model.js'));
   for (const file of ['ui.js', 'icons.js', 'base.css', 'ui.css']) await cp(resolve('product/live', file), join(dir, file));
   await writeFile(join(dir, 'check.html'), `<!doctype html><meta charset="utf-8"><div id="feature"></div><pre id="result">pending</pre><script type="module">
+    // Resolve the optional graph before Chrome snapshots the offline fixture.
+    import './today/rhythm.js';
     import {mount as profile} from './profile/index.js';
     import {mount as today} from './today/index.js';
     const host = document.querySelector('#feature'), errors = [];

@@ -3,6 +3,8 @@
 <link rel="stylesheet" href="../../live/base.css"><link rel="stylesheet" href="../../live/ui.css"><link rel="stylesheet" href="../../live/insights/style.css"></head>
 <body><p id="result">RUNNING</p><div class="pf-insights"></div>
 <script type="module">
+// Resolve the optional graph before Chrome snapshots the offline fixture.
+import '../../live/insights/matched-view.js';
 import {mount} from '../../live/insights/index.js';
 import {formatRange} from '../../live/ui.js';
 const host = document.querySelector('.pf-insights');
@@ -156,6 +158,24 @@ try {
   check(!host.textContent.includes('100% High'), 'invalid dates retain a stale comparison');
   click('Reset view');
   check(field('Comparison').value === 'eveningWalk|energy' && host.textContent.includes('Low 0, Steady 0, High 6'), 'reset did not restore comparison');
+  cleanup();
+  // An import can arrive while the experiment is being edited. The source and
+  // calendar must update without turning the draft into a save or a stale result.
+  let transfer={};
+  const vitals=[1,8,15].map(n=>({date:day(n),source:evil,metric:'restingHR',unit:'count/min',value:60}));
+  cleanup=mount(host,{...discoveryCtx,history:{apple:{vitals}},get:id=>id==='transfer'?transfer:{}});
+  const weekday=()=>host.querySelector('.weekday-view');
+  check(weekday().open && weekday().innerText.includes('60 bpm') && !host.querySelector('img'),'Watch-only history was hidden or interpreted as markup');
+  check(!host.innerText.includes('Morning caffeine'),'unanswered habit appeared as a finding');
+  click('Explore an experiment');
+  set('Experiment start',day(3));
+  transfer={days:[{date:day(22),restingHeartRateBpm:72}]};
+  window.dispatchEvent(new Event('pacefold-transfer-updated'));
+  set('Resting heart rate source','iPhone transfer');
+  check(weekday().innerText.includes('72 bpm') && !weekday().innerText.includes('60 bpm'),'transfer observation mixed with the Watch');
+  check(field('Experiment start').value===day(3) && !saves,'a source update lost or saved an open experiment');
+  click('Reset view');
+  check(weekday().innerText.includes('60 bpm') && !weekday().innerText.includes('72 bpm'),'reset did not choose the best covered source');
   cleanup();
   result.textContent = 'PASS';
 } catch (error) { result.textContent = 'FAIL: '+error.message; }
