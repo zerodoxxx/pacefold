@@ -1,7 +1,10 @@
 import {prepareContext, analyze, compareExperiment, shift} from './analysis.js';
-import {toast, openPanel, closePanel, formatDay, formatRange} from '../ui.js';
+import {toast, openPanel, closePanel, formatDay, formatRange, patternRecovery} from '../ui.js';
 import {icon} from '../icons.js';
 export {summarize} from './analysis.js';
+
+// A missing optional chart must not prevent discovery or editing an experiment.
+const [signals, matched] = await Promise.all([import('./signals.js'), import('./matched-view.js')]).catch(()=>[]);
 
 const el = (tag, text, cls) => {
   const node = document.createElement(tag);
@@ -26,7 +29,17 @@ const disclosure = (summary, cls, kind = 'pf-disclosure') => {
 };
 
 export function mount(host, ctx) {
-  const data = prepareContext(ctx);
+  // Include measurements in the local explorer only. The summary used by Coach is unchanged.
+  let data, record;
+  function readHistory() {
+    data = prepareContext(ctx);
+    if (!signals) return;
+    record = signals.signalRecord(ctx,data);
+    const bounds = [data.from,data.to,record.from,record.to].filter(Boolean).sort();
+    data.from = bounds[0] || null;
+    data.to = bounds.at(-1) || null;
+  }
+  readHistory();
   let saved = ctx.get('insights')?.experiment || null;
   let alive = true, saving = false;
   const now = new Date(`${ctx.today()}T12:00:00`);
@@ -73,7 +86,7 @@ export function mount(host, ctx) {
 
   host.replaceChildren();
   const heading = el('header', null, 'pf-page-header');
-  heading.append(el('h1', 'Insights'), el('p', 'Find patterns in your records and choose a small routine to try.'));
+  heading.append(el('h1', 'Insights'), el('p', 'Compare similar days and see what changed around them.'));
   host.append(heading);
   const controls = section('Time period');
   controls.firstChild.remove();
@@ -92,9 +105,30 @@ export function mount(host, ctx) {
   const to = dateField(controlsGrid, 'To', data.to);
   const source = select(controlsGrid, 'Step source', data.sources.length ? data.sources.map(x => [x, x]) : [['', 'No step source']]);
   const sleepSource = select(controlsGrid, 'Sleep source', data.sleepSources.length ? data.sleepSources.map(x => [x, x]) : [['', 'No sleep source']]);
+  const vitalInputs = new Map();
+  function vitalSources() {
+    if (!record) return;
+    for (const key of ['restingHR','hrvSDNN','respiratoryRate','vo2max','weight']) {
+      const names = [...(record.sources.get(key)?.keys() || [])];
+      let input = vitalInputs.get(key);
+      if (!input && names.length < 2) continue;
+      if (!input) {
+        input = select(controlsGrid, signals.SIGNALS[key].label + ' source', []);
+        input.addEventListener('change',render);
+        vitalInputs.set(key,input);
+      }
+      const previous = input.value;
+      input.replaceChildren(new Option('Most recorded days',''),...names.map(name=>new Option(name,name)));
+      if (names.includes(previous)) input.value = previous;
+      input.parentElement.hidden = names.length < 2;
+    }
+  }
+  vitalSources();
   const reset = button('Reset view', 'quiet'); adjustments.append(reset);
   const notice = el('p', '', 'ins-status'); notice.setAttribute('role', 'status'); controls.append(notice);
 
+  const matches = matched?.matchedView(now);
+  host.append(matches?.element ?? patternRecovery());
   const discovery = section('A pattern to explore');
   discovery.classList.add('ins-idea');
   discovery.dataset.panelGroup = '';
@@ -167,14 +201,13 @@ export function mount(host, ctx) {
   let selection = '';
 
   const overview = section('Your recorded days');
-  host.insertBefore(adjustments, overview);
   overview.classList.add('ins-overview');
   const routine = section('Training and movement');
   const sleep = section('Sleep and the following day');
   const consistency = section('Training consistency');
   const lift = section('Strength over time');
   const liftControls = el('div', null, 'ins-controls'); lift.append(liftControls);
-  const exerciseChoices = [...data.exercises.keys()];
+  let exerciseChoices = [...data.exercises.keys()];
   const exercise = select(liftControls, 'Exercise', exerciseChoices.length ? exerciseChoices.map(x => [x, x]) : [['', 'No exercises']]);
   const reps = select(liftControls, 'Repetitions', []);
   const liftResult = el('div'); lift.append(liftResult);
@@ -242,7 +275,8 @@ export function mount(host, ctx) {
     sleep:[`on days with at least ${split} of sleep`, `on days with less than ${split} of sleep`]
   })[item.factor];
   function renderDiscovery(discovered, invalid = false) {
-    const choices = discovered?.comparisons || [];
+    const choices = (discovered?.comparisons || []).filter(item=>item.first.n+item.second.n>0);
+    discovery.querySelector('h2').textContent = choices.length ? 'A pattern to explore' : 'Personal experiment';
     const previous = selection;
     comparison.replaceChildren();
     for (const item of choices) {
@@ -256,7 +290,8 @@ export function mount(host, ctx) {
     discoveryTopic.hidden = !choices.length;
     resetNode(discoveryResult);
     if (!choices.length) {
-      discoveryResult.append(el('p', invalid ? 'Choose valid dates ending no later than yesterday.' : 'More recorded days are needed to find a pattern.'));
+      if (invalid) discoveryResult.append(el('p','Choose valid dates ending no later than yesterday.'));
+      else if (!saved) discoveryResult.append(el('p','Choose a routine to try. Optional check-ins on Today can also connect your habits with energy and sleep.'));
       return;
     }
     const item = choices.find(row => `${row.factor}|${row.outcome}` === selection);
@@ -269,7 +304,8 @@ export function mount(host, ctx) {
     discoveryTopic.textContent = `${factorNames[item.factor]} and ${item.factor === 'sleep' ? 'same-day' : 'next-day'} ${outcomeNames[item.outcome]}`;
     let contrast = '';
     if (item.difference === null) {
-      finding.append(el('p', `${labels[0]}: ${item.first.n} paired days. ${labels[1]}: ${item.second.n} paired days.`));
+      const count = n => `${n} paired ${n===1 ? 'day' : 'days'}`;
+      finding.append(el('p', `${labels[0]}: ${count(item.first.n)}. ${labels[1]}: ${count(item.second.n)}.`));
       finding.append(el('p', 'At least five paired days in each group are needed to show a comparison.'));
     }
     else {
@@ -328,7 +364,10 @@ export function mount(host, ctx) {
     for (const node of [overview, routine, sleep, consistency, liftResult, model]) {
       if (node === liftResult) resetNode(node); else while (node.children.length > 1) node.lastChild.remove();
     }
-    const result = analyze(data, {from: from.value, to: to.value, source: source.value, sleepSource: sleepSource.value, exercise: exercise.value, reps: reps.value === '' ? null : Number(reps.value)});
+    const filters = {from:from.value, to:to.value, source:source.value, sleepSource:sleepSource.value};
+    const result = analyze(data, {...filters, exercise: exercise.value, reps: reps.value === '' ? null : Number(reps.value)});
+    const sources = Object.fromEntries([...vitalInputs].filter(([,input])=>input.value).map(([key,input])=>[key,input.value]));
+    matches?.update(record, result && {...filters,sources});
     for (const node of [overview, routine, sleep, consistency, lift, model]) node.hidden = !hasHistory || !result;
     renderDiscovery(result?.discovery, hasHistory && !result);
     if (!data.from || !data.to) {
@@ -342,9 +381,13 @@ export function mount(host, ctx) {
       presets.hidden = true; adjustments.hidden = true; advanced.hidden = true;
       renderExperiment(); return;
     }
+    controls.classList.remove('pf-empty');
+    controls.querySelector('[data-open-history]')?.remove();
+    presets.hidden = adjustments.hidden = advanced.hidden = false;
     if (!result) { rangeSummary.textContent = ''; presets.querySelectorAll('button').forEach(preset => preset.setAttribute('aria-pressed', 'false')); notice.textContent = 'Choose valid dates in order, ending no later than yesterday.'; renderExperiment(); return; }
     notice.textContent = '';
-    rangeSummary.textContent = `${dateRange(from.value, to.value)}. Steps from ${source.value || 'no source'}, sleep from ${sleepSource.value || 'no source'}.`;
+    const origins = [source.value && `Steps from ${source.value}`, sleepSource.value && `Sleep from ${sleepSource.value}`].filter(Boolean);
+    rangeSummary.textContent = [dateRange(from.value,to.value), ...origins].join('. ') + '.';
     for (const preset of presets.querySelectorAll('button[data-days]')) {
       const days = preset.dataset.days;
       const selected = days === 'all'
@@ -437,7 +480,13 @@ export function mount(host, ctx) {
   sleepSource.addEventListener('change', () => { automaticSleep = false; render(); });
   reps.addEventListener('change', render);
   exercise.addEventListener('change', () => { updateReps(); render(); });
-  reset.addEventListener('click', () => { selection = ''; from.value = data.from || ''; to.value = data.to || ''; automaticSteps = automaticSleep = true; chooseSources(); exercise.value = exerciseChoices[0] || ''; updateReps(false); adjustments.open = false; render(); });
+  reset.addEventListener('click', () => {
+    matches?.reset();
+    for (const input of vitalInputs.values()) input.value='';
+    selection = ''; from.value = data.from || ''; to.value = data.to || ''; automaticSteps = automaticSleep = true;
+    chooseSources(); exercise.value = exerciseChoices[0] || ''; updateReps(false); adjustments.open = false; render();
+    presets.querySelector('[data-days=all]').focus({preventScroll:true});
+  });
   const busy = on => {
     if (on) save.setAttribute('aria-busy', 'true'); else save.removeAttribute('aria-busy');
     cancel.disabled = close.disabled = on;
@@ -464,7 +513,26 @@ export function mount(host, ctx) {
       if (alive) expStatus.textContent = 'Could not save. Your entered values are still here and the previous saved experiment is unchanged.';
     } finally { if (alive) { saving = false; busy(false); } }
   });
+  function refreshHistory() {
+    const all = !data.from || (from.value===data.from && to.value===data.to);
+    readHistory();
+    if (all) {from.value=data.from || ''; to.value=data.to || '';}
+    const refill = (input,names,empty) => {
+      const previous=input.value;
+      input.replaceChildren(...(names.length ? names.map(name=>new Option(name,name)) : [new Option(empty,'')]));
+      if (names.includes(previous)) input.value=previous;
+      return names.includes(previous);
+    };
+    if (!refill(source,data.sources,'No step source')) automaticSteps=true;
+    if (!refill(sleepSource,data.sleepSources,'No sleep source')) automaticSleep=true;
+    source.parentElement.hidden = data.sources.length < 2;
+    sleepSource.parentElement.hidden = data.sleepSources.length < 2;
+    exerciseChoices = [...data.exercises.keys()];
+    refill(exercise,exerciseChoices,'No exercises');
+    updateReps(); vitalSources(); chooseSources(); render();
+  }
+  window.addEventListener('pacefold-transfer-updated',refreshHistory);
   chooseSources();
   render();
-  return () => { alive = false; host.replaceChildren(); };
+  return () => { alive = false; window.removeEventListener('pacefold-transfer-updated',refreshHistory); host.replaceChildren(); };
 }

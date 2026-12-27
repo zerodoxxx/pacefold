@@ -2,9 +2,11 @@ import {renderEvidence, readings} from './evidence.js';
 import {saveDay, setHabit} from './daily.js';
 import {priorities, weekReview} from './priorities.js';
 import {describeValue, foldStrip, weekData} from './fold-strip.js';
-import {closePanel, formatDay, openPanel, toast} from '../ui.js';
+import {closePanel, formatDay, openPanel, patternRecovery, toast} from '../ui.js';
 import {icon} from '../icons.js';
 export {summarize} from './evidence.js';
+
+const rhythm = await import('./rhythm.js').catch(()=>null);
 
 const el = (tag, text, cls) => {
   const node = document.createElement(tag);
@@ -83,7 +85,10 @@ export function mount(host, ctx) {
   const safeSummary = id => { try { return ctx.summary(id); } catch { return null; } };
   const summaryIds = ['training', 'nutrition', 'quit', 'insights', 'trends'];
   let summaries = Object.fromEntries(summaryIds.map(id => [id, safeSummary(id)]));
-  const evidence = readings(ctx);
+  let evidence = readings(ctx);
+  const calendarState = {page:0, index:27, more:false};
+  const comparisons = () => rhythm?.personalView(ctx,calendarState) ?? {};
+  let personal = comparisons();
 
   function dayChanged() {
     const saved = journal.days[date] || {};
@@ -91,7 +96,10 @@ export function mount(host, ctx) {
       JSON.stringify(draft[key]) !== JSON.stringify(saved[key]));
   }
 
-  function ideas() { return priorities({date, profile: journal.profile, day: draft, summaries, evidence}); }
+  function ideas() {
+    return priorities({date, profile:journal.profile, day:draft, summaries,
+      evidence:{...evidence,matchedTraining:personal.matchedTraining}});
+  }
 
   async function persist(work, message, onSuccess = () => {}) {
     if (busy) return;
@@ -410,9 +418,14 @@ export function mount(host, ctx) {
     const readingsDetails = el('details', null, 'pf-disclosure readings-details'); readingsDetails.open = readingsOpen;
     readingsDetails.addEventListener('toggle', () => { if (readingsDetails.isConnected) readingsOpen = readingsDetails.open; });
     readingsDetails.append(el('summary', 'Latest readings'), makeEvidence());
-    host.append(plan);
-    if (editor) host.append(editor);
-    host.append(links, weekly, checkinSection, readingsDetails, history);
+    const leadArea = el('div',null,'today-lead');
+    leadArea.append(plan);
+    if (editor) leadArea.append(editor);
+    if (personal.story) leadArea.append(personal.story);
+    host.append(leadArea,links);
+    if (!rhythm) host.append(patternRecovery());
+    if (personal.calendar) host.append(personal.calendar);
+    host.append(weekly, checkinSection, readingsDetails, history);
 
     // Reopen the surfaces that were open before this render, without taking focus or scrolling.
     const outside = document.activeElement;
@@ -463,6 +476,35 @@ export function mount(host, ctx) {
     return section;
   }
   function refreshEvidence() {
+    // Only the mounted day owns this host during a navigation or a remount.
+    if (!strip || !host.contains(strip.element)) return;
+    const previous = personal;
+    const previousIdeas = ideas();
+    evidence = readings(ctx);
+    summaries = Object.fromEntries(summaryIds.map(id => [id, safeSummary(id)]));
+    personal = comparisons();
+    // Apply plan must save the suggestion that goes with the refreshed evidence.
+    // Rebuild a changed proposal from the in-memory draft, keeping the text selection.
+    if (!busy && (customOpen || !text(journal.days[date]?.plan).trim()) &&
+        JSON.stringify(previousIdeas)!==JSON.stringify(ideas())) {
+      const active = document.activeElement;
+      const selection = active?.name==='plan' && host.contains(active)
+        ? [active.selectionStart,active.selectionEnd,active.selectionDirection] : null;
+      render();
+      if (selection) host.querySelector('[name=plan]')?.setSelectionRange(...selection);
+      return;
+    }
+    const lead = host.querySelector('.today-lead');
+    const focus = document.activeElement?.dataset.focus;
+    const restore = previous.calendar?.contains(document.activeElement) || previous.story?.contains(document.activeElement);
+    previous.story?.remove();
+    previous.calendar?.remove();
+    if (personal.story) lead.append(personal.story);
+    if (personal.calendar) host.querySelector('.next-steps').after(personal.calendar);
+    if (restore) {
+      const target = [...host.querySelectorAll('[data-focus]')].find(node=>node.dataset.focus===focus && !node.hidden);
+      (target || personal.calendar?.querySelector('[role=slider]') || host.querySelector('.daily-plan button'))?.focus({preventScroll:true});
+    }
     const current = host.querySelector('.readings-details .evidence');
     if (current) {
       const compareFocused = current.contains(document.activeElement) && document.activeElement.textContent === 'Compare periods';

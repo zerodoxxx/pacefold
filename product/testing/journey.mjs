@@ -244,6 +244,77 @@ try {
   assert.match(loadedHistory, /Export All Health Data/, 'Loaded sources still show export instructions');
   assert.match(loadedHistory, /Choose Pacefold Exports.command/, 'Loaded sources still show launcher instructions');
   assert.match(loadedHistory, /Source loaded/, 'Loaded sources are identified');
+
+  // Reading files through the Mac service catches omitted modules and a broken handoff
+  // between a dated Today observation and the evidence a person can check in Insights.
+  const stamp = n => new Date(Date.UTC(2024,0,1+n)).toISOString().slice(0,10);
+  const measurements = [], workouts = ['Date,Workout Name,Exercise Name,Weight,Reps'];
+  const record = (kind,unit,value,offset) => {
+    measurements.push(`<Record type="HKQuantityTypeIdentifier${kind}" sourceName="Fictional &lt;img&gt; Watch" unit="${unit}" value="${value}" startDate="${stamp(offset)} 10:00:00 +0000" endDate="${stamp(offset)} 10:30:00 +0000"/>`);
+  };
+  for (let week=0; week<=16; week++) {
+    const monday=week*7;
+    record('StepCount','count',5000,monday);
+    if (week%2===0) workouts.push(stamp(monday)+' 10:00:00,Session,Press,20,5');
+    if (week===16) continue;
+    record('RestingHeartRate','count/min',week%2 ? 60 : 64,monday+1);
+    record('HeartRateVariabilitySDNN','ms',week%2 ? 55 : 49,monday+1);
+    record('RestingHeartRate','count/min',60,monday-1);
+  }
+  await stop(server);
+  await writeFile(apple,'<HealthData>'+measurements.join('')+'</HealthData>');
+  await writeFile(strong,workouts.join('\n')+'\n');
+  started = await startServer(['--apple',apple,'--strong',strong]);
+  server = started.child;
+  allowedOrigins.add(new URL(started.url).origin);
+  const beforeExplore = saves();
+  // A still-running service can serve the new entry points while refusing a
+  // newly added shared helper. That used to make both entire pages unavailable.
+  await send('Network.setBlockedURLs',{urls:[started.url+'insights/signals.js']});
+  await navigate(started.url);
+  await waitFor(()=>!!document.querySelector('.pf-today h1'),'Today during an update');
+  assert.equal(await evaluate(()=>!!document.querySelector('.daily-plan') && !!document.querySelector('.checkin')),true,
+    'Today must keep its plan and check-in when a comparison helper is missing');
+  assert.equal(await evaluate(()=>document.querySelector('[data-pattern-recovery] summary')?.checkVisibility()),true);
+  await clickText('Today’s check-in','summary');
+  assert.equal(await evaluate(()=>document.querySelector('.checkin [name=energy]')?.checkVisibility()),true);
+  await clickText('Insights','a');
+  await waitFor(()=>!!document.querySelector('.pf-insights h1'),'Insights during an update');
+  assert.equal(await evaluate(()=>!!document.querySelector('.ins-idea') && !!document.querySelector('.ins-experiment')),true,
+    'The original comparisons and experiment must still be available');
+  await clickText('Explore an experiment');
+  assert.equal(await evaluate(()=>document.querySelector('.ins-experiment')?.checkVisibility()),true);
+  await clickText('Cancel','.ins-experiment button');
+  await evaluate(()=>document.querySelector('[data-pattern-recovery] summary')?.click());
+  assert.match(await evaluate(()=>document.querySelector('[data-pattern-recovery]')?.innerText || ''),/Stop Pacefold.command/);
+  await send('Network.setBlockedURLs',{urls:[]});
+  await navigate(started.url+'index.html');
+  await waitFor(()=>!!document.querySelector('.day-story'),'matched observation from fictional imports');
+  assert.equal(await evaluate(()=>!!document.querySelector('[data-pattern-recovery]')),false);
+  const finding = await evaluate(()=>document.querySelector('.day-story h2').textContent);
+  assert.match(finding,/4 bpm higher/);
+  assert.equal(await evaluate(()=>document.querySelector('.day-story').textContent.includes('2024') && !document.querySelector('.day-story img')),true,'The year and source stay visible as text');
+  await clickText('Workouts','.rhythm button');
+  assert.equal(await evaluate(()=>document.querySelector('.workout-table')?.checkVisibility() && document.documentElement.scrollWidth<=innerWidth),true,'Inspect an actual training date at phone width');
+  await clickText('28 days','.rhythm button');
+  await clickText('Inspect the pairs');
+  await waitFor(()=>!!document.querySelector('.match-headline'),'matched evidence in Insights');
+  assert.equal(await evaluate(()=>!!document.querySelector('[data-pattern-recovery]')),false);
+  assert.equal(await evaluate(()=>document.querySelector('.match-headline').textContent),finding);
+  await evaluate(()=>document.querySelector('.pair-strip').focus());
+  for (const type of ['keyDown','keyUp']) await send('Input.dispatchKeyEvent',{type,key:'Home',code:'Home',windowsVirtualKeyCode:36});
+  assert.match(await evaluate(()=>document.activeElement.getAttribute('aria-valuetext')),/Pair 1 of 8.*64 bpm.*60 bpm/);
+  await evaluate(()=>{
+    const select=document.querySelector('.match-compact select');
+    if (!select.checkVisibility()) throw Error('The next-day picker must fit the phone layout');
+    select.focus(); select.value='hrvSDNN'; select.dispatchEvent(new Event('change',{bubbles:true}));
+  });
+  assert.match(await evaluate(()=>document.querySelector('.match-headline').textContent),/6 ms lower/);
+  await clickText('28 days','.ins-presets button');
+  assert.equal(await evaluate(()=>!!document.querySelector('.pair-strip')),false,'No old pairs survive a range change');
+  assert.equal(saves(),beforeExplore,'Looking at readings must never write to the journal');
+  console.log('PASS missing comparison helper leaves both pages usable and reload restores the charts');
+  console.log('PASS local Apple and Strong imports, joined evidence, keyboard inspection and read-only exploration');
   const unexpected = requests.filter(url => url !== 'about:blank' && !url.startsWith('data:') && !allowedOrigins.has(new URL(url).origin));
   assert.deepEqual(unexpected.map(url => new URL(url).protocol), [], 'unexpected external request protocols');
   console.log('PASS phone import, deduplication, quit logging, restart and offline navigation');

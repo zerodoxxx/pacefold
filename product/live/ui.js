@@ -1,6 +1,28 @@
 // Shared behaviours for the components in ui.css. Importable without a DOM so the date helpers can be tested.
 import {icon} from './icons.js';
 
+// Keep the recovery instructions in an existing shell resource. An older
+// service may refuse every newly added file until the person restarts it.
+export function patternRecovery() {
+  const details = document.createElement('details');
+  details.className = 'pf-explain';
+  details.dataset.patternRecovery = '';
+  const title = document.createElement('summary');
+  title.textContent = 'Extra comparisons couldn’t load. How to restore them';
+  const body = document.createElement('div');
+  body.className = 'pf-explain__body';
+  body.textContent = 'An older service may still be running. Save open edits first. Open Stop Pacefold.command, then reopen Pacefold.app. If you started a foreground session in Terminal, stop it with Control-C and start it again. Use the new address.';
+  details.append(title,body);
+  details.addEventListener('keydown',event=>{
+    if (event.key==='Escape' && details.open) {
+      event.preventDefault();
+      details.open=false;
+      title.focus();
+    }
+  });
+  return details;
+}
+
 // Toast: one at a time. A visually hidden live region, present before the first message, carries the announcement.
 let region, announcer, current;
 const route = () => location.hash.slice(1) || 'today';

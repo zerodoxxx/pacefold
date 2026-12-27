@@ -38,6 +38,26 @@ export function readTraining(raw) {
   }
   return {...raw,version:1,waist:{...waist},preferences:{...preferences,keyLifts:[...keyLifts],units:units.map(x=>({...x,ranges:x.ranges.map(r=>({...r}))}))}};
 }
+// The personal calendar uses the same unit and within-day conflict rules as Training.
+export function appleWeights(history,today,selected=()=>true,mark=()=>{}) {
+  const mass=new Map(), weights=new Map();
+  for (const item of Array.isArray(history.apple?.mass)?history.apple.mass:[]) {
+    if (!isDate(item?.date)) {mark('Some weight records have invalid dates and were excluded.');continue;}
+    if (item.date>today) {mark('Future weight records were excluded.');continue;}
+    if (!selected(item.date)) continue;
+    if (!positive(item.value) || !['kg','lb','lbs'].includes(item.unit)) {mark('Some invalid or unsupported weight records were excluded.');continue;}
+    const value=item.unit==='kg'?item.value:item.value*0.45359237;
+    if (!positive(value)) {mark('Some invalid or unsupported weight records were excluded.');continue;}
+    if (!mass.has(item.date)) mass.set(item.date,[]);
+    mass.get(item.date).push(value);
+  }
+  for (const [date,entries] of mass) {
+    const unique=[...new Set(entries)];
+    if (Math.max(...unique)-Math.min(...unique)>2) {mark('Conflicting Apple weight records on a day were excluded.');continue;}
+    weights.set(date,median(unique));
+  }
+  return weights;
+}
 export function analyze(ctx, ranges=windows(ctx.today()), selection={}) {
   const today=ctx.today();
   if (!isDate(today) || !Array.isArray(ranges) || ranges.length!==2 || !ranges.every(validRange) || ranges[0].to>=ranges[1].from || ranges[1].to>today) throw Error('Invalid comparison windows');
@@ -65,21 +85,8 @@ export function analyze(ctx, ranges=windows(ctx.today()), selection={}) {
   const dayFor = d => { if (!recorded.has(d)) recorded.set(d,{date:d,period:ranges.findIndex(r=>inside(d,r)),sessions:0,kg:null,source:null,cm:null}); return recorded.get(d); };
   const selected = d => ranges.some(r=>inside(d,r));
   sessions.filter(s=>selected(s.date)).forEach(s=>dayFor(s.date).sessions++);
-  const mass=new Map();
-  for (const item of Array.isArray(history.apple?.mass)?history.apple.mass:[]) {
-    if (!isDate(item?.date)) {mark('Some weight records have invalid dates and were excluded.');continue;}
-    if (item.date>today) {mark('Future weight records were excluded.');continue;}
-    if (!selected(item.date)) continue;
-    if (!positive(item.value) || !['kg','lb','lbs'].includes(item.unit)) {mark('Some invalid or unsupported weight records were excluded.');continue;}
-    const value=item.unit==='kg'?item.value:item.value*0.45359237;
-    if (!positive(value)) {mark('Some invalid or unsupported weight records were excluded.');continue;}
-    if (!mass.has(item.date)) mass.set(item.date,[]);
-    mass.get(item.date).push(value);
-  }
-  for (const [date,entries] of mass) {
-    const unique=[...new Set(entries)];
-    if (Math.max(...unique)-Math.min(...unique)>2) {mark('Conflicting Apple weight records on a day were excluded.');continue;}
-    const day=dayFor(date); day.kg=median(unique); day.source='Apple';
+  for (const [date,kg] of appleWeights(history,today,selected,mark)) {
+    const day=dayFor(date); day.kg=kg; day.source='Apple';
   }
   if (Object.keys(nutrition || {}).length && nutrition?.version !== 1) {
     mark('Unsupported Nutrition data was excluded.');

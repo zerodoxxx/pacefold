@@ -122,3 +122,16 @@ test('week review next action reflects a finished or unfinished plan', () => {
   assert.match(weekReview({'2026-12-21':{plan:'Walk',done:true}},'2026-12-21').next,/Repeat/);
   assert.match(weekReview({'2026-12-21':{plan:'Walk',done:false}},'2026-12-21').next,/shorter/);
 });
+
+test('a recent training comparison suggests a real-world observation without overriding constraints or assuming how I feel', () => {
+  const options = {date:'2026-12-21',evidence:{matchedTraining:{date:'2026-12-20',pairs:12}}};
+  const [idea] = priorities(options);
+  assert.match(idea.action,/energy/i);
+  assert.equal(idea.view,'insights');
+  assert.match(idea.reason,new RegExp(`12 .*pairs.*${day('2026-12-20')}`));
+  assert.equal(priorities({...options,day:{energy:'Low'},profile:{fallback:'Read for a moment'}})[0].action,'Read for a moment');
+  assert.equal(priorities({...options,evidence:{matchedTraining:{date:'2026-12-15',pairs:12}}})[0].view,'insights');
+  for (const [date,pairs] of [['2026-12-14',12],['2026-12-13',12],['2026-12-22',12],['2026-12-20',7]]) {
+    assert.equal(priorities({...options,evidence:{matchedTraining:{date,pairs}}})[0].view,null);
+  }
+});
