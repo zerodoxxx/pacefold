@@ -77,6 +77,15 @@ try {
       host.querySelector('[name=energy][value=High]').click();
       leave();
     }
+    {
+      const days = Object.fromEntries(Array.from({length:13},(_,i)=>['2026-12-'+String(i+1).padStart(2,'0'),{
+        energy:i%2?'High':'Low', habits:{eveningWalk:i%2===0}
+      }]));
+      const leave = mount(host,{...ctx,history:{},get:id=>id==='today'?{days,profile:{preferences:{focus:'Training'}}}:{}});
+      const findings = host.querySelector('.pf-findings')?.innerText || '';
+      assert(findings.includes('evening walk') && findings.includes('6 of 6'), 'Today hid a supported habit behind profile focus or topic selection');
+      leave();
+    }
     for (const [days, expected] of [
       [{'2026-12-01':{plan:'Walk'}}, true],
       [{'2026-12-01':{habits:{eveningWalk:false}}}, true],

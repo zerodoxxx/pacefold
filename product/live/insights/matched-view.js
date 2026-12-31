@@ -59,7 +59,8 @@ function weekdays(now) {
   const field = el('label','pf-field'), input = el('select');
   field.append(el('span','pf-field__label','Reading by weekday'),input);
   const body = el('div','weekday-body');
-  element.append(summary,field,body);
+  const latest = el('div','weekday-latest');
+  element.append(summary,latest,field,body);
   let series;
   function draw() {
     const profile = weekdayProfile(series,input.value);
@@ -67,9 +68,9 @@ function weekdays(now) {
     if (!profile) return;
     const {key,days,source,last,n} = profile;
     const fmt = value=>readingText(key,value);
-    const intro = el('p','weekday-summary',`Latest reading of ${fmt(last.value)} on ${formatDay(last.date,{now})}. `+
+    const intro = el('p','weekday-summary',`${profile.label} · Latest reading of ${fmt(last.value)} on ${formatDay(last.date,{now})}. `+
       (profile.median===null ? '' : `The median was ${fmt(profile.median)} across ${n} recorded days.`));
-    body.append(intro,note(`${source} from ${formatRange(profile.first,last.date,{now})}.`));
+    latest.replaceChildren(intro,note(`${source} from ${formatRange(profile.first,last.date,{now})}.`));
     const graph = el('div','weekday-chart');
     const max = Math.max(...days.map(day=>day.high ?? 0),1);
     for (const [i,stats] of days.entries()) {
@@ -114,7 +115,7 @@ function weekdays(now) {
     const key = input.value;
     options(input,choices,key);
     element.hidden = !choices.length;
-    if (element.hidden) {body.replaceChildren();return;}
+    if (element.hidden) {latest.replaceChildren();body.replaceChildren();return;}
     element.open=open;
     field.hidden=choices.length<2;
     draw();
@@ -302,7 +303,8 @@ export function matchedView(now) {
   const result = el('div','match-result');
   const announcement = el('span','pf-visually-hidden');
   announcement.setAttribute('role','status');
-  element.append(heading,signals,result,announcement);
+  const overview = el('div','match-overview');
+  element.append(overview,heading,signals,result,announcement);
   let series, factor, outcome, catalog;
   function render(refresh = false) {
     if (!catalog || refresh) catalog=findPatterns(series,{similarSleep:checkbox.checked});
@@ -315,6 +317,7 @@ export function matchedView(now) {
       else root.append(week.element);
     }
     element.hidden = !detail;
+    overview.replaceChildren();
     result.replaceChildren();
     signals.replaceChildren();
     if (!detail) { announcement.textContent=''; return; }
@@ -351,7 +354,7 @@ export function matchedView(now) {
       copy.append(el('p','match-count',`The median gap was ${differenceText(detail.outcome,after.median)} across ${n} matched weekday pairs.${weekly}`),el('p','match-check',checkText(detail)));
       copy.append(note(`${source} from ${formatRange(detail.from,detail.to,{now})}. This comparison cannot show cause.`));
       lead.append(copy,offsets(detail));
-      result.append(lead);
+      overview.append(lead);
       const joint = jointPattern(detail,series);
       if (joint) result.append(jointReadings(detail,joint));
       result.append(pairInspector(detail,series,now));
@@ -373,5 +376,6 @@ export function matchedView(now) {
       series = filters && selectSignals(record,filters);
       if (!series?.rows.has('sleep')) checkbox.checked=false;
       render(true);
+      return series;
     }};
 }

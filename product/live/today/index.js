@@ -423,6 +423,7 @@ export function mount(host, ctx) {
     if (editor) leadArea.append(editor);
     if (personal.story) leadArea.append(personal.story);
     host.append(leadArea,links);
+    if (personal.summary) host.append(personal.summary);
     if (!rhythm) host.append(patternRecovery());
     if (personal.calendar) host.append(personal.calendar);
     host.append(weekly, checkinSection, readingsDetails, history);
@@ -497,10 +498,11 @@ export function mount(host, ctx) {
     const lead = host.querySelector('.today-lead');
     const focus = document.activeElement?.dataset.focus;
     const restore = previous.calendar?.contains(document.activeElement) || previous.story?.contains(document.activeElement);
+    previous.summary?.remove();
     previous.story?.remove();
     previous.calendar?.remove();
     if (personal.story) lead.append(personal.story);
-    if (personal.calendar) host.querySelector('.next-steps').after(personal.calendar);
+    host.querySelector('.next-steps').after(...[personal.summary,personal.calendar].filter(Boolean));
     if (restore) {
       const target = [...host.querySelectorAll('[data-focus]')].find(node=>node.dataset.focus===focus && !node.hidden);
       (target || personal.calendar?.querySelector('[role=slider]') || host.querySelector('.daily-plan button'))?.focus({preventScroll:true});

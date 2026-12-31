@@ -10,6 +10,7 @@
 !/docs/adr/0026-health-sample-check.html
 !/docs/adr/0028-incremental-health.html
 !/docs/adr/0029-personal-patterns.html
+!/docs/adr/0030-automatic-insights.html
 !/docs/adr/0027-bounded-health-queries.html
 **/xcuserdata/
 **/DerivedData/
@@ -121,6 +122,7 @@
 !/product/live/insights/analysis.js
 !/product/live/insights/discovery.js
 !/product/live/insights/index.js
+!/product/live/insights/brief.js
 !/product/live/insights/matched-view.js
 !/product/live/insights/matches.js
 !/product/live/insights/pattern-display.js

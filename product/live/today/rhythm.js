@@ -1,4 +1,7 @@
 import {formatDay, formatRange} from '../ui.js';
+import {prepareContext, shift} from '../insights/analysis.js';
+import {discover} from '../insights/discovery.js';
+import {briefHistory, findings, renderFindings} from '../insights/brief.js';
 import {icon} from '../icons.js';
 import {signalRecord, selectSignals, dayIndex, isoDay, dayReading, spread, workoutDates, workoutWindow,
   calendarWindows, calendarRows, WINDOW as COUNT} from '../insights/signals.js';
@@ -453,12 +456,17 @@ function calendar(record,now,state) {
 
 export function personalView(ctx, state) {
   const now = new Date(ctx.today()+'T12:00:00');
-  const record = signalRecord(ctx);
+  const data = prepareContext(ctx);
+  const record = signalRecord(ctx,data);
+  const {from,to,protein} = briefHistory(ctx,data,record);
+  const filters = {from,to,source:data.sources[0],sleepSource:data.sleepSources[0]};
+  const summary = from ? renderFindings(findings(selectSignals(record,filters),protein,
+    discover(data,filters,shift),filters,2),now) : null;
   const recent = selectSignals(record,{latest:true});
   const history = selectSignals(record);
   const result = inspectPattern(findPatterns(history));
   const matchedTraining = result?.after.median != null && ['training','sets','evening'].includes(result.factor)
     ? {date:[...record.training.keys()].at(-1), pairs:result.n} : null;
-  return {story:story(ctx,record,recent,now,history,result),matchedTraining,
+  return {summary,story:story(ctx,record,recent,now,history,result),matchedTraining,
     calendar:record.lastReading ? calendar(record,now,state) : null};
 }

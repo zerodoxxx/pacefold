@@ -4,7 +4,7 @@ import {icon} from '../icons.js';
 export {summarize} from './analysis.js';
 
 // A missing optional chart must not prevent discovery or editing an experiment.
-const [signals, matched] = await Promise.all([import('./signals.js'), import('./matched-view.js')]).catch(()=>[]);
+const [signals, matched, brief] = await Promise.all([import('./signals.js'), import('./matched-view.js'), import('./brief.js')]).catch(()=>[]);
 
 const el = (tag, text, cls) => {
   const node = document.createElement(tag);
@@ -30,14 +30,12 @@ const disclosure = (summary, cls, kind = 'pf-disclosure') => {
 
 export function mount(host, ctx) {
   // Include measurements in the local explorer only. The summary used by Coach is unchanged.
-  let data, record;
+  let data, record, protein, summary;
   function readHistory() {
     data = prepareContext(ctx);
     if (!signals) return;
     record = signals.signalRecord(ctx,data);
-    const bounds = [data.from,data.to,record.from,record.to].filter(Boolean).sort();
-    data.from = bounds[0] || null;
-    data.to = bounds.at(-1) || null;
+    ({protein,from:data.from,to:data.to} = brief.briefHistory(ctx,data,record));
   }
   readHistory();
   let saved = ctx.get('insights')?.experiment || null;
@@ -86,7 +84,7 @@ export function mount(host, ctx) {
 
   host.replaceChildren();
   const heading = el('header', null, 'pf-page-header');
-  heading.append(el('h1', 'Insights'), el('p', 'Compare similar days and see what changed around them.'));
+  heading.append(el('h1', 'Insights'), el('p', 'Patterns from your recorded days.'));
   host.append(heading);
   const controls = section('Time period');
   controls.firstChild.remove();
@@ -136,8 +134,7 @@ export function mount(host, ctx) {
   discovery.append(discoveryTopic);
   const discoveryControls = disclosure('Choose another pattern', 'ins-comparison-options');
   const comparison = select(discoveryControls, 'Comparison', []);
-  discovery.append(discoveryControls);
-  const discoveryResult = el('div'); discoveryResult.setAttribute('aria-live', 'polite'); discovery.append(discoveryResult);
+  const discoveryResult = el('div'); discoveryResult.setAttribute('aria-live', 'polite'); discovery.append(discoveryResult, discoveryControls);
   const actions = el('div', null, 'ins-actions');
   const experimentButton = button('Explore an experiment');
   const todayButton = button('Open Today', 'quiet');
@@ -367,7 +364,10 @@ export function mount(host, ctx) {
     const filters = {from:from.value, to:to.value, source:source.value, sleepSource:sleepSource.value};
     const result = analyze(data, {...filters, exercise: exercise.value, reps: reps.value === '' ? null : Number(reps.value)});
     const sources = Object.fromEntries([...vitalInputs].filter(([,input])=>input.value).map(([key,input])=>[key,input.value]));
-    matches?.update(record, result && {...filters,sources});
+    const series = matches?.update(record, result && {...filters,sources});
+    summary?.remove();
+    summary = series && brief.renderFindings(brief.findings(series,protein,result.discovery,filters,3),now);
+    if (summary) controls.before(summary);
     for (const node of [overview, routine, sleep, consistency, lift, model]) node.hidden = !hasHistory || !result;
     renderDiscovery(result?.discovery, hasHistory && !result);
     if (!data.from || !data.to) {

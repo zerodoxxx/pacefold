@@ -178,3 +178,19 @@
 @media (prefers-reduced-motion: reduce) {
   .pf-btn[aria-busy="true"]::before { animation: none; }
 }
+
+/* Automatic findings share the same reading order on Today and Insights. */
+.pf-findings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: var(--pf-space-3) var(--pf-space-5);
+  padding: var(--pf-space-4) 0;
+  margin-bottom: var(--pf-space-3);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.pf-findings > :is(h2, small) { grid-column: 1 / -1; margin: 0; }
+.pf-findings article { border-top: 2px solid var(--pf-accent); padding-top: var(--pf-space-3); }
+.pf-findings article h3 { margin: 0; font-size: var(--pf-text-md); line-height: var(--pf-leading-md); }
+.pf-findings article p { margin: var(--pf-space-2) 0; font-size: var(--pf-text-sm); line-height: var(--pf-leading-md); }
+.pf-findings small { color: var(--pf-muted); font-size: var(--pf-text-xs); }

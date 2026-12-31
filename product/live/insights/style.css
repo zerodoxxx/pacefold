@@ -69,6 +69,7 @@
 .pf-insights .match-choice:hover { background:var(--pf-subtle); }
 .pf-insights .match-choice[aria-pressed=true] { border-color:var(--pf-lagoon); background:var(--pf-lagoon-tint); color:var(--pf-lagoon); }
 .pf-insights .match-choice[aria-pressed=true] span { color:inherit; font-weight:600; }
+.pf-insights .match-overview:not(:empty) { margin-bottom:var(--pf-space-5); }
 .pf-insights .match-lead { display:grid; grid-template-columns:1fr 1.12fr; gap:36px; align-items:center; }
 .pf-insights .match-copy { min-width:0; display:grid; gap:12px; }
 .pf-insights .match-contrast { color:var(--pf-lagoon); font-weight:600; font-size:var(--pf-text-sm); }
@@ -175,7 +176,7 @@
 .pf-insights .weekday-view > summary { padding-inline:0; }
 .pf-insights .weekday-view[open] > summary { font-size:var(--pf-text-lg); font-weight:600; }
 .pf-insights .weekday-view .pf-field { max-width:20rem; margin-top:10px; }
-.pf-insights .weekday-body p { margin:6px 0 0; }
+.pf-insights :is(.weekday-body,.weekday-latest) p { margin:6px 0 0; }
 .pf-insights .weekday-summary { max-width:55ch; font-size:var(--pf-text-md); }
 .pf-insights .weekday-chart { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:8px; margin:18px 0; }
 .pf-insights .weekday-column { display:grid; align-content:start; justify-items:center; gap:5px; font-variant-numeric:tabular-nums; font-size:var(--pf-text-sm); text-align:center; overflow-wrap:anywhere; }
